@@ -17,6 +17,8 @@ const allowLatin = {
   'Nexus', 'NEXUS', 'NXS', 'Google', 'Face', 'ID', 'Touch', 'iPhone',
   // A store name as sent, in the example question (design 6.4).
   'Carrefour',
+  // The file type, kept Latin in the report PDF strings (PDF add-on design §1).
+  'PDF',
 };
 
 /// Keys whose Arabic uses another placeholder than the English (by design).

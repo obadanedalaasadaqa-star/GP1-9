@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:nexus_app/core/ai_models.dart';
 import 'package:nexus_app/core/api_client.dart';
+import 'package:nexus_app/core/token_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fixtures/report_json.dart';
@@ -89,6 +90,38 @@ void main() {
           .having((e) => e.message, 'message', 'Verify your email first to get reports by email.')
           .having((e) => e.statusCode, 'statusCode', 403)),
     );
+  });
+
+  // Phase 14 add-on: the PDF as an optional base64 field.
+  test('emailReport sends pdf only when given; returns true', () async {
+    final bodies = <Map<String, dynamic>>[];
+    Future<http.Response> ok(http.Request req) async {
+      bodies.add(jsonDecode(req.body) as Map<String, dynamic>);
+      return http.Response(jsonEncode({'message': 'Report sent.'}), 200);
+    }
+
+    expect(await withHttp(ok, () => ApiClient.emailReport(oneMonth)), isTrue);
+    expect(await withHttp(ok, () => ApiClient.emailReport(oneMonth, pdf: 'JVBERi0xLjQK')), isTrue);
+    expect(bodies[0].containsKey('pdf'), isFalse);
+    expect(bodies[1]['pdf'], 'JVBERi0xLjQK');
+  });
+
+  test('S17: the session changed after the PDF was started → nothing is sent', () async {
+    final asked = <http.Request>[];
+    Future<http.Response> ok(http.Request req) async {
+      asked.add(req);
+      return http.Response(jsonEncode({'message': 'Report sent.'}), 200);
+    }
+
+    await TokenStore.load();
+    final before = TokenStore.generation;
+    await TokenStore.saveSession('another-account'); // a new sign-in meanwhile
+    final sent = await withHttp(ok, () => ApiClient.emailReport(oneMonth, pdf: 'JVBERi0xLjQK', sessionGeneration: before));
+    expect(sent, isFalse);
+    expect(asked, isEmpty);
+    // The same session: sent.
+    expect(await withHttp(ok, () => ApiClient.emailReport(oneMonth, sessionGeneration: TokenStore.generation)), isTrue);
+    expect(asked, hasLength(1));
   });
 
   test('emailReport waits as long as a report (60 s), not the 15 s default', () async {

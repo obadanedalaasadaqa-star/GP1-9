@@ -302,6 +302,72 @@ describe('sendReportEmail', () => {
     expect(console.log).toHaveBeenCalledTimes(1);
     expect(console.log).toHaveBeenCalledWith('[mail:dev] Report for a@example.com: 1 – 11 Nov 2026, 287.99 JD, AI ready');
   });
+
+  // Phase 14 add-on: the checked PDF the app made, as an attachment.
+  const PDF_LINE = 'Your report is attached as a PDF, with the same charts as in the app.';
+  const attachment = () => ({ name: 'Nexus-report-2026-11-01-to-2026-11-11.pdf', content: Buffer.from('%PDF-1.4\n%%EOF\n') });
+
+  test('Brevo: the attachment is the server\'s base64 of the bytes, under the given name; one line says so', async () => {
+    const mailer = loadMailer(BREVO);
+    const a = attachment();
+    await mailer.sendReportEmail('a@example.com', 'Sara', report(), 0, 'en', a);
+    const body = lastBrevoBody();
+    expect(body.attachment).toEqual([{ content: a.content.toString('base64'), name: a.name }]);
+    expect(body.to).toEqual([{ email: 'a@example.com', name: 'Sara' }]);
+    // Right after the range line, before the AI headline.
+    const text = body.textContent;
+    expect(text).toContain(`Your Nexus spending report: 1 – 11 Nov 2026\n\n${PDF_LINE}\n\nYou spent 287.99 JD.`);
+    expect(body.htmlContent).toContain(`1 – 11 Nov 2026</p>\n        <p style="color:#8A9BB4;font-size:13px">${PDF_LINE}</p>`);
+    expect(global.fetch.mock.calls[0][1].signal).toBeDefined();
+  });
+
+  test('Brevo: without an attachment the email is byte-identical to before', async () => {
+    const mailer = loadMailer(BREVO);
+    await mailer.sendReportEmail('a@example.com', 'Sara', report());
+    const before = lastBrevoBody();
+    await mailer.sendReportEmail('a@example.com', 'Sara', report(), 0, 'en', null);
+    const after = lastBrevoBody();
+    expect(after).toEqual(before);
+    expect(after).not.toHaveProperty('attachment');
+    expect(after.textContent).not.toContain(PDF_LINE);
+    expect(after.htmlContent).not.toContain(PDF_LINE);
+  });
+
+  test('Gmail: nodemailer gets the bytes as application/pdf', async () => {
+    const mailer = loadMailer(GMAIL);
+    const a = attachment();
+    await mailer.sendReportEmail('a@example.com', 'Sara', report(), 0, 'en', a);
+    const sent = gmailSend.mock.calls[0][0];
+    expect(sent.attachments).toEqual([{ filename: a.name, content: a.content, contentType: 'application/pdf' }]);
+    expect(sent.text).toContain(PDF_LINE);
+    await mailer.sendReportEmail('a@example.com', 'Sara', report());
+    expect(gmailSend.mock.calls[1][0]).not.toHaveProperty('attachments');
+  });
+
+  test('Arabic: the attachment and the Arabic line', async () => {
+    const mailer = loadMailer(BREVO);
+    await mailer.sendReportEmail('a@example.com', 'Sara', report(), 0, 'ar', attachment());
+    const body = lastBrevoBody();
+    expect(body.attachment[0].name).toBe('Nexus-report-2026-11-01-to-2026-11-11.pdf');
+    expect(body.textContent).toContain('أرفقنا التقرير بصيغة PDF، بالرسوم نفسها التي في التطبيق.');
+    expect(body.htmlContent).toContain('أرفقنا التقرير بصيغة PDF، بالرسوم نفسها التي في التطبيق.');
+    await mailer.sendReportEmail('a@example.com', 'Sara', report(), 0, 'ar');
+    expect(lastBrevoBody().textContent).not.toContain('PDF');
+    expect(lastBrevoBody()).not.toHaveProperty('attachment');
+  });
+
+  test('dev mode: the PDF is dropped; the line adds only its size', async () => {
+    const mailer = loadMailer({});
+    const a = attachment();
+    await mailer.sendReportEmail('a@example.com', 'Sara', report(), 0, 'en', a);
+    await mailer.sendReportEmail('a@example.com', 'Sara', report(), 0, 'ar', a);
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(console.log.mock.calls[0][0]).toBe(`[mail:dev] Report for a@example.com: 1 – 11 Nov 2026, 287.99 JD, AI ready pdf=${a.content.length}`);
+    expect(console.log.mock.calls[1][0]).toMatch(new RegExp(`AI ready pdf=${a.content.length} \\[ar\\] `));
+    const logged = console.log.mock.calls.flat().join('\n');
+    expect(logged).not.toContain(a.content.toString('base64'));
+    expect(logged).not.toContain('%PDF');
+  });
 });
 
 describe('sendBudgetAlertEmail', () => {

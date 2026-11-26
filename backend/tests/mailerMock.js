@@ -51,9 +51,10 @@ const sendReceiptEmail = jest.fn(async (to, firstName, receipt, lang = 'en') => 
   sentReceipts.push({ to, firstName, receipt, lang });
 });
 
-// Spending report emails (POST /api/ai/report/email).
-const sendReportEmail = jest.fn(async (to, firstName, report, tz, lang = 'en') => {
-  sentReports.push({ to, firstName, report, tz, lang });
+// Spending report emails (POST /api/ai/report/email). `attachment` is the
+// checked PDF ({ name, content: Buffer }) or null; nothing is ever sent.
+const sendReportEmail = jest.fn(async (to, firstName, report, tz, lang = 'en', attachment = null) => {
+  sentReports.push({ to, firstName, report, tz, lang, attachment });
 });
 
 // Budget alerts at 80% / 100% (lib/budgetAlerts.js).

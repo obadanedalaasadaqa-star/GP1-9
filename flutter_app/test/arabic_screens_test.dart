@@ -4,6 +4,8 @@
 // The test font draws every glyph as a square, so widths are checked by
 // structure (cell widths, FittedBox, scrolling), not by real font metrics.
 
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -34,6 +36,7 @@ import 'package:nexus_app/screens/verify_email_screen.dart';
 import 'package:nexus_app/widgets/app_lock_overlay.dart';
 import 'package:nexus_app/widgets/biometric_offer_sheet.dart';
 import 'package:nexus_app/widgets/bottom_nav.dart';
+import 'package:nexus_app/widgets/report_pdf.dart';
 import 'package:nexus_app/widgets/budget_alert.dart';
 import 'package:nexus_app/widgets/google_password_sheet.dart';
 import 'package:nexus_app/widgets/language_sheet.dart';
@@ -408,6 +411,10 @@ void main() {
   });
 
   testWidgets('report email success text comes from the ARB', (tester) async {
+    // Widget tests can't rasterise: a fake PDF (report_pdf_test.dart makes real ones).
+    ReportView.makePdf = (context, report, {required cacheKey, maxBytes, now}) async =>
+        Uint8List.fromList('%PDF-1.4\n%%EOF\n'.codeUnits);
+    addTearDown(() => ReportView.makePdf = ReportPdf.build);
     await pumpScreen(tester, ChangeNotifierProvider(create: (_) => AiChatSession(),
         child: const AiScreen(initialTab: AiTab.report)), size: const Size(440, 956));
     await run(() async {

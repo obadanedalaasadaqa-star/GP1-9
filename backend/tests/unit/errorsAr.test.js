@@ -24,7 +24,7 @@ const FILES = [
     .filter((f) => f.endsWith('.js') && !['store.js', 'receipts.js'].includes(f))
     .map((f) => `routes/${f}`),
   ...['ai.js', 'aiDates.js', 'budgets.js', 'email.js', 'loginTwoFactor.js', 'names.js', 'password.js',
-    'passwordReset.js', 'rateLimit.js', 'report.js', 'stats.js', 'verification.js'].map((f) => `lib/${f}`),
+    'passwordReset.js', 'rateLimit.js', 'report.js', 'reportPdf.js', 'stats.js', 'verification.js'].map((f) => `lib/${f}`),
 ];
 
 // Texts with no end mark that the user still sees.

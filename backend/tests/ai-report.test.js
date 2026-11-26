@@ -1,5 +1,6 @@
 jest.mock('../src/lib/mailer', () => require('./mailerMock'));
 
+const http = require('http');
 const request = require('supertest');
 const prisma = require('../src/lib/prisma');
 const mailer = require('./mailerMock');
@@ -296,5 +297,162 @@ describe('GET /api/ai/report: verified email', () => {
     const res = await getReport(u.token);
     expect(res.body.ai.status).toBe('ready');
     expect(ai.create).toHaveBeenCalledTimes(1);
+  }, SLOW);
+});
+
+// Phase 14 add-on: the PDF the app made, as an optional base64 `pdf` field.
+describe('POST /api/ai/report/email: PDF attachment', () => {
+  const pdfBuf = (middle = '') => Buffer.from(
+    `%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n${middle}trailer\n<< /Root 1 0 R >>\n%%EOF\n`, 'latin1');
+  const b64 = (buf) => buf.toString('base64');
+  const body = (pdf) => ({ period: '1m', tzOffsetMinutes: 180, pdf });
+  const expectedName = () => {
+    const from = `${today().slice(0, 8)}01`;
+    const to = today();
+    return from === to ? `Nexus-report-${to}.pdf` : `Nexus-report-${from}-to-${to}.pdf`;
+  };
+  const UNREADABLE = { error: 'The PDF could not be read.' };
+  const TOO_LARGE = { error: 'The PDF is too large.' };
+
+  test('P-1 a valid PDF: 200, attached under the server-built name to their own address', async () => {
+    const u = await seededUser(app);
+    const buf = pdfBuf();
+    const res = await emailReport(u.token, { ...body(b64(buf)), to: 'someone@else.test', name: '../evil.exe' });
+    expect([res.status, res.body]).toEqual([200, { message: `Report sent to ${u.email}.` }]);
+    expect(mailer.sentReports).toHaveLength(1);
+    const sent = mailer.sentReports[0];
+    expect(sent.to).toBe(u.email);
+    expect(sent.attachment.name).toBe(expectedName());
+    expect(sent.attachment.name).toMatch(/^Nexus-report-[0-9-]+(-to-[0-9-]+)?\.pdf$/);
+    expect(Buffer.isBuffer(sent.attachment.content)).toBe(true);
+    expect(sent.attachment.content.equals(buf)).toBe(true);
+  }, SLOW);
+
+  test('P-2 no pdf (old app): 200 with no attachment', async () => {
+    const u = await seededUser(app);
+    const res = await emailReport(u.token);
+    expect(res.status).toBe(200);
+    expect(mailer.sentReports[0].attachment).toBeNull();
+  }, SLOW);
+
+  test('P-3 not a non-empty string, bad base64, not a PDF, no %%EOF: 400, nothing sent', async () => {
+    const u = await seededUser(app);
+    const noEof = Buffer.from('%PDF-1.4\n1 0 obj\n<< >>\nendobj\n', 'latin1');
+    for (const pdf of [123, null, '', [], {}, true, `${b64(pdfBuf()).slice(0, -4)}*AAA`, b64(Buffer.from('hello world!')),
+      b64(noEof), 'AAA']) {
+      const res = await emailReport(u.token, body(pdf));
+      expect([res.status, res.body]).toEqual([400, UNREADABLE]);
+    }
+    expect(mailer.sentReports).toHaveLength(0);
+    expect(await usageRow(u.user.id, 'report_email')).toBeNull();
+  }, SLOW);
+
+  test('P-4 active content is refused; short names inside a stream are fine, long names and fake streams are not', async () => {
+    const u = await seededUser(app);
+    const js = pdfBuf('2 0 obj\n<< /S /JavaScript /JS (app.alert(1)) >>\nendobj\n');
+    expect([(await emailReport(u.token, body(b64(js)))).status]).toEqual([400]);
+    for (const name of ['/Launch', '/EmbeddedFile', '/OpenAction 2 0 R', '/J#53 (x)', '/ObjStm']) {
+      const res = await emailReport(u.token, body(b64(pdfBuf(`2 0 obj\n<< ${name} >>\nendobj\n`))));
+      expect([res.status, res.body]).toEqual([400, UNREADABLE]);
+    }
+    // Security review finding 1: long names count anywhere, and a comment
+    // naming "stream" (a fake stream hiding the catalog) is refused.
+    const longInStream = pdfBuf('2 0 obj\n<< /Length 30 >>\nstream\n/JS /JavaScript /OpenAction\nendstream\nendobj\n');
+    expect([(await emailReport(u.token, body(b64(longInStream)))).status]).toEqual([400]);
+    const fake = pdfBuf('% >>stream\n2 0 obj\n<< /Type /Catalog /OpenAction 3 0 R >>\nendobj\n% endstream\n');
+    expect([(await emailReport(u.token, body(b64(fake)))).status]).toEqual([400]);
+    expect(mailer.sentReports).toHaveLength(0);
+    const inStream = pdfBuf('2 0 obj\n<< /Length 15 >>\nstream\n/JS /J#53 /A#42\nendstream\nendobj\n');
+    expect((await emailReport(u.token, body(b64(inStream)))).status).toBe(200);
+    expect(mailer.sentReports).toHaveLength(1);
+  }, SLOW);
+
+  test('P-5 size: decoded over 3 MiB, base64 over 4,194,304 chars, body over 4.5 MiB → 413', async () => {
+    const u = await seededUser(app);
+    const big = Buffer.alloc(3 * 1024 * 1024 + 1, 0x20);
+    pdfBuf().copy(big, 0, 0, 5);
+    big.write('%%EOF\n', big.length - 6, 'latin1');
+    const over = await emailReport(u.token, body(b64(big)));
+    expect([over.status, over.body]).toEqual([413, TOO_LARGE]);
+    const long = await emailReport(u.token, body('A'.repeat(4_194_305)));
+    expect([long.status, long.body]).toEqual([413, TOO_LARGE]);
+    const huge = await emailReport(u.token, body('A'.repeat(4_800_000)));
+    expect([huge.status, huge.body]).toEqual([413, { error: 'Request body is too large.' }]);
+    expect(mailer.sentReports).toHaveLength(0);
+    expect(await usageRow(u.user.id, 'report_email')).toBeNull();
+  }, SLOW);
+
+  test('P-6 bad PDFs never use up quota: 6 bad, then a good one still gets 200', async () => {
+    const u = await seededUser(app);
+    const capped = makeApp({ aiClient: ai.client, aiCaps: { emailPerDay: 5 } });
+    for (let i = 0; i < 6; i++) {
+      expect((await emailReport(u.token, body('not*base64'), capped)).status).toBe(400);
+    }
+    expect((await emailReport(u.token, body(b64(pdfBuf())), capped)).status).toBe(200);
+    expect((await usageRow(u.user.id, 'report_email')).count).toBe(1);
+  }, SLOW);
+
+  // The server answers 401 before it reads the 4 MB, and may close the socket
+  // while the client is still writing, so read the reply with plain http and
+  // ignore the write error that can follow it.
+  function postBig(headers, payload) {
+    return new Promise((resolve, reject) => {
+      const server = app.listen(0, () => {
+        const req = http.request({
+          port: server.address().port, method: 'POST', path: '/api/ai/report/email',
+          headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload), ...headers },
+        }, (res) => {
+          let text = '';
+          res.on('data', (d) => { text += d; });
+          res.on('end', () => { server.close(); resolve({ status: res.statusCode, body: JSON.parse(text) }); });
+        });
+        req.on('error', (err) => { if (err.code !== 'ECONNRESET' && err.code !== 'EPIPE') { server.close(); reject(err); } });
+        req.end(payload);
+      });
+    });
+  }
+
+  test('P-7 no token + 4 MB body → 401; unverified with a valid PDF → 403', async () => {
+    const big = JSON.stringify(body('A'.repeat(4_000_000)));
+    expect(await postBig({}, big)).toEqual({ status: 401, body: { error: 'Unauthorized — no token' } });
+    expect((await postBig(auth('not-a-token'), big)).status).toBe(401);
+    const u = await seededUser(app, { verified: false });
+    const un = await emailReport(u.token, body(b64(pdfBuf())));
+    expect([un.status, un.body]).toEqual([403, { error: 'Verify your email first to get reports by email.' }]);
+    expect(mailer.sentReports).toHaveLength(0);
+  }, SLOW);
+
+  test('P-8 the bigger limit is on this route only: 200 kb to PATCH /api/user/me → 413', async () => {
+    const u = await registerUser(app);
+    const res = await request(app).patch('/api/user/me').set(auth(u.token))
+      .send({ firstName: 'A'.repeat(200 * 1024) });
+    expect([res.status, res.body]).toEqual([413, { error: 'Request body is too large.' }]);
+    // GET /report keeps the default parser (no body) and still works.
+    expect((await request(app).get('/api/ai/report?period=1m').set(auth(u.token))).status).toBe(200);
+  }, SLOW);
+
+  test('P-9 Accept-Language: ar → the two Arabic texts, same status', async () => {
+    const u = await seededUser(app);
+    const ar = (pdf) => request(app).post('/api/ai/report/email').set(auth(u.token))
+      .set('Accept-Language', 'ar').send(body(pdf));
+    const r1 = await ar('');
+    expect([r1.status, r1.body]).toEqual([400, { error: 'تعذّرت قراءة ملف PDF.' }]);
+    const r2 = await ar('A'.repeat(4_194_305));
+    expect([r2.status, r2.body]).toEqual([413, { error: 'ملف PDF كبير جدًا.' }]);
+  }, SLOW);
+
+  test('P-10 no log line holds the base64 or the bytes', async () => {
+    const u = await seededUser(app);
+    const buf = pdfBuf(`2 0 obj\n<< /Length 64 >>\nstream\n${'Q'.repeat(64)}\nendstream\nendobj\n`);
+    const pdf = b64(buf);
+    const res = await emailReport(u.token, body(pdf));
+    expect(res.status).toBe(200);
+    mailer.sendReportEmail.mockRejectedValueOnce(new Error('Brevo 400: bad'));
+    expect((await emailReport(u.token, body(pdf))).status).toBe(502);
+    const logged = [...console.log.mock.calls, ...console.error.mock.calls]
+      .map((args) => args.map((a) => (a instanceof Error ? `${a.message} ${a.stack}` : String(a))).join(' ')).join('\n');
+    expect(logged).toContain(`[ai/report-email] sent user=${u.user.id} period=1m pdf=${buf.length}`);
+    for (let i = 0; i + 40 <= pdf.length; i += 20) expect(logged).not.toContain(pdf.slice(i, i + 40));
+    expect(logged).not.toContain('Q'.repeat(40));
   }, SLOW);
 });
