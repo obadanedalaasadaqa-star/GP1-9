@@ -109,4 +109,4 @@ function shapeStats(rows, bounds, { allStores = false } = {}) {
   return { periods };
 }
 
-module.exports = { MAX_BOUNDS, parseBounds, shapeStats, round3 };
+module.exports = { MAX_BOUNDS, parseBounds, parseInstant, shapeStats, round3 };

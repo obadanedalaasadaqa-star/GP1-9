@@ -18,8 +18,8 @@ describe('cleanCategory', () => {
   test.each(['', '   ', 5, null, undefined, {}, 'Fo\u0000od', 'Food\n', 'a\u007f'])('%p is null', (raw) => {
     expect(cleanCategory(raw)).toBeNull();
   });
-  test('the known list has the 5 store categories', () => {
-    expect(KNOWN_CATEGORIES).toEqual(['Supermarket', 'Food', 'Pharmacy', 'Clothing', 'Electronics']);
+  test('the known list has all 8 categories', () => {
+    expect(KNOWN_CATEGORIES).toEqual(['Supermarket', 'Food', 'Pharmacy', 'Clothing', 'Electronics', 'Services', 'Bills', 'Other']);
   });
 });
 

@@ -40,6 +40,10 @@ test('dateTimeAr for a fixed UTC instant', () => {
 
 test('the five known categories in Arabic, others as sent', () => {
   expect(categoryAr('Food')).toBe('طعام');
+  // Phase 13 (U13): the three new categories
+  expect(categoryAr('Services')).toBe('خدمات');
+  expect(categoryAr('Bills')).toBe('فواتير');
+  expect(categoryAr('Other')).toBe('أخرى');
   expect(categoryAr('Toys')).toBe('Toys');
   expect(categoryAr('constructor')).toBe('constructor');
 });

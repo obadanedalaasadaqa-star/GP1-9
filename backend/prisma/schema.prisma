@@ -94,6 +94,11 @@ model Receipt {
   lineItems   Json?
   pointsEarned Int     @default(0)
   createdAt   DateTime @default(now())
+  // Phase 13: 'store' or 'user' (added by the user, no points); note = user's description;
+  // addedAt = when the row was written (createdAt is the purchase date for own receipts)
+  source      String   @default("store")
+  note        String?
+  addedAt     DateTime @default(now())
 
   user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   store Store? @relation(fields: [storeId], references: [id], onDelete: SetNull)

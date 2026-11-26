@@ -119,6 +119,6 @@ function parseUserReceipt(body) {
 }
 
 module.exports = {
-  PRICE_DECIMALS, MAX_UNIT_PRICE, MAX_TOTAL, MAX_ITEMS, MAX_QTY,
-  normalizeSerial, parseStoreReceipt, parseUserReceipt,
+  PRICE_DECIMALS, MAX_UNIT_PRICE, MAX_TOTAL, MAX_ITEMS, MAX_QTY, TOTAL_TOLERANCE,
+  normalizeSerial, hasPriceDecimals, parseItem, parseStoreReceipt, parseUserReceipt,
 };

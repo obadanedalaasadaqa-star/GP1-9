@@ -23,8 +23,9 @@ const FILES = [
   ...fs.readdirSync(path.join(SRC, 'routes'))
     .filter((f) => f.endsWith('.js') && !['store.js', 'receipts.js'].includes(f))
     .map((f) => `routes/${f}`),
-  ...['ai.js', 'aiDates.js', 'budgets.js', 'email.js', 'loginTwoFactor.js', 'names.js', 'password.js',
-    'passwordReset.js', 'rateLimit.js', 'report.js', 'reportPdf.js', 'stats.js', 'verification.js'].map((f) => `lib/${f}`),
+  ...['ai.js', 'aiDates.js', 'budgets.js', 'email.js', 'loginTwoFactor.js', 'names.js', 'ownReceipt.js', 'password.js',
+    'passwordReset.js', 'rateLimit.js', 'report.js', 'reportPdf.js', 'scanGuard.js', 'stats.js', 'verification.js',
+  ].map((f) => `lib/${f}`),
 ];
 
 // Texts with no end mark that the user still sees.
@@ -47,6 +48,25 @@ const TEMPLATE_SAMPLES = {
   'bounds must have 2 to ${MAX_BOUNDS} dates.': [`bounds must have 2 to ${MAX_BOUNDS} dates.`],
   'First and last name must be at most ${MAX_NAME} characters.':
     [`First and last name must be at most ${MAX_NAME} characters.`],
+  // Phase 13
+  'Check item ${n}: it needs a name, a quantity from 1 to 999 and a price.':
+    ['Check item 2: it needs a name, a quantity from 1 to 999 and a price.'],
+  "You've added ${countText(caps.perDay, 'receipt')} today, the most for one day. Try again tomorrow.": [
+    "You've added 1 receipt today, the most for one day. Try again tomorrow.",
+    "You've added 100 receipts today, the most for one day. Try again tomorrow.",
+  ],
+  "You've added ${countText(caps.total, 'receipt')}, the most Nexus keeps. Delete some old ones to add more.": [
+    "You've added 1 receipt, the most Nexus keeps. Delete some old ones to add more.",
+    "You've added 3,000 receipts, the most Nexus keeps. Delete some old ones to add more.",
+  ],
+  "You've added ${countText(caps.unverifiedTotal, 'receipt')}. Verify your email to add more.": [
+    "You've added 1 receipt. Verify your email to add more.",
+    "You've added 30 receipts. Verify your email to add more.",
+  ],
+  "You've used today's ${countText(caps.scanPerDay, 'receipt scan')}. You can still type it in.": [
+    "You've used today's 1 receipt scan. You can still type it in.",
+    "You've used today's 20 receipt scans. You can still type it in.",
+  ],
   'Password must contain ${list}.': [
     'Password must contain a number.',
     'Password must contain an uppercase letter and a special character.',
@@ -239,8 +259,9 @@ describe('T-B3(b–f) the table and translateError', () => {
     for (const p of PATTERNS) {
       expect(p.re.source.startsWith('^')).toBe(true);
       expect(p.re.source.endsWith('$')).toBe(true);
-      const groups = p.re.source.match(/\((?!\?)[^)]*\)/g) ?? [];
-      for (const g of groups) expect(g).toBe('(\\d{1,9})');
+      // A capture with one nested (?:…) group (Phase 13's N) is matched whole.
+      const groups = p.re.source.match(/\((?!\?)(?:[^()]|\([^()]*\))*\)/g) ?? [];
+      for (const g of groups) expect(['(\\d{1,9})', '(\\d{1,3})', '(\\d{1,3}(?:,\\d{3})*)']).toContain(g);
     }
   });
 
@@ -280,6 +301,44 @@ describe('T-B3(g) localizeReportAi (P1)', () => {
     for (const lang of ['en', 'ar']) {
       expect(localizeReportAi(ready, lang)).toBe(ready);
       expect(localizeReportAi(few, lang)).toBe(few);
+    }
+  });
+});
+
+describe('U12 Phase 13 texts', () => {
+  test('cap texts keep their number in brackets', () => {
+    expect(translateError("You've added 1 receipt. Verify your email to add more."))
+      .toBe('بلغت حد الإيصالات قبل تأكيد البريد (1). يلزم تأكيد البريد لإضافة المزيد.');
+    expect(translateError("You've added 30 receipts today, the most for one day. Try again tomorrow."))
+      .toBe('بلغت الحد اليومي لإضافة الإيصالات (30). يمكنك المحاولة غدًا.');
+    expect(translateError("You've added 3,000 receipts, the most Nexus keeps. Delete some old ones to add more."))
+      .toBe('بلغت أقصى عدد من الإيصالات يحفظه Nexus (3,000). يمكن حذف إيصالات قديمة لإضافة المزيد.');
+    expect(translateError("You've used today's 1 receipt scan. You can still type it in."))
+      .toBe('استخدمت كل عمليات المسح لهذا اليوم (1). يمكنك إدخال الإيصال يدويًا.');
+  });
+
+  test('"Check item n" (design 15.5 S2)', () => {
+    expect(translateError('Check item 12: it needs a name, a quantity from 1 to 999 and a price.'))
+      .toBe('الصنف 12 يحتاج إلى اسم، وكمية من 1 إلى 999، وسعر.');
+  });
+
+  test('a number with a letter in it comes back unchanged', () => {
+    const t = "You've added 3x receipts today, the most for one day. Try again tomorrow.";
+    expect(translateError(t)).toBe(t);
+  });
+
+  test('every pattern: a 100 KB number is fast and unchanged (A12)', () => {
+    const bigs = [
+      `Check item ${'9'.repeat(100 * 1024)}: it needs a name, a quantity from 1 to 999 and a price.`,
+      `You've added ${'1,000'.repeat(20 * 1024)} receipts today, the most for one day. Try again tomorrow.`,
+      `You've added ${'1,000'.repeat(20 * 1024)} receipts, the most Nexus keeps. Delete some old ones to add more.`,
+      `You've added ${'1,000'.repeat(20 * 1024)}x receipts. Verify your email to add more.`,
+      `You've used today's ${'1,000'.repeat(20 * 1024)}x receipt scans. You can still type it in.`,
+    ];
+    for (const big of bigs) {
+      const started = process.hrtime.bigint();
+      expect(translateError(big)).toBe(big);
+      expect(Number(process.hrtime.bigint() - started) / 1e6).toBeLessThan(50);
     }
   });
 });

@@ -174,6 +174,36 @@ const EXACT = {
     'قيمة bounds يجب أن تكون تواريخ ISO بمنطقة زمنية (مثل 2026-11-01T00:00:00.000Z).',
   'bounds must be in increasing order.': 'قيمة bounds يجب أن تكون بترتيب تصاعدي.',
 
+  // Own receipts (Phase 13): lib/ownReceipt.js, routes/ownReceipts.js, lib/rateLimit.js
+  'Pick amount only or itemised.': 'يلزم اختيار «المبلغ فقط» أو «بالأصناف».',
+  'Enter where you paid (1 to 60 characters).': 'يلزم إدخال مكان الدفع (من 1 إلى 60 حرفًا).',
+  'Pick a category.': 'يلزم اختيار فئة.',
+  'Description can be at most 200 characters.': 'يلزم ألا يتجاوز الوصف 200 حرف.',
+  'Pick a date in the last 12 months, up to today.': 'يلزم اختيار تاريخ خلال آخر 12 شهرًا، حتى اليوم.',
+  'Enter an amount between 0.001 and 10,000 JD.': 'يلزم إدخال مبلغ بين 0.001 و10,000 د.أ.',
+  'A receipt can total at most 10,000 JD.': 'مجموع الإيصال 10,000 د.أ كحد أقصى.',
+  "The total doesn't match the items. Check the prices and try again.":
+    'المجموع لا يطابق الأصناف. يلزم التحقق من الأسعار ثم المحاولة مرة أخرى.',
+  'Too many changes. Try again in a few minutes.': 'تغييرات كثيرة. يمكنك المحاولة بعد دقائق.',
+  'This receipt is gone. It may have been deleted on another device.': 'هذا الإيصال لم يعد موجودًا. ربما حُذف من جهاز آخر.',
+  "Receipts from Nexus stores can't be changed.": 'لا يمكن تعديل إيصالات متاجر Nexus.',
+  "Couldn't save the receipt. Try again.": 'تعذّر حفظ الإيصال. يمكنك المحاولة مرة أخرى.',
+  "Couldn't delete the receipt. Try again.": 'تعذّر حذف الإيصال. يمكنك المحاولة مرة أخرى.',
+
+  // Receipt scan (Phase 13): routes/receiptScan.js, lib/scanGuard.js, lib/ai.js TEXTS.scan, lib/rateLimit.js
+  'Verify your email to scan receipts. Typing a receipt in works now.': 'يلزم تأكيد البريد لمسح الإيصالات. الإدخال اليدوي متاح الآن.',
+  "Receipt scanning isn't available right now. You can still type it in.": 'مسح الإيصالات غير متاح الآن. يمكنك إدخال الإيصال يدويًا.',
+  'Too many scans. Wait a few minutes and try again.': 'عمليات مسح كثيرة. يمكنك المحاولة بعد دقائق.',
+  'A scan is already running. Try again in a few seconds or type it in.':
+    'هناك مسح قيد التنفيذ. يمكنك المحاولة بعد ثوانٍ أو إدخال الإيصال يدويًا.',
+  'Scanning is busy right now. Try again in a minute or type it in.':
+    'خدمة المسح مشغولة الآن. يمكنك المحاولة بعد دقيقة أو إدخال الإيصال يدويًا.',
+  'Nexus reads JPEG and PNG photos. Try another photo.': 'يقرأ Nexus صور JPEG وPNG. يمكنك تجربة صورة أخرى.',
+  "We couldn't read a receipt in this photo. Try another photo or type it in.":
+    'تعذّرت قراءة إيصال في هذه الصورة. يمكنك تجربة صورة أخرى أو إدخال الإيصال يدويًا.',
+  'Could not read this photo right now. Try again or type it in.':
+    'تعذّرت قراءة هذه الصورة الآن. يمكنك المحاولة مرة أخرى أو إدخال الإيصال يدويًا.',
+
   // lib/verification.js
   'No active code. Tap "Resend code" to get a new one.': 'لا يوجد رمز فعّال. يمكن طلب رمز جديد من «إعادة إرسال الرمز».',
   'This code has expired. Tap "Resend code" for a new one.': 'انتهت صلاحية هذا الرمز. يمكن طلب رمز جديد من «إعادة إرسال الرمز».',
@@ -226,6 +256,28 @@ const PATTERNS = [
     ar: (m) => `بلغت الحد اليومي (${counted(Number(m[1]), {
       one: 'رسالة تقرير واحدة', two: 'رسالتا تقرير', few: '{n} رسائل تقارير', many: '{n} رسالة تقرير',
     })}). يمكنك المحاولة غدًا.`,
+  },
+  // Phase 13: the Arabic puts the number in brackets, so no counted noun.
+  // N = digits with optional thousands commas (countText), kept as written.
+  {
+    re: /^Check item (\d{1,3}): it needs a name, a quantity from 1 to 999 and a price\.$/,
+    ar: (m) => `الصنف ${m[1]} يحتاج إلى اسم، وكمية من 1 إلى 999، وسعر.`,
+  },
+  {
+    re: /^You've added (\d{1,3}(?:,\d{3})*) receipts? today, the most for one day\. Try again tomorrow\.$/,
+    ar: (m) => `بلغت الحد اليومي لإضافة الإيصالات (${m[1]}). يمكنك المحاولة غدًا.`,
+  },
+  {
+    re: /^You've added (\d{1,3}(?:,\d{3})*) receipts?, the most Nexus keeps\. Delete some old ones to add more\.$/,
+    ar: (m) => `بلغت أقصى عدد من الإيصالات يحفظه Nexus (${m[1]}). يمكن حذف إيصالات قديمة لإضافة المزيد.`,
+  },
+  {
+    re: /^You've added (\d{1,3}(?:,\d{3})*) receipts?\. Verify your email to add more\.$/,
+    ar: (m) => `بلغت حد الإيصالات قبل تأكيد البريد (${m[1]}). يلزم تأكيد البريد لإضافة المزيد.`,
+  },
+  {
+    re: /^You've used today's (\d{1,3}(?:,\d{3})*) receipt scans?\. You can still type it in\.$/,
+    ar: (m) => `استخدمت كل عمليات المسح لهذا اليوم (${m[1]}). يمكنك إدخال الإيصال يدويًا.`,
   },
   {
     re: /^You can have up to (\d{1,9}) budgets\.$/,

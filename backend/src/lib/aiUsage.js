@@ -1,9 +1,15 @@
 // Daily AI caps and token counts per user (table nexus_ai_usage, UTC day).
+// Also the daily cap on receipts a user adds himself (own_receipt, Phase 13):
+// a slot is taken per create and never given back, so deleting doesn't
+// refund the day (security A9).
 // prisma is used through the shared object at call time, so tests can spy on it.
 const prisma = require('./prisma');
 
 // kind only ever comes from these constants, never from a request.
-const KINDS = Object.freeze({ chat: 'chat', report: 'report', reportEmail: 'report_email', insight: 'insight' });
+const KINDS = Object.freeze({
+  chat: 'chat', report: 'report', reportEmail: 'report_email', insight: 'insight', receiptScan: 'receipt_scan',
+  ownReceipt: 'own_receipt',
+});
 const VALID = new Set(Object.values(KINDS));
 
 /**

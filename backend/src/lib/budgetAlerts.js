@@ -1,4 +1,4 @@
-// Budget alerts: after a store receipt is saved, warn the user live
+// Budget alerts: after a store receipt (or the user's own receipt) is saved, warn the user live
 // (Socket.IO 'budget:alert') and by email when a category reaches 80% or 100%
 // of its monthly budget. Each level fires at most once per category per month
 // (the primary key of nexus_budget_alerts).
@@ -39,8 +39,10 @@ async function runCheck({ id, userId, category, createdAt }) {
   const user = rows[0];
   const limit = user.monthlyLimit;
 
-  // This month in the user's zone, this receipt included.
+  // This month in the user's zone, this receipt included. A receipt dated in
+  // another month (an own receipt can be back-dated) never alerts (Phase 13 A7).
   const w = monthWindow(createdAt, user.tzOffsetMinutes);
+  if (w.month !== monthWindow(new Date(), user.tzOffsetMinutes).month) return null;
   const [{ spent }] = await prisma.$queryRaw`
     SELECT COALESCE(SUM("totalAmount"), 0)::float8 AS spent
       FROM nexus_receipts

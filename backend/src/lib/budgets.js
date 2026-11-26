@@ -4,13 +4,14 @@
 const {
   parseTz, todayLocal, localDayToUtc, addMonthsClamped, parseLocalDate, MONTHS_LONG,
 } = require('./aiDates');
+const { ALL_CATEGORIES } = require('./categories');
 
 const MAX_BUDGETS = 20;
 const MIN_LIMIT = 1;
 const MAX_LIMIT = 100000;
 const MAX_CATEGORY = 40;
-// The same list as scripts/create-store.js and the app's CategoryColors.
-const KNOWN_CATEGORIES = ['Supermarket', 'Food', 'Pharmacy', 'Clothing', 'Electronics'];
+// All eight receipt categories (lib/categories.js), the app's CategoryColors order.
+const KNOWN_CATEGORIES = ALL_CATEGORIES;
 const LEVELS = [80, 100];
 
 const CATEGORY_ERROR = 'Pick a category (1 to 40 characters).';

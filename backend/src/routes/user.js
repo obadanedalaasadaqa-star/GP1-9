@@ -37,6 +37,7 @@ const NOTIFICATION_KEYS = ['budgetAlertEmails', 'weeklySummaryEmails', 'tzOffset
 const RECEIPT_SELECT = {
   id: true, storeName: true, category: true, totalAmount: true,
   items: true, lineItems: true, pointsEarned: true, createdAt: true,
+  source: true, note: true, addedAt: true,
 };
 
 const waitError = (waitSeconds) => ({
@@ -502,3 +503,4 @@ module.exports = function userRoutes(limiters) {
 
   return router;
 };
+module.exports.RECEIPT_SELECT = RECEIPT_SELECT;

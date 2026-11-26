@@ -87,6 +87,16 @@ const DEFAULT_LIMITS = {
   // realtime tick, so this leaves plenty of room).
   receiptsRead:  { windowMs: 10 * MIN, limit: 120, byUser: true,
                    error: 'Too many requests. Try again in a few minutes.' },
+  // POST/PATCH/DELETE /api/user/receipts (Phase 13): ownReceiptsIp runs before
+  // auth (A10), ownReceipts after it. The per-day and total caps are separate.
+  ownReceipts:   { windowMs: 10 * MIN, limit: 60, byUser: true,
+                   error: 'Too many changes. Try again in a few minutes.' },
+  ownReceiptsIp: { windowMs: 10 * MIN, limit: 300, byUser: false,
+                   error: 'Too many changes. Try again in a few minutes.' },
+  // POST /api/ai/receipt-scan, after auth and the verified/AI checks. The
+  // app picks its screen by code.
+  aiScan:        { windowMs: 10 * MIN, limit: 10, byUser: true, code: 'rate',
+                   error: 'Too many scans. Wait a few minutes and try again.' },
 };
 
 const passThrough = (_req, _res, next) => next();
@@ -100,7 +110,7 @@ function emailKey(req) {
 
 function buildLimiter(name, {
   windowMs, limit, byUser = false, byStore = false, byEmail = false,
-  skipSuccessfulRequests = false, skipFailedRequests = false, requestWasSuccessful, error,
+  skipSuccessfulRequests = false, skipFailedRequests = false, requestWasSuccessful, error, code,
 }) {
   return rateLimit({
     windowMs,
@@ -116,12 +126,12 @@ function buildLimiter(name, {
       : byEmail ? emailKey
       : byStore ? (req) => `store:${req.store.id}`
       : (req) => `ip:${ipKey(req.ip)}`,
-    // Always JSON { error } — the app's _parse() only reads the error field.
+    // Always JSON { error } (plus { code } when the limiter has one).
     // The log never holds the body or the key (no email, code or password).
     handler: (req, res) => {
       console.log(`[rate-limit] ${name} blocked ip=${req.ip} user=${req.userId ?? '-'}` +
         (req.store ? ` store=${req.store.id}` : ''));
-      res.status(429).json({ error });
+      res.status(429).json(code ? { error, code } : { error });
     },
   });
 }
@@ -131,7 +141,7 @@ function buildLimiter(name, {
  * loginVerifyCode, security, passwordCheck, storeAuth, storeReceipts, aiInsight, aiChat,
  * aiReport, aiReportEmail, forgotPasswordIp, forgotPasswordEmail,
  * forgotPasswordEmailDay, resetPasswordIp, resetPasswordEmail, budgets,
- * oauth, receiptsRead } middlewares.
+ * oauth, receiptsRead, ownReceipts, ownReceiptsIp, aiScan } middlewares.
  * overrides: false = no limits (tests), or e.g. { login: { limit: 3 } }
  * to change windowMs/limit per limiter.
  */

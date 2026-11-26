@@ -8,6 +8,9 @@ const receiptRoutes  = require('./routes/receipts');
 const storeRoutes    = require('./routes/store');
 const aiRoutes       = require('./routes/ai');
 const budgetRoutes   = require('./routes/budgets');
+const ownReceiptRoutes  = require('./routes/ownReceipts');
+const receiptScanRoutes = require('./routes/receiptScan');
+const { makeScanGuard } = require('./lib/scanGuard');
 const { makeLimiters } = require('./lib/rateLimit');
 const { proxyCheckMiddleware } = require('./lib/proxyCheck');
 const { getAiClient: realGetAiClient } = require('./lib/ai');
@@ -50,13 +53,18 @@ function trustProxySetting() {
  * idTokenVerifiers: { google(idToken) → claims } for POST /api/auth/google.
  * undefined = the real verifier with Google's keys (lib/idToken.js); tests pass
  * a fake, or the real verifier with a local key store.
+ * ownReceiptCaps: overrides of the own-receipt caps (routes/ownReceipts.js
+ * DEFAULT_OWN_RECEIPT_CAPS: perDay, total, unverifiedTotal).
+ * maxScansInFlight: receipt scans running at once, server-wide (default 3).
  */
 function createApp({
   rateLimit, aiClient, aiCaps, resetFloorMs, proxyCheck = false, testRoutes = false, idTokenVerifiers,
+  ownReceiptCaps, maxScansInFlight = 3,
 } = {}) {
   const app = express();
   const limiters = makeLimiters(rateLimit);
   const getAiClient = aiClient === undefined ? realGetAiClient : () => aiClient;
+  const scanGuard = makeScanGuard({ max: maxScansInFlight });
 
   const trust = trustProxySetting();
   app.set('trust proxy', trust);
@@ -79,11 +87,17 @@ function createApp({
   app.use('/api/auth', authRoutes(limiters, {
     resetFloorMs, idTokenVerifiers: idTokenVerifiers ?? DEFAULT_ID_TOKEN_VERIFIERS,
   }));
+  // Before userRoutes, so POST/PATCH/DELETE /api/user/receipts land here;
+  // GET /api/user/receipts falls through to user.js (no router.use there).
+  app.use('/api/user/receipts', ownReceiptRoutes(limiters, { caps: ownReceiptCaps }));
   app.use('/api/user', userRoutes(limiters));
   if (testRoutes === true) app.use('/api/receipts', receiptRoutes());
   // Test-only: reaches the 500 handler without a token (localize-errors test).
   if (testRoutes === true) app.get('/api/ai/__test-error', (_req, _res, next) => next(new Error('test')));
   app.use('/api/store', storeRoutes(limiters));
+  // Before aiRoutes: it runs authMiddleware for every /api/ai/* path, so
+  // mounting after it would look the session up twice.
+  app.use('/api/ai/receipt-scan', receiptScanRoutes(limiters, { getAiClient, caps: aiCaps, scanGuard }));
   app.use('/api/ai', aiRoutes(limiters, { getAiClient, caps: aiCaps }));
   app.use('/api/budgets', budgetRoutes(limiters));
 

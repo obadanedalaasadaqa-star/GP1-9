@@ -424,3 +424,29 @@ describe('forgot / reset password limiters', () => {
     expect(DEFAULT_LIMITS.forgotPasswordEmailDay).toMatchObject({ windowMs: 24 * 60 * 60 * 1000, limit: 10, byEmail: true });
   });
 });
+
+describe('own receipts and scan limiters (Phase 13)', () => {
+  test('B15 ownReceiptsIp: two users on one IP share the bucket', async () => {
+    const app = createApp({ rateLimit: { ownReceiptsIp: { limit: 2 } } });
+    const bill = { kind: 'amount', storeName: 'Electricity', category: 'Bills', totalAmount: 1 };
+    const post = (u) => request(app).post('/api/user/receipts').set(auth(u.token)).send(bill);
+    expect((await post(u1)).status).toBe(201);
+    expect((await post(u2)).status).toBe(201);
+    const blocked = await post(u1);
+    expect(blocked.status).toBe(429);
+    expect(blocked.body).toEqual({ error: 'Too many changes. Try again in a few minutes.' });
+  }, SLOW);
+
+  test('aiScan sends its code with the 429; the others have none', async () => {
+    const { DEFAULT_LIMITS } = require('../src/lib/rateLimit');
+    expect(DEFAULT_LIMITS.aiScan).toMatchObject({ windowMs: 10 * 60 * 1000, limit: 10, byUser: true, code: 'rate' });
+    expect(DEFAULT_LIMITS.ownReceipts).toMatchObject({ limit: 60, byUser: true });
+    expect(DEFAULT_LIMITS.ownReceipts.code).toBeUndefined();
+    await prisma.user.update({ where: { id: u1.user.id }, data: { emailVerified: true } });
+    const app = createApp({ rateLimit: { aiScan: { limit: 0 } }, aiClient: { messages: { create: jest.fn() } } });
+    const res = await request(app).post('/api/ai/receipt-scan').set(auth(u1.token))
+      .set('Content-Type', 'image/jpeg').send(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0xff, 0xd9]));
+    expect(res.status).toBe(429);
+    expect(res.body).toEqual({ error: 'Too many scans. Wait a few minutes and try again.', code: 'rate' });
+  }, SLOW);
+});

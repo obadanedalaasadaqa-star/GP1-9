@@ -68,6 +68,14 @@ const TEXTS = {
     slow: 'The AI took too long this time.',
     deadline: 'The AI took too long this time.',
   },
+  // Receipt scan (Phase 13): every failure points back to typing it in.
+  scan: {
+    failed: 'Could not read this photo right now. Try again or type it in.',
+    busy: 'Scanning is busy right now. Try again in a minute or type it in.',
+    auth: 'Could not read this photo right now. Try again or type it in.',
+    slow: 'Could not read this photo right now. Try again or type it in.',
+    deadline: 'Could not read this photo right now. Try again or type it in.',
+  },
 };
 
 /**

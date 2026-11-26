@@ -20,7 +20,9 @@ const {
 } = require('../lib/report');
 
 const DAY_MS = 24 * 3600 * 1000;
-const DEFAULT_AI_CAPS = Object.freeze({ chatPerDay: 30, reportPerDay: 10, emailPerDay: 5, insightPerDay: 20 });
+const DEFAULT_AI_CAPS = Object.freeze({
+  chatPerDay: 30, reportPerDay: 10, emailPerDay: 5, insightPerDay: 20, scanPerDay: 20,
+});
 
 const MAX_QUESTION = 500;
 const MAX_HISTORY = 10;

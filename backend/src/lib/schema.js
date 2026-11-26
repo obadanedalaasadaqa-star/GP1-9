@@ -98,6 +98,34 @@ async function ensureSchema() {
   `);
   console.log('   DB: nexus_receipts lineItems column ready');
 
+  // Own receipts (Phase 13): source 'user' = added by the user (no points,
+  // editable); 'store' = everything else. note is the user's description.
+  // addedAt is when the row was written (server clock), for the per-day cap;
+  // createdAt holds the purchase date. Existing rows get 'store' and now().
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE nexus_receipts ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'store';
+  `);
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE nexus_receipts ADD COLUMN IF NOT EXISTS note TEXT;
+  `);
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE nexus_receipts ADD COLUMN IF NOT EXISTS "addedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW();
+  `);
+  await prisma.$executeRawUnsafe(`
+    DO $$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+         WHERE conname = 'nexus_receipts_source_check'
+           AND conrelid = 'nexus_receipts'::regclass
+      ) THEN
+        ALTER TABLE nexus_receipts
+          ADD CONSTRAINT nexus_receipts_source_check CHECK (source IN ('store', 'user'));
+      END IF;
+    END $$;
+  `);
+  console.log('   DB: nexus_receipts source/note/addedAt columns ready');
+
   // AI insight cache: one row per user, overwritten. Used only while inputHash
   // equals the hash of today's numbers and the row is under 24 h old.
   await prisma.$executeRawUnsafe(`

@@ -11,7 +11,7 @@ const SLOW = 90_000;
 
 const app = makeApp();
 const auth = (token) => ({ Authorization: `Bearer ${token}` });
-const KNOWN = ['Clothing', 'Electronics', 'Food', 'Pharmacy', 'Supermarket'];
+const KNOWN = ['Bills', 'Clothing', 'Electronics', 'Food', 'Other', 'Pharmacy', 'Services', 'Supermarket'];
 
 const getBudgets = (token, query = {}) => request(app).get('/api/budgets').set(auth(token)).query(query);
 const putBudget = (token, body) => request(app).put('/api/budgets').set(auth(token)).send(body);
@@ -28,7 +28,7 @@ afterAll(cleanup);
 beforeEach(() => jest.spyOn(console, 'log').mockImplementation(() => {}));
 afterEach(() => jest.restoreAllMocks());
 
-test('B-1 a new user has no budgets, the 5 known categories and this month at tz 180', async () => {
+test('B-1 a new user has no budgets, the 8 known categories and this month at tz 180', async () => {
   const a = await registerUser(app);
   const res = await getBudgets(a.token);
   expect(res.status).toBe(200);

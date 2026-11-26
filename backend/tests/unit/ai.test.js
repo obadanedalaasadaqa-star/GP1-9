@@ -144,6 +144,12 @@ describe('aiErrorResponse', () => {
     ['report', apiError(429), 503, 'The AI service is busy. Try again later.'],
     ['report', new AiError('invented_number'), 502, 'AI summary is not available right now.'],
     ['report', new Anthropic.APIConnectionTimeoutError(), 504, 'The AI took too long this time.'],
+    // U10 (Phase 13): the receipt scan
+    ['scan', new AiError('bad_json'), 502, 'Could not read this photo right now. Try again or type it in.'],
+    ['scan', new AiError('deadline'), 504, 'Could not read this photo right now. Try again or type it in.'],
+    ['scan', apiError(429), 503, 'Scanning is busy right now. Try again in a minute or type it in.'],
+    ['scan', apiError(401), 503, 'Could not read this photo right now. Try again or type it in.'],
+    ['scan', new Anthropic.APIConnectionTimeoutError(), 504, 'Could not read this photo right now. Try again or type it in.'],
   ])('%s %p -> %i', (feature, err, status, error) => {
     expect(aiErrorResponse(err, feature)).toMatchObject({ status, error });
   });

@@ -12,13 +12,16 @@ const WEEKDAYS_AR = Object.freeze([
   'الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت',
 ]);
 
-// The five known categories (design 6.2); others are shown as sent.
+// The eight known categories (design 6.2, Phase 13); others are shown as sent.
 const CATEGORIES_AR = Object.freeze({
   Supermarket: 'سوبرماركت',
   Food: 'طعام',
   Pharmacy: 'صيدلية',
   Clothing: 'ملابس',
   Electronics: 'إلكترونيات',
+  Services: 'خدمات',
+  Bills: 'فواتير',
+  Other: 'أخرى',
 });
 
 function categoryAr(category) {
