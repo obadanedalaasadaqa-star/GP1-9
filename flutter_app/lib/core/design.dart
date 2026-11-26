@@ -2,6 +2,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'constants.dart';
+import 'l10n.dart';
+import 'locale_provider.dart';
 
 /// Colours for the current mode (paper or ink). Screens read this instead of
 /// picking `isDark ? a : b` for every colour.
@@ -33,27 +35,74 @@ class Nx {
   Color get danger => dark ? AppColors.coralText : AppColors.danger;
 }
 
+extension on TextStyle {
+  /// The bundled Arabic family after google_fonts' own fallback, so Latin and
+  /// digits keep the Latin font and Arabic glyphs come from [family].
+  TextStyle _withArabic(String family) =>
+      copyWith(fontFamilyFallback: [...?fontFamilyFallback, family]);
+}
+
 /// The three type roles: Bricolage Grotesque for headings and amounts,
 /// Instrument Sans for text, DM Mono for receipt-style labels and figures.
+///
+/// In Arabic (`LocaleProvider.currentCode == 'ar'`, design 2.2) the Latin
+/// font stays primary and a bundled Arabic font is the fallback (Noto Kufi
+/// Arabic for display, IBM Plex Sans Arabic for the rest). Tracking is 0,
+/// line heights have a floor and no size goes below 12. English is
+/// byte-identical to before. `latin: true` keeps the English style for
+/// strings that are only digits or Latin (amounts, serials, codes).
 class NxType {
+  static const arabicText = 'IBMPlexSansArabic';
+  static const arabicDisplay = 'NotoKufiArabic';
+
+  static bool get _ar => LocaleProvider.currentCode == 'ar';
+
+  static double _floor(double? passed, {required double none, required double min}) =>
+      passed == null ? none : math.max(passed, min);
+
   static TextStyle display(double size,
-          {Color? color, FontWeight weight = FontWeight.w800,
-           double? letterSpacing, double? height}) =>
-      GoogleFonts.bricolageGrotesque(
+      {Color? color, FontWeight weight = FontWeight.w800,
+       double? letterSpacing, double? height, bool latin = false}) {
+    if (!_ar || latin) {
+      return GoogleFonts.bricolageGrotesque(
         fontSize: size, fontWeight: weight, color: color, height: height,
         letterSpacing: letterSpacing ?? -size * 0.035);
+    }
+    return GoogleFonts.bricolageGrotesque(
+      fontSize: math.max(size, 12), fontWeight: weight, color: color,
+      height: _floor(height, none: 1.3, min: 1.3), letterSpacing: 0,
+    )._withArabic(arabicDisplay);
+  }
 
   static TextStyle body(double size,
-          {Color? color, FontWeight weight = FontWeight.w500, double? height}) =>
-      GoogleFonts.instrumentSans(
+      {Color? color, FontWeight weight = FontWeight.w500, double? height}) {
+    if (!_ar) {
+      return GoogleFonts.instrumentSans(
         fontSize: size, fontWeight: weight, color: color, height: height);
+    }
+    return GoogleFonts.instrumentSans(
+      fontSize: math.max(size, 12), fontWeight: weight, color: color,
+      height: _floor(height, none: 1.5, min: 1.4), letterSpacing: 0,
+    )._withArabic(arabicText);
+  }
 
   static TextStyle mono(double size,
-          {Color? color, FontWeight weight = FontWeight.w400,
-           double letterSpacing = 0}) =>
-      GoogleFonts.dmMono(
+      {Color? color, FontWeight weight = FontWeight.w400,
+       double letterSpacing = 0, double? height, bool latin = false}) {
+    if (!_ar || latin) {
+      return GoogleFonts.dmMono(
         fontSize: size, fontWeight: weight, color: color,
-        letterSpacing: letterSpacing);
+        letterSpacing: letterSpacing, height: height);
+    }
+    // Plex Arabic is the primary family for Arabic mono text: DM Mono's
+    // wide space split Arabic words apart (seen in the Simulator). Tabular
+    // figures keep the digits lined up. `latin: true` keeps DM Mono.
+    return TextStyle(
+      fontFamily: arabicText, fontSize: math.max(size, 12), fontWeight: weight,
+      color: color, letterSpacing: 0, height: _floor(height, none: 1.4, min: 1.35),
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+  }
 
   /// The "Continue with Google" label, used only by GoogleSignInButton.
   /// Google asks for Google Sans Medium; its only OFL file is a variable font
@@ -64,8 +113,28 @@ class NxType {
 
   /// Small spaced mono label, like the header line on a till slip. Use it
   /// for UPPERCASE text only: tracking lowercase letters hurts reading.
-  static TextStyle label(Color color) =>
-      mono(12, color: color, letterSpacing: 1.5);
+  /// Arabic: Plex Arabic 600, 12, no tracking, height 1.35. Plex is the
+  /// primary family here (labels are words): DM Mono's wide space split
+  /// Arabic label words apart in the Simulator.
+  static TextStyle label(Color color) {
+    if (!_ar) return mono(12, color: color, letterSpacing: 1.5);
+    return TextStyle(
+      fontFamily: arabicText, fontSize: 12, fontWeight: FontWeight.w600,
+      color: color, letterSpacing: 0, height: 1.35,
+    );
+  }
+
+  /// "Nexus" / "NEXUS": Bricolage 800 with the brand tracking in every
+  /// language (brand rule: the wordmark never changes).
+  static TextStyle wordmark(double size, Color color,
+          {double? letterSpacing, double? height}) =>
+      GoogleFonts.bricolageGrotesque(
+        fontSize: size, fontWeight: FontWeight.w800, color: color,
+        height: height, letterSpacing: letterSpacing ?? -size * 0.035);
+
+  /// The Arabic fallback for theme text (dialogs, snackbars, TextButton);
+  /// null in English, so the theme is unchanged.
+  static List<String>? get themeFallback => _ar ? const [arabicText] : null;
 }
 
 // ── Receipt edge ────────────────────────────────────────────────────────────
@@ -276,16 +345,23 @@ class NxStamp extends StatelessWidget {
           ),
           child: CustomPaint(
             painter: fill == null ? _DashedCircle(color) : null,
+            // Shrinks to fit the circle when the text is larger (Arabic 12 pt
+            // caption floor, large text sizes); otherwise unchanged.
             child: Center(
-              child: Column(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(value, style: NxType.display(size * 0.31,
-                      color: color, height: 1)),
+                  // Signed numbers stay left to right in Arabic ("+12").
+                  Text(value, textDirection: TextDirection.ltr,
+                      style: NxType.display(size * 0.31,
+                      color: color, height: 1, latin: true)),
                   Text(caption, textAlign: TextAlign.center,
                       style: NxType.mono(size * 0.13, color: color,
                           weight: FontWeight.w500, letterSpacing: 0.5)),
                 ],
+                ),
               ),
             ),
           ),
@@ -395,9 +471,9 @@ class NxButtonStyle {
 /// Round ink back button with a white arrow, as in the designs.
 class NxBackButton extends StatelessWidget {
   final VoidCallback? onTap;
-  final String tooltip;
+  final String? tooltip;
   final IconData icon;
-  const NxBackButton({super.key, this.onTap, this.tooltip = 'Back',
+  const NxBackButton({super.key, this.onTap, this.tooltip,
       this.icon = Icons.arrow_back_rounded});
 
   @override
@@ -405,7 +481,7 @@ class NxBackButton extends StatelessWidget {
     // Ink on paper; white on ink, where an ink circle would disappear.
     final dark = Nx.of(context).dark;
     return Tooltip(
-      message: tooltip,
+      message: tooltip ?? context.l10n.back,
       child: Pressable(
         onTap: onTap ?? () => Navigator.of(context).maybePop(),
         child: Container(
@@ -457,13 +533,23 @@ class NxChip extends StatelessWidget {
 }
 
 /// Input decoration for text fields: white box, 2px ink outline.
+/// Left to right for a hint with no Arabic letters ('you@example.com',
+/// '••••••••') on a field typed left to right; null (the ambient direction)
+/// for an Arabic hint such as «كلمة مرور قوية» (design review S1).
+TextDirection? latinHintDirection(String? hint) =>
+    hint != null && !RegExp('[\u0600-\u06FF]').hasMatch(hint) ? TextDirection.ltr : null;
+
+/// [hintTextDirection]: pass `TextDirection.ltr` for email and password
+/// fields, whose hint is Latin and whose text is typed left to right, so the
+/// hint sits where the cursor starts in Arabic (design review S1).
 InputDecoration nxInput(Nx nx, {String? hint, Widget? suffix, Widget? prefix,
-    String? errorText, String? labelText}) {
+    String? errorText, String? labelText, TextDirection? hintTextDirection}) {
   OutlineInputBorder b(Color c, [double w = 2]) => OutlineInputBorder(
       borderRadius: BorderRadius.circular(14),
       borderSide: BorderSide(color: c, width: w));
   return InputDecoration(
     hintText: hint,
+    hintTextDirection: hintTextDirection,
     labelText: labelText,
     errorText: errorText,
     suffixIcon: suffix,
@@ -480,6 +566,32 @@ InputDecoration nxInput(Nx nx, {String? hint, Widget? suffix, Widget? prefix,
     disabledBorder: b(nx.hairline),
     errorStyle: NxType.body(12, color: nx.danger),
   );
+}
+
+/// The label of a text link. English keeps the text underline. In Arabic an
+/// underline cuts through dots and descenders (ي، ج، ق), so the line is a
+/// 1.5 px rule 2 below the text instead (design review S2).
+class NxLinkText extends StatelessWidget {
+  final String text;
+  final TextStyle style;
+  final Color color;
+  const NxLinkText(this.text, {super.key, required this.style, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    if (!context.isArabic) {
+      return Text(text,
+          style: style.copyWith(decoration: TextDecoration.underline, decorationColor: color));
+    }
+    return DecoratedBox(
+      decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: color, width: 1.5))),
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 2),
+        child: Text(text, style: style),
+      ),
+    );
+  }
 }
 
 /// Bottom sheet frame: full width, rounded top, handle, safe-area padding.

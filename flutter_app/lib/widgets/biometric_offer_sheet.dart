@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../core/auth_provider.dart';
 import '../core/biometric_service.dart';
 import '../core/design.dart';
+import '../core/l10n.dart';
 import 'face_id_glyph.dart';
 import 'notice_banner.dart';
 
@@ -38,6 +39,7 @@ class _BiometricOfferSheetState extends State<BiometricOfferSheet> {
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     final name = auth.biometricName;
+    final l = context.l10n;
     setState(() {
       _busy = true;
       _error = null;
@@ -46,14 +48,14 @@ class _BiometricOfferSheetState extends State<BiometricOfferSheet> {
     if (!mounted) return;
     if (outcome == BioOutcome.success) {
       navigator.pop();
-      messenger.showSnackBar(SnackBar(content: Text('$name is on. Next time, just look at your iPhone.')));
+      messenger.showSnackBar(SnackBar(content: Text(l.bioOnSnack(name))));
       return;
     }
     setState(() {
       _busy = false;
       _error = outcome == BioOutcome.lockout
-          ? '$name is locked. Unlock your iPhone, then turn it on in Profile.'
-          : "$name didn't go through. Try again, or choose Not now.";
+          ? l.bioOfferLocked(name)
+          : l.bioOfferFailed(name);
     });
   }
 
@@ -68,6 +70,7 @@ class _BiometricOfferSheetState extends State<BiometricOfferSheet> {
     final nx = Nx.of(context);
     final name = context.read<AuthProvider>().biometricName;
     final touch = name == 'Touch ID';
+    final l = context.l10n;
     return PopScope(
       canPop: !_busy,
       // While the prompt is up, a drag on the sheet is taken here, so the
@@ -86,13 +89,11 @@ class _BiometricOfferSheetState extends State<BiometricOfferSheet> {
               const SizedBox(height: 14),
               Semantics(
                 header: true,
-                child: Text('Use $name next time?', style: NxType.display(24, color: nx.text)),
+                child: Text(l.bioOfferTitle(name), style: NxType.display(24, color: nx.text)),
               ),
               const SizedBox(height: 6),
               Text(
-                'Open Nexus with a glance instead of your password. '
-                '$name unlocks the sign-in saved on this iPhone. '
-                '${touch ? 'Nexus never sees your fingerprint.' : 'Nexus never sees your face.'}',
+                touch ? l.bioOfferBodyTouch(name) : l.bioOfferBodyFace(name),
                 style: NxType.body(14.5, color: nx.muted, height: 1.4),
               ),
               if (_error != null) ...[
@@ -111,7 +112,7 @@ class _BiometricOfferSheetState extends State<BiometricOfferSheet> {
                           width: 20,
                           height: 20,
                           child: CircularProgressIndicator(strokeWidth: 2.5, color: nx.onButton))
-                      : Text('Use $name'),
+                      : Text(l.useBio(name)),
                 ),
               ),
               const SizedBox(height: 12),
@@ -121,7 +122,7 @@ class _BiometricOfferSheetState extends State<BiometricOfferSheet> {
                   key: const ValueKey('bio-offer-later'),
                   onPressed: _busy ? () {} : _later,
                   style: NxButtonStyle.outline(nx),
-                  child: const Text('Not now'),
+                  child: Text(l.notNow),
                 ),
               ),
             ],

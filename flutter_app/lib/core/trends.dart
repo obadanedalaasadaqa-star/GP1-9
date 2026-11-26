@@ -1,3 +1,4 @@
+import 'l10n.dart';
 import 'period.dart';
 import 'stats_model.dart';
 
@@ -20,9 +21,11 @@ double? percentChange(double current, double previous) {
 }
 
 /// "—", "New", "+12%", "−8%" or "0%" (whole numbers, real minus sign).
-String formatChange(double? pct) {
+/// Trends compares the result with the machine strings '—', '0%' and the
+/// leading '−', never with the "New" text.
+String formatChange(double? pct, [AppLocalizations? l10n]) {
   if (pct == null) return '—';
-  if (pct.isInfinite) return 'New';
+  if (pct.isInfinite) return (l10n ?? AppStrings.current).compareChangeNew;
   final n = pct.round();
   if (n > 0) return '+$n%';
   if (n < 0) return '−${-n}%';

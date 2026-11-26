@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'ai_models.dart';
 import 'api_client.dart';
+import 'l10n.dart';
 
 /// The Ask AI chat for one login session. Lives in the main shell, so it
 /// survives closing and reopening the AI page, and is gone after logout or an
@@ -74,7 +75,7 @@ class AiChatSession extends ChangeNotifier {
       if (_disposed) return;
       _messages.add(ChatMessage(
         role: ChatRole.assistant,
-        text: "You're offline. Ask AI needs a connection.",
+        text: AppStrings.current.chatOffline,
         isError: true,
         retryQuestion: text,
       ));
@@ -87,8 +88,9 @@ class AiChatSession extends ChangeNotifier {
   }
 
   static String _errorText(ApiException e) {
-    if (e.statusCode == 408 || e.statusCode == 504) return 'The AI took too long. Try again.';
-    if (!e.fromServer) return "You're offline. Ask AI needs a connection.";
+    final l = AppStrings.current;
+    if (e.statusCode == 408 || e.statusCode == 504) return l.chatTooLong;
+    if (!e.fromServer) return l.chatOffline;
     return e.message; // 429 limits and other server errors: the server's text
   }
 

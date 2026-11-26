@@ -1,0 +1,1226 @@
+{
+  "@@locale": "en",
+  "month1Short": "Jan",
+  "month1Long": "January",
+  "month2Short": "Feb",
+  "month2Long": "February",
+  "month3Short": "Mar",
+  "month3Long": "March",
+  "month4Short": "Apr",
+  "month4Long": "April",
+  "month5Short": "May",
+  "month5Long": "May",
+  "month6Short": "Jun",
+  "month6Long": "June",
+  "month7Short": "Jul",
+  "month7Long": "July",
+  "month8Short": "Aug",
+  "month8Long": "August",
+  "month9Short": "Sep",
+  "month9Long": "September",
+  "month10Short": "Oct",
+  "month10Long": "October",
+  "month11Short": "Nov",
+  "month11Long": "November",
+  "month12Short": "Dec",
+  "month12Long": "December",
+  "weekday1Short": "Mon",
+  "weekday2Short": "Tue",
+  "weekday3Short": "Wed",
+  "weekday4Short": "Thu",
+  "weekday5Short": "Fri",
+  "weekday6Short": "Sat",
+  "weekday7Short": "Sun",
+  "dateDayMonth": "{day} {month}",
+  "@dateDayMonth": {
+    "placeholders": {
+      "day": {
+        "type": "int"
+      },
+      "month": {
+        "type": "String"
+      }
+    }
+  },
+  "dateDayMonthYear": "{day} {month} {year}",
+  "@dateDayMonthYear": {
+    "placeholders": {
+      "day": {
+        "type": "int"
+      },
+      "month": {
+        "type": "String"
+      },
+      "year": {
+        "type": "String"
+      }
+    }
+  },
+  "dateMonthYear": "{month} {year}",
+  "@dateMonthYear": {
+    "placeholders": {
+      "month": {
+        "type": "String"
+      },
+      "year": {
+        "type": "String"
+      }
+    }
+  },
+  "dateWeekdayDayMonthYear": "{weekday}, {day} {month} {year}",
+  "@dateWeekdayDayMonthYear": {
+    "placeholders": {
+      "weekday": {
+        "type": "String"
+      },
+      "day": {
+        "type": "int"
+      },
+      "month": {
+        "type": "String"
+      },
+      "year": {
+        "type": "String"
+      }
+    }
+  },
+  "dateWeekdayDayMonth": "{weekday} {day} {month}",
+  "@dateWeekdayDayMonth": {
+    "placeholders": {
+      "weekday": {
+        "type": "String"
+      },
+      "day": {
+        "type": "int"
+      },
+      "month": {
+        "type": "String"
+      }
+    }
+  },
+  "dateTimeLong": "{date} · {time}",
+  "@dateTimeLong": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "today": "Today",
+  "yesterday": "Yesterday",
+  "unitJd": "JD",
+  "@unitJd": {
+    "description": "Currency unit after an amount"
+  },
+  "amountSpoken": "{amount} JD",
+  "@amountSpoken": {
+    "description": "Screen-reader label for an amount",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "pointsCount": "{n, plural, =1{{formatted} point} other{{formatted} points}}",
+  "@pointsCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      },
+      "formatted": {
+        "type": "String"
+      }
+    }
+  },
+  "categorySupermarket": "Supermarket",
+  "categoryFood": "Food",
+  "categoryPharmacy": "Pharmacy",
+  "categoryClothing": "Clothing",
+  "categoryElectronics": "Electronics",
+  "splashTagline": "Every receipt, without the paper.",
+  "stampPoints": "POINTS",
+  "@stampPoints": {
+    "description": "Stamp caption: one short word"
+  },
+  "stampThisWeek": "THIS WEEK",
+  "@stampThisWeek": {
+    "description": "Loyalty card stamp caption: one short word"
+  },
+  "wakingServer": "Waking up the server...",
+  "retry": "Retry",
+  "tryAgain": "Try again",
+  "signInDifferentAccount": "Sign in with a different account",
+  "sessionExpired": "Your session expired. Please log in again.",
+  "close": "Close",
+  "back": "Back",
+  "done": "Done",
+  "cancel": "Cancel",
+  "qrNoPaper": "NO PAPER NEEDED",
+  "qrTitle": "Show this\nat the till.",
+  "qrMember": "MEMBER",
+  "copied": "Copied",
+  "codeCopied": "Code copied",
+  "copyMyCode": "Copy my code",
+  "qrStep1": "Cashier scans your code",
+  "qrStep2": "Receipt lands in the app",
+  "qrStep3": "Points stamp your card",
+  "apiWaking": "Server is waking up or unreachable. Please try again.",
+  "apiUnreachable": "Can't reach the Nexus server. Check your connection and try again.",
+  "apiInsightSlow": "The AI is taking a while. Try again in a moment.",
+  "apiChatSlow": "The AI is taking a while. Try again.",
+  "apiReportSlow": "The report is taking a while. Try again.",
+  "apiEmailSlow": "Sending is taking a while. Check your inbox in a minute before trying again.",
+  "apiServerError": "Server error ({status}) — please try again.",
+  "@apiServerError": {
+    "placeholders": {
+      "status": {
+        "type": "int"
+      }
+    }
+  },
+  "apiRequestFailed": "Request failed",
+  "authTagline": "Every receipt, without\nthe paper.",
+  "tabSignIn": "Sign In",
+  "tabRegister": "Register",
+  "signInButton": "Sign In",
+  "signInShort": "Sign in",
+  "createAccount": "Create Account",
+  "firstNameLabel": "First Name",
+  "firstNameHint": "First",
+  "firstNameField": "First name",
+  "@firstNameField": {
+    "description": "Used in \"{label}: at most 50 characters\""
+  },
+  "lastNameLabel": "Last Name",
+  "lastNameHint": "Last",
+  "lastNameField": "Last name",
+  "emailLabel": "Email",
+  "passwordLabel": "Password",
+  "emailRequired": "Email is required",
+  "emailInvalid": "Enter a valid email",
+  "passwordRequired": "Password is required",
+  "passwordRulesNotMet": "Password does not meet all the requirements",
+  "required": "Required",
+  "nameTooLong": "{label}: at most {max} characters",
+  "@nameTooLong": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "showPassword": "Show password",
+  "hidePassword": "Hide password",
+  "forgotPasswordLink": "Forgot password?",
+  "newHereLink": "New here? Create an account",
+  "haveAccountLink": "Have an account? Sign in instead",
+  "signInWithPassword": "Sign in with password",
+  "signInWith": "Sign in with {name}",
+  "@signInWith": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "waitingFor": "Waiting for {name}",
+  "@waitingFor": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "continueWithGoogle": "Continue with Google",
+  "waitingForGoogle": "Waiting for Google",
+  "googleUnreachable": "Couldn't reach Google. Check your connection and try again.",
+  "googleFailed": "Google sign-in didn't go through. Try again.",
+  "signInFailed": "Sign-in didn't go through. Try again.",
+  "googleTokenExpired": "That took a while, so Google needs to check again. Tap Continue with Google.",
+  "googleConnectedSnack": "Google is connected. Next time, just tap Continue with Google.",
+  "googlePasswordMismatch": "That password doesn't match. Try again, or tap Forgot password.",
+  "googleLinkTitle": "Connect Google to your account",
+  "googleLinkBody": "This email already has a Nexus account. Enter its password once, then Continue with Google signs you straight in.",
+  "connectGoogle": "Connect Google",
+  "bioNoticeSessionEnded": "Your session ended. Sign in with your password.",
+  "bioNoticeInvalidated": "{name} changed on this iPhone. Sign in with your password to turn it on again.",
+  "@bioNoticeInvalidated": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "bioNoticeLockout": "{name} is locked. Sign in with your password, or unlock your iPhone and try again.",
+  "@bioNoticeLockout": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "bioNoticeNotAvailable": "{name} is off for Nexus in iPhone Settings. Sign in with your password.",
+  "@bioNoticeNotAvailable": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "bioNoticeNotEnrolled": "{name} isn't set up on this iPhone. Sign in with your password.",
+  "@bioNoticeNotEnrolled": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "bioNoticeError": "{name} didn't work this time. Sign in with your password.",
+  "@bioNoticeError": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "bioNoticeSessionEndedGoogle": "Your session ended. Sign in with your password or with Google.",
+  "bioNoticeInvalidatedGoogle": "{name} changed on this iPhone. Sign in with your password or with Google to turn it on again.",
+  "@bioNoticeInvalidatedGoogle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "bioNoticeLockoutGoogle": "{name} is locked. Sign in with your password or with Google, or unlock your iPhone and try again.",
+  "@bioNoticeLockoutGoogle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "bioNoticeNotAvailableGoogle": "{name} is off for Nexus in iPhone Settings. Sign in with your password or with Google.",
+  "@bioNoticeNotAvailableGoogle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "bioNoticeNotEnrolledGoogle": "{name} isn't set up on this iPhone. Sign in with your password or with Google.",
+  "@bioNoticeNotEnrolledGoogle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "bioNoticeErrorGoogle": "{name} didn't work this time. Sign in with your password or with Google.",
+  "@bioNoticeErrorGoogle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "pwRuleLength": "At least 8 characters",
+  "pwRuleUpper": "An uppercase letter (A–Z)",
+  "pwRuleLower": "A lowercase letter (a–z)",
+  "pwRuleNumber": "A number (0–9)",
+  "pwRuleSpecial": "A special character (!@#$…)",
+  "pwWeak": "Weak",
+  "pwFair": "Fair",
+  "pwGood": "Good",
+  "pwStrong": "Strong",
+  "newCodeOnWay": "A new code is on its way.",
+  "emailVerifiedSnack": "Email verified ✓",
+  "verifyLater": "Verify later",
+  "confirmItsYou": "Confirm it's you",
+  "checkYourEmail": "Check your email",
+  "sentSignInCodeTo": "We sent a sign-in code to\n",
+  "sentCodeTo": "We sent a 6-digit code to\n",
+  "backToLogin": "Back to login",
+  "verifyEmailButton": "Verify Email",
+  "sending": "Sending…",
+  "resendCode": "Resend code",
+  "resendIn": "Resend code in {seconds}s",
+  "@resendIn": {
+    "description": "Arabic shows a m:ss clock (an LTR island), English the seconds",
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      },
+      "clock": {
+        "type": "String"
+      }
+    }
+  },
+  "checkSpam": "Can't find it? Check your spam folder.",
+  "yourCode": "YOUR CODE",
+  "sixDigitCode": "6-digit code",
+  "somethingWentWrong": "Something went wrong. Please try again.",
+  "setAPassword": "Set a password",
+  "resetYourPassword": "Reset your password",
+  "backToProfile": "Back to Profile",
+  "backToSignIn": "Back to sign in",
+  "setPasswordIntro": "We'll email a 6-digit code to this address. Enter it on the next screen with your new password.",
+  "forgotIntro": "Enter the email you signed up with. We'll send you a 6-digit code.",
+  "sendCode": "Send code",
+  "resetNewCodeInfo": "If an account uses that email, a new code is on its way.",
+  "enterSixDigitCode": "Enter the 6-digit code.",
+  "passwordUpdatedSnack": "Password updated ✓",
+  "resetIntro": "If an account uses {email}, we sent it a 6-digit code. It works for 10 minutes.",
+  "@resetIntro": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
+  "newPasswordLabel": "New password",
+  "chooseStrongPassword": "Choose a strong password",
+  "setNewPassword": "Set new password",
+  "unitSuffix": " JD",
+  "@unitSuffix": {
+    "description": "Unit after an amount, with its leading space (a no-break space in Arabic)"
+  },
+  "greeting": "Marhaba, {name}",
+  "@greeting": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "spentIn": "SPENT IN {month}",
+  "@spentIn": {
+    "placeholders": {
+      "month": {
+        "type": "String"
+      }
+    }
+  },
+  "heroSameAs": "Same as {month}",
+  "@heroSameAs": {
+    "placeholders": {
+      "month": {
+        "type": "String"
+      }
+    }
+  },
+  "heroLessThan": "{percent}% less than {month}",
+  "@heroLessThan": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      },
+      "month": {
+        "type": "String"
+      }
+    }
+  },
+  "heroMoreThan": "{percent}% more than {month}",
+  "@heroMoreThan": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      },
+      "month": {
+        "type": "String"
+      }
+    }
+  },
+  "noReceiptsThisMonth": "No receipts this month",
+  "receiptsCount": "{n, plural, =1{1 receipt} other{{n} receipts}}",
+  "@receiptsCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "itemsCount": "{n, plural, =1{1 item} other{{n} items}}",
+  "@itemsCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "pointsShort": "{n, plural, other{{signed} pts}}",
+  "@pointsShort": {
+    "description": "Points on a receipt row, e.g. \"+12 pts\". n is the count (for the Arabic plural), signed the shown text",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      },
+      "signed": {
+        "type": "String"
+      }
+    }
+  },
+  "pointsUnit": "{n, plural, other{  points}}",
+  "@pointsUnit": {
+    "description": "After the loyalty figure (the number is drawn separately)",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "verifyYourEmail": "Verify your email",
+  "confirmEmailToSecure": "Confirm {email} to secure your account.",
+  "@confirmEmailToSecure": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
+  "allReceipts": "All receipts",
+  "noReceiptsToday": "No receipts today. Show your code at the till and they land here.",
+  "recentActivity": "Recent activity",
+  "noRecentActivity": "No recent activity",
+  "loyaltyCard": "LOYALTY CARD",
+  "agoJustNow": "just now",
+  "agoMinutes": "{n, plural, other{{n} min ago}}",
+  "@agoMinutes": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "agoHours": "{n, plural, other{{n} h ago}}",
+  "@agoHours": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "agoDays": "{n, plural, other{{n} d ago}}",
+  "@agoDays": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "offlineUpdated": " · updated {ago}",
+  "@offlineUpdated": {
+    "placeholders": {
+      "ago": {
+        "type": "String"
+      }
+    }
+  },
+  "offlineReceipts": "You're offline. Showing receipts saved on this phone{when}.",
+  "@offlineReceipts": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "offlineTrends": "You're offline. Showing trends saved on this phone{when}.",
+  "@offlineTrends": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "offlineBudgets": "You're offline. Showing budgets saved on this phone{when}.",
+  "@offlineBudgets": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "offlineReport": "You're offline. Showing report saved on this phone{when}.",
+  "@offlineReport": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "offlineInsight": "You're offline. Showing insight saved on this phone{when}.",
+  "@offlineInsight": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "navHome": "Home",
+  "navArchive": "Archive",
+  "navTrends": "Trends",
+  "navProfile": "Profile",
+  "showMyCode": "Show my code",
+  "readingSpending": "Reading your spending…",
+  "insightLoadFailed": "Couldn't load your insight.",
+  "insightFirstAfterFull": "Your first insight appears after {min} receipts. You have {count} so far.",
+  "@insightFirstAfterFull": {
+    "placeholders": {
+      "min": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "insightFirstAfter": "Your first insight appears after {min} receipts.",
+  "@insightFirstAfter": {
+    "placeholders": {
+      "min": {
+        "type": "int"
+      }
+    }
+  },
+  "tip": "TIP",
+  "aiGenerated": "AI-generated",
+  "aiGeneratedUpdated": "AI-generated · updated {ago}",
+  "@aiGeneratedUpdated": {
+    "placeholders": {
+      "ago": {
+        "type": "String"
+      }
+    }
+  },
+  "thisMonth": "This month",
+  "insightUpdateFailed": "Couldn't update the insight right now.",
+  "aiInsight": "AI insight",
+  "offlineSavedInsight": "Offline · saved insight",
+  "open": "Open",
+  "askAi": "Ask AI",
+  "receiptTitle": "Receipt",
+  "receiptNumber": "Receipt #{id}",
+  "@receiptNumber": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "noItemsListed": "No items listed.",
+  "itemPricesNotSaved": "Item prices were not saved for this receipt.",
+  "totalLabel": "TOTAL · ",
+  "receiptFooter": "SHUKRAN · SEE YOU SOON",
+  "askDraftStore": "How much did I spend at {store} this month?",
+  "@askDraftStore": {
+    "placeholders": {
+      "store": {
+        "type": "String"
+      }
+    }
+  },
+  "askNexusAboutThis": "Ask Nexus about this",
+  "periodDay": "Day",
+  "periodWeek": "Week",
+  "periodMonth": "Month",
+  "periodYear": "Year",
+  "periodCustom": "Custom",
+  "choosePeriod": "Choose a period",
+  "apply": "Apply",
+  "archiveTitle": "Archive",
+  "refresh": "Refresh",
+  "couldNotLoadReceipts": "Could not load receipts",
+  "noReceiptsInPeriod": "No receipts in this period",
+  "noReceiptsInPeriodHint": "Try another period, or visit a\nNexus-enabled store to collect receipts.",
+  "whereItWent": "WHERE IT WENT",
+  "allCount": "All {n}",
+  "@allCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "listSeparator": ", ",
+  "@listSeparator": {
+    "description": "Between items in a short list"
+  },
+  "compareChangeNew": "New",
+  "unitPieces": "{n, plural, other{{qty} pcs}}",
+  "@unitPieces": {
+    "description": "A quantity on a chart. n is the whole count for the Arabic plural (0 for a fraction, which reads like other), qty the shown number",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      },
+      "qty": {
+        "type": "String"
+      }
+    }
+  },
+  "trendsVs": "vs {month}",
+  "@trendsVs": {
+    "placeholders": {
+      "month": {
+        "type": "String"
+      }
+    }
+  },
+  "trendsVsAllOf": "vs all of {month}",
+  "@trendsVsAllOf": {
+    "placeholders": {
+      "month": {
+        "type": "String"
+      }
+    }
+  },
+  "reportPeriod1m": "1 month",
+  "reportPeriod3m": "3 months",
+  "reportPeriod6m": "6 months",
+  "reportPeriod1y": "1 year",
+  "reportPeriodCustom": "Custom…",
+  "reportWhy1m": "same days last month",
+  "reportWhy3m": "same days, 3 months earlier",
+  "reportWhy6m": "same days, 6 months earlier",
+  "reportWhy1y": "same days, a year earlier",
+  "reportWhyDayBefore": "the day before",
+  "reportWhyDaysBefore": "the {days} days before",
+  "@reportWhyDaysBefore": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "reportComparedWith": "compared with {range} ({why})",
+  "@reportComparedWith": {
+    "placeholders": {
+      "range": {
+        "type": "String"
+      },
+      "why": {
+        "type": "String"
+      }
+    }
+  },
+  "chooseReportDates": "Choose report dates",
+  "reportMaxTwoYears": "Reports can cover at most 2 years.",
+  "reportSentTo": "Report sent to {email}.",
+  "@reportSentTo": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
+  "reportLoadFailed": "Couldn't load the report.",
+  "reportNoReceipts": "No receipts in this period.",
+  "reportTotalsLine": "{receipts} · average {average}",
+  "@reportTotalsLine": {
+    "placeholders": {
+      "receipts": {
+        "type": "String"
+      },
+      "average": {
+        "type": "String"
+      }
+    }
+  },
+  "reportThisVsBefore": "This period vs before",
+  "reportThisPeriod": "This period",
+  "reportBefore": "Before",
+  "reportPreviousTotal": "Previous total",
+  "reportDifference": "Difference",
+  "reportChange": "Change",
+  "byCategory": "By category",
+  "categoriesCount": "{n, plural, =1{1 category} other{{n} categories}}",
+  "@categoriesCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "byMonth": "By month",
+  "soFarSuffix": " (so far)",
+  "topStores": "Top stores",
+  "biggestReceipts": "Biggest receipts",
+  "emailMeReport": "Email me this report",
+  "verifyToGetReports": "Verify your email to get reports by email",
+  "aiSummary": "AI summary",
+  "aiGeneratedNumbersByNexus": "AI-generated · numbers calculated by Nexus",
+  "reportAiAfter": "The AI summary appears after {min} receipts in this period.",
+  "@reportAiAfter": {
+    "placeholders": {
+      "min": {
+        "type": "int"
+      }
+    }
+  },
+  "aiSummaryUnavailable": "AI summary is not available right now.",
+  "trendsTitle": "Trends",
+  "aiInsightsTitle": "AI insights",
+  "couldNotLoadTrends": "Could not load trends",
+  "noSpendingYet": "No spending yet",
+  "trendsAppearAfter": "Your trends appear after your first Nexus receipt.",
+  "monthSoFar": "{month} so far",
+  "@monthSoFar": {
+    "placeholders": {
+      "month": {
+        "type": "String"
+      }
+    }
+  },
+  "monthSoFarVs": "{month} so far {vs}",
+  "@monthSoFarVs": {
+    "placeholders": {
+      "month": {
+        "type": "String"
+      },
+      "vs": {
+        "type": "String"
+      }
+    }
+  },
+  "biggestStore": "Biggest store",
+  "visitsCount": "{n, plural, =1{1 visit} other{{n} visits}}",
+  "@visitsCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "averageReceipt": "Average receipt",
+  "vsLastMonth": "vs last month",
+  "setUp": "Set up",
+  "edit": "Edit",
+  "savedOnThisPhone": "Saved on this phone",
+  "setMonthlyBudgets": "Set monthly budgets",
+  "budgetsTitle": "Budgets",
+  "budgetsLoadFailedRetry": "Couldn't load budgets, tap to retry",
+  "monthlyBudgets": "Monthly budgets",
+  "budgetsAlertAt": "We'll alert you at 80% and 100%.",
+  "addBudget": "Add budget",
+  "addABudget": "Add a budget",
+  "noBudgetsYet": "No budgets yet",
+  "noBudgetsHint": "Set a monthly amount for a category and see how much is left.",
+  "couldNotLoadBudgets": "Could not load budgets",
+  "budgetEnterAmount": "Enter an amount.",
+  "budgetEnterNumber": "Enter a number, like 50 or 12.50.",
+  "budgetTwoDecimals": "Use at most 2 decimals.",
+  "budgetRange": "Enter an amount between 1 and 100000 JD.",
+  "removeBudgetQuestion": "Remove the {category} budget?",
+  "@removeBudgetQuestion": {
+    "placeholders": {
+      "category": {
+        "type": "String"
+      }
+    }
+  },
+  "removeBudgetBody": "Its alerts for this month are reset too.",
+  "remove": "Remove",
+  "categoryBudget": "{category} budget",
+  "@categoryBudget": {
+    "placeholders": {
+      "category": {
+        "type": "String"
+      }
+    }
+  },
+  "categoryLabelCaps": "CATEGORY",
+  "monthlyAmount": "MONTHLY AMOUNT",
+  "less": "Less",
+  "more": "More",
+  "save": "Save",
+  "removeBudget": "Remove budget",
+  "budgetOverTitle": "Over your {category} budget",
+  "@budgetOverTitle": {
+    "placeholders": {
+      "category": {
+        "type": "String"
+      }
+    }
+  },
+  "budgetUsedTitle": "{category} budget: {percent}% used",
+  "@budgetUsedTitle": {
+    "placeholders": {
+      "category": {
+        "type": "String"
+      },
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "budgetAlertDetail": "{spent} of {limit} JD used in {month}",
+  "@budgetAlertDetail": {
+    "placeholders": {
+      "spent": {
+        "type": "String"
+      },
+      "limit": {
+        "type": "String"
+      },
+      "month": {
+        "type": "String"
+      }
+    }
+  },
+  "budgetAlertCaps": "BUDGET ALERT",
+  "viewBudgets": "View budgets",
+  "ok": "OK",
+  "budgetOverBy": "Over by {amount} JD",
+  "@budgetOverBy": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "budgetLeft": "{percent}% · {amount} JD left",
+  "@budgetLeft": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      },
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "budgetsAndAlerts": "BUDGETS & ALERTS",
+  "budgetsSetCount": "{n} set",
+  "@budgetsSetCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "budgetAlertEmails": "Budget alert emails",
+  "budgetAlertEmailsSub": "Email me at 80% and 100% of a budget",
+  "weeklySummaryEmail": "Weekly summary email",
+  "weeklySummaryEmailSub": "Every Sunday morning: last week's spending",
+  "verifyToGetEmails": "Verify your email to get these emails",
+  "verify": "Verify",
+  "newReceiptCaps": "NEW RECEIPT",
+  "andMore": "and {n} more",
+  "@andMore": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "viewInArchive": "View in Archive",
+  "suggestSpentThisMonth": "How much did I spend this month?",
+  "suggestWhereSave": "Where can I save money?",
+  "suggestCompareMonths": "Compare this month with last month",
+  "suggestCarrefour": "What did I buy at Carrefour?",
+  "newChat": "New chat",
+  "tabInsight": "Insight",
+  "tabAsk": "Ask",
+  "tabReport": "Report",
+  "tryAsking": "TRY ASKING",
+  "createReport": "Create a report",
+  "createReportHint": "1, 3, 6 or 12 months, or your own dates. Email it to yourself.",
+  "askHint": "Ask about your spending…",
+  "send": "Send",
+  "chatDisclaimer": "Answers use your Nexus receipts. Don't type personal details.",
+  "chatLeftToday": "{n, plural, =1{ · 1 question left today} other{ · {n} questions left today}}",
+  "@chatLeftToday": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "askEmptyTitle": "Ask about your spending",
+  "askEmptyBody": "Answers come from your own receipts in Nexus.",
+  "thinking": "Thinking…",
+  "chatTooLong": "The AI took too long. Try again.",
+  "chatOffline": "You're offline. Ask AI needs a connection.",
+  "logoutAllTitle": "Sign out of all devices?",
+  "logoutAllBody": "Sign out on every device, including this one?",
+  "signOutShort": "Sign out",
+  "logoutAllFailed": "Couldn't sign out of all devices. {error}",
+  "@logoutAllFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "profileTitle": "Profile",
+  "memberSince": "MEMBER SINCE {month}",
+  "@memberSince": {
+    "placeholders": {
+      "month": {
+        "type": "String"
+      }
+    }
+  },
+  "appearance": "APPEARANCE",
+  "darkMode": "Dark mode",
+  "darkModeOn": "On, ink theme",
+  "darkModeOff": "Off, paper theme",
+  "language": "Language",
+  "languageRowSemantics": "Language, {name}",
+  "@languageRowSemantics": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "languageSheetFooter": "Store names and items show as the store sends them.",
+  "account": "ACCOUNT",
+  "editNameEmail": "Edit name and email",
+  "changePassword": "Change password",
+  "googleOnlyLine": "You sign in with Google. Add a password to sign in with your email too.",
+  "signOut": "Sign Out",
+  "signOutAllDevices": "Sign out of all devices",
+  "emailStatus": "Email status",
+  "verified": "Verified",
+  "notVerifiedVerify": "Not verified · Verify",
+  "profileUpdated": "Profile updated.",
+  "profileUpdatedTwoFactorOff": "Profile updated. Two-step sign-in was turned off; verify your new email to turn it on again.",
+  "emailCantChange": "Email can't be changed yet",
+  "googleSetPasswordToChangeEmail": "You sign in with Google. Set a password to change your email.",
+  "currentPassword": "Current Password",
+  "requiredToChangeEmail": "Required to change your email",
+  "enterCurrentPassword": "Enter your current password",
+  "saveChanges": "Save Changes",
+  "passwordUpdated": "Password updated.",
+  "mustDiffer": "Must be different from the current password",
+  "confirmNewPassword": "Confirm New Password",
+  "repeatNewPassword": "Repeat the new password",
+  "passwordsDontMatch": "Passwords do not match",
+  "updatePassword": "Update Password",
+  "bioOnSnack": "{name} is on. Next time, just look at your iPhone.",
+  "@bioOnSnack": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "bioOffSnack": "{name} is off.",
+  "@bioOffSnack": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "bioLockedStillOff": "{name} is locked, so it's still off. Unlock your iPhone, then try again.",
+  "@bioLockedStillOff": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "bioLockedStillOn": "{name} is locked, so it's still on. Unlock your iPhone, then try again.",
+  "@bioLockedStillOn": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "bioFailedStillOff": "{name} didn't go through, so it's still off.",
+  "@bioFailedStillOff": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "bioFailedStillOn": "{name} didn't go through, so it's still on.",
+  "@bioFailedStillOn": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "bioLineOn": "Nexus opens with {name} on this iPhone",
+  "@bioLineOn": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "bioLineOff": "Open Nexus with {name} instead of your password",
+  "@bioLineOff": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "bioLineSetUp": "Set up {name} in iPhone Settings to use this",
+  "@bioLineSetUp": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "bioLineAllow": "Allow {name} for Nexus in iPhone Settings to use this",
+  "@bioLineAllow": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "bioLineLocked": "{name} is locked. Unlock your iPhone, then try again",
+  "@bioLineLocked": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "bioLineUnknown": "Couldn't check {name} just now. Reopen Nexus to try again",
+  "@bioLineUnknown": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "bioLineUnavailable": "Not available on this iPhone",
+  "twoFactorOnSnack": "Two-step sign-in is on. Next time you log in, we'll email you a code.",
+  "twoFactorOnFailed": "Couldn't turn on two-step sign-in. {error}",
+  "@twoFactorOnFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "twoFactorOffSnack": "Two-step sign-in is off.",
+  "signInSecurity": "SIGN-IN SECURITY",
+  "twoStepSignIn": "Two-step sign-in",
+  "twoStepOnLine": "A code is emailed to you at every password login",
+  "twoStepOffLine": "Ask for an email code when I log in with my password",
+  "setPasswordToTurnOn": "Set a password to turn this on",
+  "verifyToTurnOn": "Verify your email to turn this on",
+  "turnOffTwoStepTitle": "Turn off two-step sign-in?",
+  "currentPasswordLower": "Current password",
+  "turnOff": "Turn off",
+  "lockNoticeError": "{name} didn't work this time. Try again, or sign in with your password.",
+  "@lockNoticeError": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "lockNoticeLockout": "{name} is locked on this iPhone. Sign in with your password.",
+  "@lockNoticeLockout": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "lockTitle": "Nexus is locked",
+  "lockBody": "Unlock to see your receipts.",
+  "unlockWith": "Unlock with {name}",
+  "@unlockWith": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "bioOfferLocked": "{name} is locked. Unlock your iPhone, then turn it on in Profile.",
+  "@bioOfferLocked": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "bioOfferFailed": "{name} didn't go through. Try again, or choose Not now.",
+  "@bioOfferFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "bioOfferTitle": "Use {name} next time?",
+  "@bioOfferTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "bioOfferBodyFace": "Open Nexus with a glance instead of your password. {name} unlocks the sign-in saved on this iPhone. Nexus never sees your face.",
+  "@bioOfferBodyFace": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "bioOfferBodyTouch": "Open Nexus with a glance instead of your password. {name} unlocks the sign-in saved on this iPhone. Nexus never sees your fingerprint.",
+  "@bioOfferBodyTouch": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "useBio": "Use {name}",
+  "@useBio": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "notNow": "Not now",
+  "bioReasonOn": "Turn on {name} for Nexus",
+  "@bioReasonOn": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "bioReasonOff": "Turn off {name} for Nexus",
+  "@bioReasonOff": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "settingSaveFailed": "Couldn't save the setting. {error}",
+  "@settingSaveFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "otherSlice": "Other",
+  "@otherSlice": {
+    "description": "Donut slice for small categories"
+  }
+}

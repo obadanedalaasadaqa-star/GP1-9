@@ -2,6 +2,25 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../core/constants.dart';
 import '../core/design.dart';
+import '../core/l10n.dart';
+
+/// Maps Arabic-Indic digits to 0–9, then keeps only ASCII digits (F3): a
+/// typed or pasted «١٢٣٤٥٦» becomes 123456, never sent as typed.
+class AsciiDigitsFormatter extends TextInputFormatter {
+  /// [mapOnly]: only map the digits (and `٫` to '.'), keep everything else
+  /// (the budget amount field, which has its own validation).
+  final bool mapOnly;
+  const AsciiDigitsFormatter({this.mapOnly = false});
+
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    final mapped = asciiDigits(newValue.text);
+    final kept = mapOnly ? mapped : mapped.replaceAll(RegExp(r'[^0-9]'), '');
+    if (kept == newValue.text) return newValue;
+    return TextEditingValue(
+      text: kept, selection: TextSelection.collapsed(offset: kept.length));
+  }
+}
 
 /// The 6-digit code slip: a white receipt slip with "YOUR CODE" and six boxes.
 /// One hidden text field drives the boxes (digits only, iOS one-time-code
@@ -42,11 +61,11 @@ class CodeBoxes extends StatelessWidget {
               const ReceiptEdge(color: Colors.white, up: true),
               Container(
                 color: Colors.white,
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+                padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 16, 16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('YOUR CODE', style: NxType.label(AppColors.textMutedLight)),
+                    Text(context.l10n.yourCode, style: NxType.label(AppColors.textMutedLight)),
                     const SizedBox(height: 10),
                     GestureDetector(
                       onTap: () => focusNode.requestFocus(),
@@ -63,15 +82,20 @@ class CodeBoxes extends StatelessWidget {
                               keyboardType: TextInputType.number,
                               autofillHints: const [AutofillHints.oneTimeCode],
                               maxLength: length,
-                              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                              textDirection: TextDirection.ltr,
+                              inputFormatters: const [AsciiDigitsFormatter()],
                               onChanged: onChanged,
                             ),
                           ),
                           Semantics(
-                            label: '6-digit code',
+                            label: context.l10n.sixDigitCode,
                             textField: true,
                             child: ExcludeSemantics(
-                              child: ListenableBuilder(
+                              // Box 1 is the first digit, on the left, in
+                              // every language (an LTR island, design 3.3).
+                              child: Directionality(
+                                textDirection: TextDirection.ltr,
+                                child: ListenableBuilder(
                                 listenable: Listenable.merge([controller, focusNode]),
                                 builder: (context, _) => Row(
                                   children: List.generate(length, (i) {
@@ -93,11 +117,13 @@ class CodeBoxes extends StatelessWidget {
                                                 : active ? AppColors.cobalt : ink),
                                         ),
                                         child: Text(filled ? text[i] : '',
-                                          style: NxType.mono(24, color: ink, weight: FontWeight.w500)),
+                                          style: NxType.mono(24, color: ink, weight: FontWeight.w500,
+                                            latin: true)),
                                       ),
                                     );
                                   }),
                                 ),
+                              ),
                               ),
                             ),
                           ),

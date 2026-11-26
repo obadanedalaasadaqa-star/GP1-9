@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../core/ai_models.dart';
 import '../core/api_client.dart';
@@ -7,6 +6,8 @@ import '../core/auth_provider.dart';
 import '../core/comparison_labels.dart';
 import '../core/constants.dart';
 import '../core/design.dart';
+import '../core/formatting.dart';
+import '../core/l10n.dart';
 import '../core/money.dart';
 import '../screens/verify_email_screen.dart';
 import 'charts/bar_list.dart';
@@ -82,7 +83,7 @@ class _ReportViewState extends State<ReportView> with AutomaticKeepAliveClientMi
         context: context,
         firstDate: DateTime(2020, 1, 1),
         lastDate: today,
-        helpText: 'Choose report dates',
+        helpText: context.l10n.chooseReportDates,
         initialDateRange: _request.period == ReportPeriod.custom && _request.from != null
             ? DateTimeRange(start: _request.from!, end: _request.to!)
             : DateTimeRange(start: DateTime(today.year, today.month, 1), end: today),
@@ -93,7 +94,7 @@ class _ReportViewState extends State<ReportView> with AutomaticKeepAliveClientMi
               .inDays + 1;
       if (days > ReportView.maxDays) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Reports can cover at most 2 years.')));
+          SnackBar(content: Text(context.l10n.reportMaxTwoYears)));
         return;
       }
       setState(() => _request = ReportRequest(ReportPeriod.custom, from: picked.start, to: picked.end));
@@ -107,9 +108,12 @@ class _ReportViewState extends State<ReportView> with AutomaticKeepAliveClientMi
   Future<void> _email() async {
     setState(() => _emailing = true);
     final messenger = ScaffoldMessenger.of(context);
+    // The app's own "sent" text (Q-S1): the server's message is not shown.
+    final email = context.read<AuthProvider>().user?.email ?? '';
+    final sent = context.l10n.reportSentTo(context.ltr(email));
     try {
-      final message = await ApiClient.emailReport(_request);
-      messenger.showSnackBar(SnackBar(content: Text(message)));
+      await ApiClient.emailReport(_request);
+      messenger.showSnackBar(SnackBar(content: Text(sent)));
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(e.toString())));
     } finally {
@@ -129,7 +133,7 @@ class _ReportViewState extends State<ReportView> with AutomaticKeepAliveClientMi
       onRefresh: _load,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
+        padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 20, 40),
         children: [
           Wrap(
             spacing: 8,
@@ -137,7 +141,7 @@ class _ReportViewState extends State<ReportView> with AutomaticKeepAliveClientMi
             children: [
               for (final p in ReportPeriod.values)
                 ChoiceChip(
-                  label: Text(p == ReportPeriod.custom ? 'Custom…' : p.label),
+                  label: Text(p.chipLabel(context.l10n)),
                   selected: _request.period == p,
                   onSelected: (_) => _choose(p),
                   selectedColor: c.dark ? AppColors.lime : AppColors.ink,
@@ -173,22 +177,25 @@ class _ReportViewState extends State<ReportView> with AutomaticKeepAliveClientMi
   Widget _errorBox(_C c) => Padding(
     padding: const EdgeInsets.only(top: 24),
     child: Column(children: [
-      Text("Couldn't load the report.", style: GoogleFonts.instrumentSans(fontSize: 14, color: c.primary)),
+      Text(context.l10n.reportLoadFailed, style: NxType.body(14, weight: FontWeight.w400, color: c.primary)),
       if (_error != null) ...[
         const SizedBox(height: 6),
-        Text(_error!, textAlign: TextAlign.center, style: GoogleFonts.instrumentSans(fontSize: 12.5, color: c.dark ? c.muted : AppColors.ink)),
+        Text(context.asSent(_error!), textAlign: TextAlign.center, style: NxType.body(12.5, weight: FontWeight.w400, color: c.dark ? c.muted : AppColors.ink)),
       ],
       const SizedBox(height: 8),
       TextButton(
         onPressed: _load,
         style: TextButton.styleFrom(foregroundColor: c.primary),
-        child: const Text('Try again'),
+        child: Text(context.l10n.tryAgain),
       ),
     ]),
   );
 
   List<Widget> _content(SpendingReport r, _C c) {
     final user = context.watch<AuthProvider>().user;
+    final l = context.l10n;
+    final fmt = context.fmt;
+    final arabic = context.isArabic;
     final verified = user?.emailVerified ?? false;
     final empty = r.totals.receipts == 0;
     final diff = r.comparison.difference;
@@ -199,12 +206,11 @@ class _ReportViewState extends State<ReportView> with AutomaticKeepAliveClientMi
         const SizedBox(height: 12),
       ],
       // 1. Range
-      Text(r.range.label,
+      Text(reportRangeLabel(r.range, l),
         style: NxType.display(26, color: c.primary, letterSpacing: -0.8)),
       const SizedBox(height: 2),
       // On the pink page the grey caption was 3.3:1; ink reads at 9:1.
-      Text(reportComparedWith(r.range, r.previous), style: GoogleFonts.instrumentSans(fontSize: 13,
-        fontWeight: FontWeight.w600, color: c.dark ? c.muted : AppColors.ink)),
+      Text(reportComparedWith(r.range, r.previous, l), style: NxType.body(13, weight: FontWeight.w600, color: c.dark ? c.muted : AppColors.ink)),
       const SizedBox(height: 16),
 
       // 2. AI summary
@@ -212,49 +218,50 @@ class _ReportViewState extends State<ReportView> with AutomaticKeepAliveClientMi
       const SizedBox(height: 16),
 
       if (empty)
-        _card(c, child: Text('No receipts in this period.',
-          style: GoogleFonts.instrumentSans(fontSize: 14, color: c.primary)))
+        _card(c, child: Text(l.reportNoReceipts,
+          style: NxType.body(14, weight: FontWeight.w400, color: c.primary)))
       else ...[
         // 3. Totals (counts up once)
         _card(c, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           CountUpText(r.totals.total, key: ValueKey('total-${_request.cacheKey}'),
             style: NxType.display(40, color: c.primary, letterSpacing: -1.5)),
           const SizedBox(height: 6),
-          Text('${r.totals.receipts} receipt${r.totals.receipts == 1 ? '' : 's'} · '
-              'average ${formatJd(r.totals.average)} JD',
-            style: GoogleFonts.instrumentSans(fontSize: 13, color: c.muted)),
+          Text(l.reportTotalsLine(l.receiptsCount(r.totals.receipts),
+              '${formatJd(r.totals.average)}${l.unitSuffix}'),
+            style: NxType.body(13, weight: FontWeight.w400, color: c.muted)),
         ])),
         const SizedBox(height: 16),
 
         // 4. Comparison: two bars, the exact numbers stay as rows below
         _card(c, key: const ValueKey('report-compare'), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          _title('This period vs before', c),
+          _title(l.reportThisVsBefore, c),
           CompareBars(
             key: ValueKey('compare-${_request.cacheKey}'),
-            aLabel: 'This period', aValue: r.totals.total,
-            bLabel: 'Before', bValue: r.comparison.previousTotal,
+            aLabel: l.reportThisPeriod, aValue: r.totals.total,
+            bLabel: l.reportBefore, bValue: r.comparison.previousTotal,
             showValues: false, showChange: false,
           ),
           const SizedBox(height: 12),
-          _row('Previous total', '${formatJd(r.comparison.previousTotal)} JD', c),
-          _row('Difference', '${diff > 0 ? '+' : diff < 0 ? '−' : ''}${formatJd(diff.abs())} JD', c),
-          _row('Change', r.comparison.changeLabel, c),
+          _row(l.reportPreviousTotal, '${formatJd(r.comparison.previousTotal)}${l.unitSuffix}', c),
+          _row(l.reportDifference,
+            '${context.ltr('${diff > 0 ? '+' : diff < 0 ? '−' : ''}${formatJd(diff.abs())}')}${l.unitSuffix}', c),
+          _row(l.reportChange, context.ltr(r.comparison.changeLabelFor(l)), c),
         ])),
         const SizedBox(height: 16),
 
         // 5. Categories: donut + one legend row per category
         _card(c, key: const ValueKey('report-donut'), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          _title('By category', c),
+          _title(l.byCategory, c),
           Center(
             child: DonutChart(
               key: ValueKey('donut-${_request.cacheKey}'),
               slices: [
                 for (final cat in r.byCategory)
-                  DonutSlice(cat.category, cat.total, CategoryColors.of(cat.category)),
+                  DonutSlice(categoryLabel(l, cat.category), cat.total, CategoryColors.of(cat.category)),
               ],
               center: Text(
-                '${r.byCategory.length} ${r.byCategory.length == 1 ? 'category' : 'categories'}',
-                style: GoogleFonts.instrumentSans(fontSize: 12, fontWeight: FontWeight.w600, color: c.muted)),
+                l.categoriesCount(r.byCategory.length),
+                style: NxType.body(12, weight: FontWeight.w600, color: c.muted)),
             ),
           ),
           const SizedBox(height: 16),
@@ -263,16 +270,16 @@ class _ReportViewState extends State<ReportView> with AutomaticKeepAliveClientMi
               Container(width: 10, height: 10,
                 decoration: BoxDecoration(color: CategoryColors.of(cat.category), shape: BoxShape.circle)),
               const SizedBox(width: 10),
-              Expanded(child: Text(cat.category, style: GoogleFonts.instrumentSans(fontSize: 13.5, color: c.primary))),
-              Text('${formatJd(cat.total)} JD', style: GoogleFonts.instrumentSans(fontSize: 13.5, color: c.primary)),
+              Expanded(child: Text(context.asSent(categoryLabel(l, cat.category)), style: NxType.body(13.5, weight: FontWeight.w400, color: c.primary))),
+              Text('${formatJd(cat.total)}${l.unitSuffix}', style: NxType.body(13.5, weight: FontWeight.w400, color: c.primary)),
               const SizedBox(width: 10),
-              SizedBox(width: 40, child: Text('${cat.sharePercent}%', textAlign: TextAlign.right,
-                style: GoogleFonts.instrumentSans(fontSize: 12.5, color: c.muted))),
+              SizedBox(width: 40, child: Text('${cat.sharePercent}%', textAlign: TextAlign.end,
+                style: NxType.body(12.5, weight: FontWeight.w400, color: c.muted))),
             ]),
             Padding(
-              padding: const EdgeInsets.only(left: 20, top: 2, bottom: 10),
-              child: Text('${cat.receipts} receipt${cat.receipts == 1 ? '' : 's'}',
-                style: GoogleFonts.instrumentSans(fontSize: 11.5, color: c.muted)),
+              padding: const EdgeInsetsDirectional.only(start: 20, top: 2, bottom: 10),
+              child: Text(l.receiptsCount(cat.receipts),
+                style: NxType.body(11.5, weight: FontWeight.w400, color: c.muted)),
             ),
           ],
         ])),
@@ -280,33 +287,36 @@ class _ReportViewState extends State<ReportView> with AutomaticKeepAliveClientMi
 
         // 6. Months: columns (the month in progress in gold), then the rows
         _card(c, key: const ValueKey('report-months'), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          _title('By month', c),
+          _title(l.byMonth, c),
           ColumnChart(
             key: ValueKey('months-${_request.cacheKey}'),
             items: [
               for (final m in r.byMonth)
-                ColumnItem(_shortMonth(m.month), m.total, formatJd(m.total, decimals: 0), highlight: m.partial),
+                ColumnItem(fmt.monthKeyShort(m.month), m.total, formatJd(m.total, decimals: 0), highlight: m.partial),
             ],
           ),
           const SizedBox(height: 14),
           for (final m in r.byMonth)
-            _row('${m.label}${m.partial ? ' (so far)' : ''}', '${formatJd(m.total)} JD', c),
+            _row('${arabic ? fmt.monthKeyYear(m.month) : m.label}${m.partial ? l.soFarSuffix : ''}',
+              '${formatJd(m.total)}${l.unitSuffix}', c),
         ])),
         const SizedBox(height: 16),
 
         // 7. Stores (bars) and biggest receipts
         _card(c, key: const ValueKey('report-stores'), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          _title('Top stores', c),
+          _title(l.topStores, c),
           BarList(
             key: ValueKey('stores-${_request.cacheKey}'),
             items: [
-              for (final s in r.topStores) BarItem(s.storeName, s.total, '${formatJd(s.total)} JD'),
+              for (final s in r.topStores) BarItem(s.storeName, s.total, '${formatJd(s.total)}${l.unitSuffix}'),
             ],
           ),
           const SizedBox(height: 12),
-          _title('Biggest receipts', c),
+          _title(l.biggestReceipts, c),
           for (final b in r.biggestReceipts)
-            _row('${_date(b.date)} · ${b.storeName} · ${b.category}', '${formatJd(b.total)} JD', c),
+            _row('${fmt.dayMonth(b.date)} · ${context.asSent(b.storeName)} · '
+                '${context.asSent(categoryLabel(l, b.category))}',
+              '${formatJd(b.total)}${l.unitSuffix}', c),
         ])),
       ],
       const SizedBox(height: 20),
@@ -322,7 +332,7 @@ class _ReportViewState extends State<ReportView> with AutomaticKeepAliveClientMi
               ? const SizedBox(width: 16, height: 16,
                   child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
               : const Icon(Icons.mail_outline_rounded),
-          label: Text(verified ? 'Email me this report' : 'Verify your email to get reports by email'),
+          label: Text(verified ? l.emailMeReport : l.verifyToGetReports),
           style: OutlinedButton.styleFrom(
             backgroundColor: c.dark ? AppColors.lime : AppColors.ink,
             foregroundColor: c.dark ? AppColors.ink : Colors.white,
@@ -339,13 +349,14 @@ class _ReportViewState extends State<ReportView> with AutomaticKeepAliveClientMi
   }
 
   Widget _aiSummary(ReportAi ai, _C c) {
-    final header = Text('AI summary', style: NxType.mono(12, color: c.muted, weight: FontWeight.w500));
+    final l = context.l10n;
+    final header = Text(l.aiSummary, style: NxType.mono(12, color: c.muted, weight: FontWeight.w500));
     final Widget body = switch (ai.status) {
       ReportAiStatus.ready => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(ai.headline, style: NxType.display(19, color: c.primary,
             weight: FontWeight.w700, height: 1.25, letterSpacing: -0.3)),
           const SizedBox(height: 8),
-          Text(ai.narrative, style: GoogleFonts.instrumentSans(fontSize: 13.5, color: c.primary, height: 1.5)),
+          Text(ai.narrative, style: NxType.body(13.5, weight: FontWeight.w400, color: c.primary, height: 1.5)),
           const SizedBox(height: 10),
           for (final tip in ai.tips)
             Padding(
@@ -357,40 +368,31 @@ class _ReportViewState extends State<ReportView> with AutomaticKeepAliveClientMi
                   decoration: BoxDecoration(
                     color: c.dark ? AppColors.lime : AppColors.ink,
                     borderRadius: BorderRadius.circular(5)),
-                  child: Text('TIP', style: NxType.mono(12,
+                  child: Text(l.tip, style: NxType.mono(12,
                     color: c.dark ? AppColors.ink : Colors.white,
                     weight: FontWeight.w500, letterSpacing: 1)),
                 ),
                 const SizedBox(width: 8),
-                Expanded(child: Text(tip, style: GoogleFonts.instrumentSans(fontSize: 13, color: c.primary, height: 1.45))),
+                Expanded(child: Text(tip, style: NxType.body(13, weight: FontWeight.w400, color: c.primary, height: 1.45))),
               ]),
             ),
           const SizedBox(height: 4),
-          Text('AI-generated · numbers calculated by Nexus',
-            style: GoogleFonts.instrumentSans(fontSize: 11.5, color: c.muted)),
+          Text(l.aiGeneratedNumbersByNexus,
+            style: NxType.body(11.5, weight: FontWeight.w400, color: c.muted)),
         ]),
       ReportAiStatus.notEnoughData => Text(
-          'The AI summary appears after ${ai.minReceipts} receipts in this period.',
-          style: GoogleFonts.instrumentSans(fontSize: 13.5, color: c.muted)),
-      ReportAiStatus.unavailable => Text(ai.error ?? 'AI summary is not available right now.',
-          style: GoogleFonts.instrumentSans(fontSize: 13.5, color: c.muted)),
+          l.reportAiAfter(ai.minReceipts),
+          style: NxType.body(13.5, weight: FontWeight.w400, color: c.muted)),
+      ReportAiStatus.unavailable => Text(context.asSent(ai.error ?? l.aiSummaryUnavailable),
+          style: NxType.body(13.5, weight: FontWeight.w400, color: c.muted)),
     };
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [header, const SizedBox(height: 12), body]);
-  }
-
-  static const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  static String _date(DateTime d) => '${d.day} ${_months[d.month - 1]}';
-
-  /// 'Nov' for '2026-11'.
-  static String _shortMonth(String ym) {
-    final m = int.tryParse(ym.length >= 7 ? ym.substring(5, 7) : '');
-    return m == null || m < 1 || m > 12 ? ym : _months[m - 1];
   }
 
   Widget _card(_C c, {Key? key, required Widget child}) => Container(
     key: key,
     width: double.infinity,
-    padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+    padding: const EdgeInsetsDirectional.fromSTEB(20, 18, 20, 16),
     decoration: BoxDecoration(
       color: c.surface,
       borderRadius: BorderRadius.circular(18),
@@ -407,7 +409,7 @@ class _ReportViewState extends State<ReportView> with AutomaticKeepAliveClientMi
   Widget _row(String label, String value, _C c) => Padding(
     padding: const EdgeInsets.only(bottom: 8),
     child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Expanded(child: Text(label, style: GoogleFonts.instrumentSans(fontSize: 13.5, color: c.primary))),
+      Expanded(child: Text(label, style: NxType.body(13.5, weight: FontWeight.w400, color: c.primary))),
       const SizedBox(width: 12),
       Text(value, style: NxType.mono(13, weight: FontWeight.w500, color: c.primary)),
     ]),

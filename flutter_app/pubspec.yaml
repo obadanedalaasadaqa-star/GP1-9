@@ -9,6 +9,9 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  intl: any
   http: ^1.2.2
   shared_preferences: ^2.3.3
   qr_flutter: ^4.1.0
@@ -36,8 +39,29 @@ flutter_launcher_icons:
 
 flutter:
   uses-material-design: true
+  generate: true
   assets:
     - assets/icons/
     # Third-party brand marks, from the owner's own download bundle (Google's
     # "G", only inside the Continue with Google button).
     - assets/brand/
+
+  # Arabic (Phase 14): bundled, never fetched. Fallbacks behind the Latin
+  # fonts in NxType. Sources and SHA-256 in GP2/phase-14/decisions.md.
+  fonts:
+    - family: IBMPlexSansArabic
+      fonts:
+        - asset: assets/fonts/ibm_plex_sans_arabic/IBMPlexSansArabic-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/ibm_plex_sans_arabic/IBMPlexSansArabic-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/ibm_plex_sans_arabic/IBMPlexSansArabic-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/ibm_plex_sans_arabic/IBMPlexSansArabic-Bold.ttf
+          weight: 700
+    - family: NotoKufiArabic
+      fonts:
+        - asset: assets/fonts/noto_kufi_arabic/NotoKufiArabic-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/noto_kufi_arabic/NotoKufiArabic-ExtraBold.ttf
+          weight: 800

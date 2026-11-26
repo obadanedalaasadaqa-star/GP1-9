@@ -1,3 +1,6 @@
+import 'formatting.dart';
+import 'l10n.dart';
+
 enum PeriodType { day, week, month, year, custom }
 
 /// A time window for filtering receipts: [start] inclusive, [end] exclusive,
@@ -8,12 +11,6 @@ class Period {
   final DateTime end;
 
   const Period._(this.type, this.start, this.end);
-
-  static const _months = ['Jan','Feb','Mar','Apr','May','Jun',
-                          'Jul','Aug','Sep','Oct','Nov','Dec'];
-  static const _monthsLong = ['January','February','March','April','May','June',
-                              'July','August','September','October','November','December'];
-  static const _weekdays = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 
   /// The period of [type] that contains [date] (custom falls back to the month).
   factory Period.containing(PeriodType type, DateTime date) {
@@ -66,32 +63,26 @@ class Period {
   /// Whether the next period would start in the future relative to [now].
   bool isLatest(DateTime now) => end.isAfter(now);
 
-  String label(DateTime now) {
+  /// "Today", "Sun, 8 Nov 2026", "1 – 7 Nov 2026", "November 2026", "2026"
+  /// in [l10n]'s language (default: the app's current language).
+  String label(DateTime now, [AppLocalizations? l10n]) {
+    final l = l10n ?? AppStrings.current;
+    final f = Fmt(l);
     switch (type) {
       case PeriodType.day:
         final today = DateTime(now.year, now.month, now.day);
-        if (start == today) return 'Today';
+        if (start == today) return l.today;
         if (start == DateTime(today.year, today.month, today.day - 1)) {
-          return 'Yesterday';
+          return l.yesterday;
         }
-        return '${_weekdays[start.weekday - 1]}, ${_short(start)} ${start.year}';
+        return f.weekdayDate(start);
       case PeriodType.week:
       case PeriodType.custom:
-        return _range(start, lastDay);
+        return f.range(start, lastDay);
       case PeriodType.month:
-        return '${_monthsLong[start.month - 1]} ${start.year}';
+        return f.monthYear(start);
       case PeriodType.year:
         return '${start.year}';
     }
-  }
-
-  static String _short(DateTime d) => '${d.day} ${_months[d.month - 1]}';
-
-  // "1 – 7 Nov 2026", "29 Nov – 5 Dec 2026", "28 Dec 2025 – 3 Jan 2026"
-  static String _range(DateTime a, DateTime b) {
-    if (a == b) return '${_short(a)} ${a.year}';
-    if (a.year != b.year) return '${_short(a)} ${a.year} – ${_short(b)} ${b.year}';
-    if (a.month != b.month) return '${_short(a)} – ${_short(b)} ${b.year}';
-    return '${a.day} – ${_short(b)} ${b.year}';
   }
 }

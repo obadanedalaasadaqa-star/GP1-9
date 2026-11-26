@@ -1,0 +1,3 @@
+/* Usage text only (Phase 14). English: the same text as Info.plist. */
+"NSFaceIDUsageDescription" = "Nexus uses Face ID to unlock the sign-in saved on this iPhone.";
+"CFBundleDisplayName" = "Nexus";

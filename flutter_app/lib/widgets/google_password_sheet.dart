@@ -5,12 +5,13 @@ import '../core/api_client.dart';
 import '../core/auth_provider.dart';
 import '../core/design.dart';
 import '../core/google_sign_in_result.dart';
+import '../core/l10n.dart';
 import '../core/login_challenge.dart';
 import 'google_sign_in_button.dart';
 import 'notice_banner.dart';
 
-const _kUnreachable = "Can't reach the Nexus server. Check your connection and try again.";
-const _kExpired = 'That took a while, so Google needs to check again. Tap Continue with Google.';
+String get _kUnreachable => AppStrings.current.apiUnreachable;
+String get _kExpired => AppStrings.current.googleTokenExpired;
 
 /// How the link sheet ended. Null (from [GooglePasswordSheet.show]) means
 /// Cancel, a swipe down or back: the caller drops the held Google token.
@@ -97,11 +98,11 @@ class _GooglePasswordSheetState extends State<GooglePasswordSheet> {
           // Wrong password: the sheet stays, the typed password too.
           setState(() {
             _busy = false;
-            _error = message.isEmpty ? "That password doesn't match. Try again, or tap Forgot password." : message;
+            _error = message.isEmpty ? context.l10n.googlePasswordMismatch : message;
           });
           _focus.requestFocus();
         case GoogleTokenExpired():
-          navigator.pop(const GoogleLinkNotice(_kExpired, error: false));
+          navigator.pop(GoogleLinkNotice(_kExpired, error: false));
         case GoogleSession():
           navigator.pop(const GoogleLinkDone());
       }
@@ -142,19 +143,17 @@ class _GooglePasswordSheetState extends State<GooglePasswordSheet> {
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     ),
     onPressed: _busy ? null : onPressed,
-    child: Text(
+    child: NxLinkText(
       text,
-      style: NxType.body(
-        14,
-        color: nx.text,
-        weight: FontWeight.w700,
-      ).copyWith(decoration: TextDecoration.underline, decorationColor: nx.text),
+      style: NxType.body(14, color: nx.text, weight: FontWeight.w700),
+      color: nx.text,
     ),
   );
 
   @override
   Widget build(BuildContext context) {
     final nx = Nx.of(context);
+    final l = context.l10n;
     return PopScope(
       canPop: !_busy,
       // While busy, a drag on the sheet is taken here, so it can't be swiped away.
@@ -173,18 +172,17 @@ class _GooglePasswordSheetState extends State<GooglePasswordSheet> {
                 children: [
                   Semantics(
                     header: true,
-                    child: Text('Connect Google to your account', style: NxType.display(24, color: nx.text)),
+                    child: Text(l.googleLinkTitle, style: NxType.display(24, color: nx.text)),
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'This email already has a Nexus account. Enter its password once, '
-                    'then Continue with Google signs you straight in.',
+                    l.googleLinkBody,
                     style: NxType.body(14.5, color: nx.muted, height: 1.4),
                   ),
                   const SizedBox(height: 16),
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
-                    child: Text('EMAIL', style: NxType.label(nx.muted)),
+                    child: Text(l.emailLabel.toUpperCase(), style: NxType.label(nx.muted)),
                   ),
                   Semantics(
                     label: widget.email,
@@ -192,6 +190,8 @@ class _GooglePasswordSheetState extends State<GooglePasswordSheet> {
                     child: Text(
                       widget.email,
                       key: const ValueKey('google-link-email'),
+                      textDirection: TextDirection.ltr,
+                      textAlign: TextAlign.start,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: NxType.body(15.5, color: nx.text, weight: FontWeight.w700),
@@ -200,7 +200,7 @@ class _GooglePasswordSheetState extends State<GooglePasswordSheet> {
                   const SizedBox(height: 16),
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
-                    child: Text('PASSWORD', style: NxType.label(nx.muted)),
+                    child: Text(l.passwordLabel.toUpperCase(), style: NxType.label(nx.muted)),
                   ),
                   TextFormField(
                     key: const ValueKey('google-link-password'),
@@ -210,15 +210,17 @@ class _GooglePasswordSheetState extends State<GooglePasswordSheet> {
                     readOnly: _busy,
                     obscureText: _obscure,
                     autofillHints: const [AutofillHints.password],
+                    textDirection: TextDirection.ltr,
                     textInputAction: TextInputAction.done,
                     onFieldSubmitted: (_) => _submit(),
-                    validator: (v) => (v == null || v.isEmpty) ? 'Password is required' : null,
+                    validator: (v) => (v == null || v.isEmpty) ? l.passwordRequired : null,
                     style: NxType.body(15.5, color: nx.text),
                     decoration: nxInput(
                       nx,
                       hint: '••••••••',
+                      hintTextDirection: TextDirection.ltr,
                       suffix: IconButton(
-                        tooltip: _obscure ? 'Show password' : 'Hide password',
+                        tooltip: _obscure ? l.showPassword : l.hidePassword,
                         icon: Icon(_obscure ? Icons.visibility_off : Icons.visibility, color: nx.muted, size: 20),
                         onPressed: _busy ? null : () => setState(() => _obscure = !_obscure),
                       ),
@@ -238,15 +240,15 @@ class _GooglePasswordSheetState extends State<GooglePasswordSheet> {
                               height: 20,
                               child: CircularProgressIndicator(strokeWidth: 2.5, color: nx.onButton),
                             )
-                          : const Text('Connect Google'),
+                          : Text(l.connectGoogle),
                     ),
                   ),
                   const SizedBox(height: 6),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      _link('Cancel', const ValueKey('google-link-cancel'), _cancel, nx),
-                      _link('Forgot password?', const ValueKey('google-link-forgot'), _forgot, nx),
+                      _link(l.cancel, const ValueKey('google-link-cancel'), _cancel, nx),
+                      _link(l.forgotPasswordLink, const ValueKey('google-link-forgot'), _forgot, nx),
                     ],
                   ),
                 ],

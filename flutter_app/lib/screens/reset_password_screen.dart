@@ -5,6 +5,7 @@ import '../core/api_client.dart';
 import '../core/auth_provider.dart';
 import '../core/constants.dart';
 import '../core/design.dart';
+import '../core/l10n.dart';
 import '../core/validators.dart';
 import '../widgets/code_boxes.dart';
 import '../widgets/password_meter.dart';
@@ -84,13 +85,13 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
       _code.clear();
       setState(() {
         _codeError = false;
-        _info = 'If an account uses that email, a new code is on its way.';
+        _info = context.l10n.resetNewCodeInfo;
       });
       _startCooldown();
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (_) {
-      if (mounted) setState(() => _error = 'Something went wrong. Please try again.');
+      if (mounted) setState(() => _error = context.l10n.somethingWentWrong);
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -103,7 +104,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
     final codeShort = _code.text.length != CodeBoxes.length;
     final passwordOk = _formKey.currentState?.validate() ?? false;
     if (codeShort) {
-      setState(() { _codeError = true; _error = 'Enter the 6-digit code.'; _info = null; });
+      setState(() { _codeError = true; _error = context.l10n.enterSixDigitCode; _info = null; });
       return;
     }
     if (!passwordOk) return;
@@ -113,6 +114,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
     final nav = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     final auth = context.read<AuthProvider>();
+    final updated = context.l10n.passwordUpdatedSnack;
     try {
       final challenge = await auth.resetPassword(
           email: widget.email, code: _code.text, newPassword: _password.text);
@@ -128,7 +130,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
       nav.popUntil((r) => r.isFirst);
       messenger.showSnackBar(SnackBar(
         backgroundColor: AppColors.teal,
-        content: Text('Password updated ✓',
+        content: Text(updated,
           style: NxType.body(14, color: AppColors.ink, weight: FontWeight.w700)),
       ));
     } on ApiException catch (e) {
@@ -143,7 +145,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
         setState(() => _error = e.message);
       }
     } catch (_) {
-      if (mounted) setState(() => _error = 'Something went wrong. Please try again.');
+      if (mounted) setState(() => _error = context.l10n.somethingWentWrong);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -152,16 +154,18 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
   @override
   Widget build(BuildContext context) {
     final nx = Nx.of(context);
+    final l = context.l10n;
     final waiting = _cooldown > 0 || _sending;
+    final (before, after) = splitAround(l.resetIntro);
 
     return ResetFrame(
-      title: 'Check your email',
+      title: l.checkYourEmail,
       intro: Text.rich(
         TextSpan(children: [
-          const TextSpan(text: 'If an account uses '),
-          TextSpan(text: widget.email,
+          TextSpan(text: before),
+          TextSpan(text: context.isArabic ? isolateLtr(widget.email) : widget.email,
             style: TextStyle(color: nx.text, fontWeight: FontWeight.w700)),
-          const TextSpan(text: ', we sent it a 6-digit code. It works for 10 minutes.'),
+          TextSpan(text: after),
         ]),
         style: NxType.body(15, color: nx.muted, height: 1.45),
       ),
@@ -179,7 +183,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const ResetLabel('New password'),
+              ResetLabel(l.newPasswordLabel),
               TextFormField(
                 controller: _password,
                 focusNode: _passwordFocus,
@@ -187,14 +191,15 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                 autocorrect: false,
                 enableSuggestions: false,
                 autofillHints: const [AutofillHints.newPassword],
+                textDirection: TextDirection.ltr,
                 textInputAction: TextInputAction.done,
                 onFieldSubmitted: (_) => _submit(),
                 validator: validateNewPassword,
                 style: NxType.body(15.5, color: nx.text),
                 decoration: nxInput(nx,
-                  hint: 'Choose a strong password',
+                  hint: l.chooseStrongPassword,
                   suffix: IconButton(
-                    tooltip: _obscure ? 'Show password' : 'Hide password',
+                    tooltip: _obscure ? l.showPassword : l.hidePassword,
                     icon: Icon(_obscure ? Icons.visibility_off : Icons.visibility,
                       color: nx.muted, size: 20),
                     onPressed: () => setState(() => _obscure = !_obscure),
@@ -212,7 +217,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
           Text(_info!, style: NxType.body(14, color: nx.text, weight: FontWeight.w700)),
         ],
         const SizedBox(height: 22),
-        ResetButton(label: 'Set new password', loading: _loading, onPressed: _submit),
+        ResetButton(label: l.setNewPassword, loading: _loading, onPressed: _submit),
         const SizedBox(height: 12),
         Center(
           child: Column(
@@ -222,14 +227,17 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
                 onPressed: waiting ? null : _resend,
                 child: Text(
                   _sending
-                      ? 'Sending…'
-                      : _cooldown > 0 ? 'Resend code in ${_cooldown}s' : 'Resend code',
+                      ? l.sending
+                      : _cooldown > 0
+                          ? l.resendIn(_cooldown,
+                              isolateLtr('${_cooldown ~/ 60}:${(_cooldown % 60).toString().padLeft(2, '0')}'))
+                          : l.resendCode,
                   style: NxType.mono(13.5,
                     color: waiting ? nx.muted : nx.text,
                     weight: waiting ? FontWeight.w400 : FontWeight.w500)),
               ),
               const SizedBox(height: 2),
-              Text("Can't find it? Check your spam folder.",
+              Text(l.checkSpam,
                 textAlign: TextAlign.center,
                 style: NxType.body(12.5, color: nx.muted)),
             ],

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../core/constants.dart';
 import '../core/design.dart';
+import '../core/l10n.dart';
 import '../core/validators.dart';
 
 /// Live strength bar + requirement checklist for a password field.
@@ -20,11 +21,11 @@ class PasswordMeter extends StatelessWidget {
     required this.track,
   });
 
-  static const _levels = {
-    PasswordStrength.weak:   (1, 'Weak',   AppColors.alert),
-    PasswordStrength.fair:   (2, 'Fair',   AppColors.amber),
-    PasswordStrength.good:   (3, 'Good',   AppColors.cobaltLight),
-    PasswordStrength.strong: (4, 'Strong', AppColors.teal),
+  static (int, String, Color) _level(AppLocalizations l, PasswordStrength s) => switch (s) {
+    PasswordStrength.weak   => (1, l.pwWeak,   AppColors.alert),
+    PasswordStrength.fair   => (2, l.pwFair,   AppColors.amber),
+    PasswordStrength.good   => (3, l.pwGood,   AppColors.cobaltLight),
+    PasswordStrength.strong => (4, l.pwStrong, AppColors.teal),
   };
 
   @override
@@ -36,7 +37,8 @@ class PasswordMeter extends StatelessWidget {
       builder: (context, value, _) {
         final password = value.text;
         if (password.isEmpty) return const SizedBox.shrink();
-        final (filled, label, color) = _levels[passwordStrength(password)]!;
+        final l = context.l10n;
+        final (filled, label, color) = _level(l, passwordStrength(password));
 
         return Padding(
           padding: const EdgeInsets.only(top: 10),
@@ -63,7 +65,7 @@ class PasswordMeter extends StatelessWidget {
                   SizedBox(
                     width: 48,
                     child: Text(label,
-                      textAlign: TextAlign.right,
+                      textAlign: TextAlign.end,
                       style: NxType.display(12, color: nx.text, weight: FontWeight.w700)),
                   ),
                 ],
@@ -84,7 +86,7 @@ class PasswordMeter extends StatelessWidget {
                         color: rule.test(password) ? AppColors.teal : textMuted,
                       ),
                       const SizedBox(width: 8),
-                      Text(rule.label, style: NxType.mono(12, color: nx.text)),
+                      Flexible(child: Text(rule.label(l), style: NxType.mono(12, color: nx.text))),
                     ],
                   ),
                 ),

@@ -1,18 +1,23 @@
+import 'l10n.dart';
+
 // ── Passwords ────────────────────────────────────────────────────────────────
 // Mirrors backend/src/lib/password.js.
 
 class PasswordRule {
-  final String label;
+  final String Function(AppLocalizations) _label;
   final bool Function(String) test;
-  const PasswordRule(this.label, this.test);
+  const PasswordRule(this._label, this.test);
+
+  /// The rule in the app's current language (or [l]'s).
+  String label([AppLocalizations? l]) => _label(l ?? AppStrings.current);
 }
 
 final passwordRules = <PasswordRule>[
-  PasswordRule('At least 8 characters', (p) => p.length >= 8),
-  PasswordRule('An uppercase letter (A–Z)', (p) => p.contains(RegExp(r'[A-Z]'))),
-  PasswordRule('A lowercase letter (a–z)', (p) => p.contains(RegExp(r'[a-z]'))),
-  PasswordRule('A number (0–9)', (p) => p.contains(RegExp(r'[0-9]'))),
-  PasswordRule('A special character (!@#\$…)', (p) => p.contains(RegExp(r'[^A-Za-z0-9]'))),
+  PasswordRule((l) => l.pwRuleLength, (p) => p.length >= 8),
+  PasswordRule((l) => l.pwRuleUpper, (p) => p.contains(RegExp(r'[A-Z]'))),
+  PasswordRule((l) => l.pwRuleLower, (p) => p.contains(RegExp(r'[a-z]'))),
+  PasswordRule((l) => l.pwRuleNumber, (p) => p.contains(RegExp(r'[0-9]'))),
+  PasswordRule((l) => l.pwRuleSpecial, (p) => p.contains(RegExp(r'[^A-Za-z0-9]'))),
 ];
 
 bool isValidPassword(String p) => passwordRules.every((r) => r.test(p));
@@ -30,8 +35,9 @@ PasswordStrength passwordStrength(String p) {
 
 /// Form validator for a new password.
 String? validateNewPassword(String? v) {
-  if (v == null || v.isEmpty) return 'Password is required';
-  return isValidPassword(v) ? null : 'Password does not meet all the requirements';
+  final l = AppStrings.current;
+  if (v == null || v.isEmpty) return l.passwordRequired;
+  return isValidPassword(v) ? null : l.passwordRulesNotMet;
 }
 
 // ── Email and names ──────────────────────────────────────────────────────────
@@ -45,9 +51,9 @@ const maxNameLength = 50;
 /// Sign-in keeps the looser check, so older accounts can always log in.
 String? validateEmail(String? v) {
   final email = v?.trim() ?? '';
-  if (email.isEmpty) return 'Email is required';
+  if (email.isEmpty) return AppStrings.current.emailRequired;
   if (email.length > maxEmailLength || !emailRegExp.hasMatch(email)) {
-    return 'Enter a valid email';
+    return AppStrings.current.emailInvalid;
   }
   return null;
 }
@@ -56,7 +62,9 @@ String? validateEmail(String? v) {
 /// (counted like the server, in code points).
 String? validateName(String? v, String label) {
   final name = v?.trim() ?? '';
-  if (name.isEmpty) return 'Required';
-  if (name.runes.length > maxNameLength) return '$label: at most $maxNameLength characters';
+  if (name.isEmpty) return AppStrings.current.required;
+  if (name.runes.length > maxNameLength) {
+    return AppStrings.current.nameTooLong(label, maxNameLength);
+  }
   return null;
 }

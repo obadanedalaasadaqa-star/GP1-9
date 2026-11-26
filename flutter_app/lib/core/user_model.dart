@@ -23,6 +23,10 @@ class User {
   /// backend) means true, so those look as before.
   final bool passwordSet;
 
+  /// The language the server sends emails in ('en' or 'ar'); null from an
+  /// older server. The app's own choice wins (AuthProvider syncs it).
+  final String? language;
+
   const User({
     required this.id,
     required this.email,
@@ -37,6 +41,7 @@ class User {
     this.weeklySummaryEmails = false,
     this.loginTwoFactor = false,
     this.passwordSet = true,
+    this.language,
   });
 
   factory User.fromJson(Map<String, dynamic> j) {
@@ -58,6 +63,7 @@ class User {
       weeklySummaryEmails: j['weeklySummaryEmails'] as bool? ?? false,
       loginTwoFactor: j['loginTwoFactor'] as bool? ?? false,
       passwordSet: j['passwordSet'] as bool? ?? true,
+      language: j['language'] is String ? j['language'] as String : null,
     );
   }
 
@@ -75,6 +81,7 @@ class User {
     'weeklySummaryEmails': weeklySummaryEmails,
     'loginTwoFactor': loginTwoFactor,
     'passwordSet': passwordSet,
+    'language': ?language,
   };
 
   User copyWith({
@@ -102,5 +109,6 @@ class User {
         weeklySummaryEmails: weeklySummaryEmails ?? this.weeklySummaryEmails,
         loginTwoFactor: loginTwoFactor ?? this.loginTwoFactor,
         passwordSet: passwordSet ?? this.passwordSet,
+        language: language,
       );
 }

@@ -4,7 +4,8 @@ import 'package:flutter/services.dart';
 import '../core/budget_models.dart';
 import '../core/constants.dart';
 import '../core/design.dart';
-import '../core/money.dart';
+import '../core/formatting.dart';
+import '../core/l10n.dart';
 import '../core/receipt_model.dart';
 import 'budget_alert.dart';
 
@@ -44,6 +45,7 @@ class _NewReceiptSheetState extends State<NewReceiptSheet> {
   @override
   Widget build(BuildContext context) {
     final nx = Nx.of(context);
+    final l = context.l10n;
     const ink = AppColors.ink;
     const muted = AppColors.textMutedLight;
 
@@ -56,13 +58,14 @@ class _NewReceiptSheetState extends State<NewReceiptSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('NEW RECEIPT',
+          Text(l.newReceiptCaps,
             textAlign: TextAlign.center,
             style: NxType.label(nx.muted)),
           const SizedBox(height: 14),
 
           // The receipt, printed on a slip
           Padding(
+            // Room for the hard shadow: physical, never mirrored.
             padding: const EdgeInsets.fromLTRB(6, 0, 12, 8),
             child: Transform.rotate(
               angle: -0.017,
@@ -79,7 +82,7 @@ class _NewReceiptSheetState extends State<NewReceiptSheet> {
                         const ReceiptEdge(color: Colors.white, up: true),
                         Container(
                           color: Colors.white,
-                          padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
+                          padding: const EdgeInsetsDirectional.fromSTEB(18, 12, 18, 14),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -92,11 +95,11 @@ class _NewReceiptSheetState extends State<NewReceiptSheet> {
                                     child: Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
-                                        Text(r.storeName,
+                                        Text(context.asSent(r.storeName),
                                           style: NxType.display(20, color: ink,
                                             height: 1.1)),
                                         const SizedBox(height: 2),
-                                        Text(r.category,
+                                        Text(context.asSent(categoryLabel(l, r.category)),
                                           style: NxType.mono(12, color: muted,
                                             letterSpacing: 0.5)),
                                       ],
@@ -111,20 +114,22 @@ class _NewReceiptSheetState extends State<NewReceiptSheet> {
                                 for (final item in shown)
                                   Padding(
                                     padding: const EdgeInsets.symmetric(vertical: 2),
-                                    child: Text(item,
+                                    child: Text(context.asSent(item),
                                       style: NxType.mono(13, color: ink)),
                                   ),
                                 if (more > 0)
                                   Padding(
                                     padding: const EdgeInsets.only(top: 4),
-                                    child: Text('and $more more',
+                                    child: Text(l.andMore(more),
                                       style: NxType.mono(12, color: muted)),
                                   ),
                               ],
                               const SizedBox(height: 10),
                               const DashedRule(color: ink),
                               const SizedBox(height: 10),
-                              Text('${formatJd(r.totalAmount)} JD',
+                              Text(context.fmt.amountText(r.totalAmount),
+                                key: const ValueKey('new-receipt-total'),
+                                semanticsLabel: context.fmt.amountSemantics(r.totalAmount),
                                 style: NxType.display(38, color: ink,
                                   letterSpacing: -1.5, height: 1)),
                             ],
@@ -134,8 +139,8 @@ class _NewReceiptSheetState extends State<NewReceiptSheet> {
                       ],
                     ),
                   ),
-                  Positioned(
-                    right: -6, bottom: 22,
+                  PositionedDirectional(
+                    end: -6, bottom: 22,
                     child: Transform.rotate(
                       angle: -0.2,
                       child: Container(
@@ -145,7 +150,7 @@ class _NewReceiptSheetState extends State<NewReceiptSheet> {
                           color: AppColors.lime,
                           borderRadius: BorderRadius.circular(20),
                           border: Border.all(color: ink, width: 2.5)),
-                        child: Text('+${widget.pointsEarned} pts',
+                        child: Text(l.pointsShort(widget.pointsEarned, context.ltr('+${widget.pointsEarned}')),
                           style: NxType.display(17, color: ink)),
                       ),
                     ),
@@ -174,12 +179,12 @@ class _NewReceiptSheetState extends State<NewReceiptSheet> {
           ElevatedButton(
             onPressed: widget.onViewArchive,
             style: NxButtonStyle.solid(nx),
-            child: const Text('View in Archive'),
+            child: Text(l.viewInArchive),
           ),
           const SizedBox(height: 4),
           TextButton(
             onPressed: widget.onDone,
-            child: Text('Done',
+            child: Text(l.done,
               style: NxType.body(15, color: nx.text, weight: FontWeight.w700)),
           ),
         ],

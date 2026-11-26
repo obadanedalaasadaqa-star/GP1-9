@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../core/constants.dart';
 import '../core/design.dart';
+import '../core/l10n.dart';
 
 /// Shared pieces of the two forgot-password screens: the edit-screen frame
 /// (`nx.bg` ground, back button, big title, intro) and the error banner,
@@ -10,7 +11,7 @@ import '../core/design.dart';
 class ResetFrame extends StatelessWidget {
   final String title;
   final Widget intro;
-  final String backTooltip;
+  final String? backTooltip;
   final List<Widget> children;
 
   const ResetFrame({
@@ -18,7 +19,7 @@ class ResetFrame extends StatelessWidget {
     required this.title,
     required this.intro,
     required this.children,
-    this.backTooltip = 'Back',
+    this.backTooltip,
   });
 
   @override
@@ -31,7 +32,7 @@ class ResetFrame extends StatelessWidget {
         body: SafeArea(
           child: SingleChildScrollView(
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: const EdgeInsets.fromLTRB(20, 10, 20, 40),
+            padding: const EdgeInsetsDirectional.fromSTEB(20, 10, 20, 40),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -79,7 +80,8 @@ class ResetErrorBanner extends StatelessWidget {
         child: Row(children: [
           const Icon(Icons.error_outline, color: AppColors.ink, size: 18),
           const SizedBox(width: 8),
-          Expanded(child: Text(message,
+          // Server texts as sent, direction-isolated in Arabic (design 7.2).
+          Expanded(child: Text(context.asSent(message),
             style: NxType.body(13.5, weight: FontWeight.w600, color: AppColors.ink))),
         ]),
       );

@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../core/ai_chat_session.dart';
 import '../core/constants.dart';
 import '../core/design.dart';
+import '../core/l10n.dart';
 import '../core/realtime_service.dart';
 import '../widgets/ai_chat_view.dart';
 import '../widgets/insight_card.dart';
@@ -25,10 +26,10 @@ class AiScreen extends StatefulWidget {
   static const tabs = [AiTab.insight, AiTab.ask, AiTab.report];
 
   /// The suggestions on the Insight tab (and in the empty chat).
-  static const suggestions = [
-    'How much did I spend this month?',
-    'Where can I save money?',
-    'Compare this month with last month',
+  static List<String> suggestionsFor(AppLocalizations l) => [
+    l.suggestSpentThisMonth,
+    l.suggestWhereSave,
+    l.suggestCompareMonths,
   ];
 
   /// Push the page. A pushed route doesn't see the shell's providers, so the
@@ -118,17 +119,17 @@ class _AiScreenState extends State<AiScreen> with SingleTickerProviderStateMixin
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+                padding: const EdgeInsetsDirectional.fromSTEB(20, 10, 20, 12),
                 child: Row(children: [
                   const NxBackButton(),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: Text('AI insights',
+                    child: Text(context.l10n.aiInsightsTitle,
                       style: NxType.display(30, color: onPage, letterSpacing: -1.2)),
                   ),
                   if (onAsk && chat.messages.isNotEmpty)
                     IconButton(
-                      tooltip: 'New chat',
+                      tooltip: context.l10n.newChat,
                       icon: Icon(Icons.refresh_rounded, color: onPage),
                       onPressed: chat.sending ? null : chat.clear,
                     ),
@@ -159,7 +160,7 @@ class _AiScreenState extends State<AiScreen> with SingleTickerProviderStateMixin
                     unselectedLabelStyle: NxType.body(14, weight: FontWeight.w600),
                     splashFactory: NoSplash.splashFactory,
                     overlayColor: WidgetStateProperty.all(Colors.transparent),
-                    tabs: [for (final t in AiScreen.tabs) Tab(text: _label(t))],
+                    tabs: [for (final t in AiScreen.tabs) Tab(text: _label(context.l10n, t))],
                   ),
                 ),
               ),
@@ -188,10 +189,10 @@ class _AiScreenState extends State<AiScreen> with SingleTickerProviderStateMixin
     );
   }
 
-  static String _label(AiTab t) => switch (t) {
-        AiTab.insight => 'Insight',
-        AiTab.ask => 'Ask',
-        AiTab.report => 'Report',
+  static String _label(AppLocalizations l, AiTab t) => switch (t) {
+        AiTab.insight => l.tabInsight,
+        AiTab.ask => l.tabAsk,
+        AiTab.report => l.tabReport,
       };
 }
 
@@ -222,19 +223,19 @@ class _InsightTabState extends State<_InsightTab> with AutomaticKeepAliveClientM
       onRefresh: () => widget.insightKey.currentState?.reload() ?? Future<void>.value(),
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 18, 20, 40),
+        padding: const EdgeInsetsDirectional.fromSTEB(20, 18, 20, 40),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             InsightCard(key: widget.insightKey),
             const SizedBox(height: 22),
-            Text('TRY ASKING', style: NxType.label(onPage)),
+            Text(context.l10n.tryAsking, style: NxType.label(onPage)),
             const SizedBox(height: 10),
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
-                for (final s in AiScreen.suggestions)
+                for (final s in AiScreen.suggestionsFor(context.l10n))
                   Pressable(
                     onTap: () => widget.onSuggest(s),
                     child: Container(
@@ -266,11 +267,11 @@ class _InsightTabState extends State<_InsightTab> with AutomaticKeepAliveClientM
                     const SizedBox(width: 14),
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text('Create a report',
+                        Text(context.l10n.createReport,
                           style: NxType.display(18, color: Colors.white,
                             weight: FontWeight.w700)),
                         const SizedBox(height: 2),
-                        Text('1, 3, 6 or 12 months, or your own dates. Email it to yourself.',
+                        Text(context.l10n.createReportHint,
                           style: NxType.body(12.5, color: AppColors.textMuted)),
                       ]),
                     ),

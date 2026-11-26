@@ -4,6 +4,7 @@ import '../core/api_client.dart';
 import '../core/constants.dart';
 import '../core/design.dart';
 import '../core/google_auth_service.dart';
+import '../core/l10n.dart';
 
 /// "Continue with Google" (design.md section 0). A white (light) or paper
 /// (dark) pill with Google's own G, a 2px ink outline and no hard shadow: it
@@ -18,7 +19,8 @@ class GoogleSignInButton extends StatelessWidget {
 
   const GoogleSignInButton({super.key, required this.onPressed, this.busy = false});
 
-  static const label = 'Continue with Google';
+  /// The label in the app's current language.
+  static String get label => AppStrings.current.continueWithGoogle;
 
   @override
   Widget build(BuildContext context) {
@@ -42,7 +44,7 @@ class GoogleSignInButton extends StatelessWidget {
         overlayColor: WidgetStateProperty.all(Colors.transparent),
       ),
       child: Semantics(
-        value: busy ? 'Waiting for Google' : null,
+        value: busy ? context.l10n.waitingForGoogle : null,
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -53,7 +55,7 @@ class GoogleSignInButton extends StatelessWidget {
               ExcludeSemantics(child: Image.asset(asset, width: 20, height: 20)),
             const SizedBox(width: 10),
             Flexible(
-              child: Text(label, maxLines: 2, textAlign: TextAlign.center,
+              child: Text(context.l10n.continueWithGoogle, maxLines: 2, textAlign: TextAlign.center,
                 style: NxType.googleButton(AppColors.ink)),
             ),
           ],
@@ -79,10 +81,11 @@ class GoogleSignInButton extends StatelessWidget {
 /// and whether it is the coral error tone (true) or the amber "use another
 /// way" tone (false).
 ({String text, bool error}) googleNoticeFor(Object e) {
+  final l = AppStrings.current;
   if (e is GoogleAuthFailure) {
     return e.kind == GoogleFailureKind.network
-        ? (text: "Couldn't reach Google. Check your connection and try again.", error: true)
-        : (text: "Google sign-in didn't go through. Try again.", error: true);
+        ? (text: l.googleUnreachable, error: true)
+        : (text: l.googleFailed, error: true);
   }
   if (e is ApiException) {
     final amber = e.statusCode == 503 ||
@@ -91,5 +94,5 @@ class GoogleSignInButton extends StatelessWidget {
         e.code == 'email_taken';
     return (text: e.message, error: !amber);
   }
-  return (text: "Sign-in didn't go through. Try again.", error: true);
+  return (text: l.signInFailed, error: true);
 }

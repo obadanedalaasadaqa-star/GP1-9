@@ -1,5 +1,6 @@
 // Models for the AI page: the insight (GET /api/ai/insight), Ask AI chat
 // messages (POST /api/ai/chat) and spending reports (GET /api/ai/report).
+import 'l10n.dart';
 import 'chat_chart.dart';
 
 double _d(Object? v) => (v as num?)?.toDouble() ?? 0;
@@ -100,6 +101,15 @@ enum ReportPeriod {
   final String code;
   final String label;
   const ReportPeriod(this.code, this.label);
+
+  /// The chip text in [l]'s language ("Custom…" for [custom]).
+  String chipLabel(AppLocalizations l) => switch (this) {
+        oneMonth => l.reportPeriod1m,
+        threeMonths => l.reportPeriod3m,
+        sixMonths => l.reportPeriod6m,
+        oneYear => l.reportPeriod1y,
+        custom => l.reportPeriodCustom,
+      };
 }
 
 String _ymd(DateTime d) =>
@@ -187,9 +197,12 @@ class ReportComparison {
       };
 
   /// "New", "—", "+12%", "−8%" or "0%" (real minus sign, like Trends).
-  String get changeLabel {
+  String get changeLabel => changeLabelFor(AppStrings.current);
+
+  /// [changeLabel] in [l10n]'s language ("New" is the only word).
+  String changeLabelFor(AppLocalizations? l10n) {
     final p = changePercent;
-    if (p == null) return isNew ? 'New' : '—';
+    if (p == null) return isNew ? (l10n ?? AppStrings.current).compareChangeNew : '—';
     if (p > 0) return '+$p%';
     if (p < 0) return '−${-p}%';
     return '0%';

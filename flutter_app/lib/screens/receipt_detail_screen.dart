@@ -5,6 +5,8 @@ import '../core/ai_chat_session.dart';
 import '../core/realtime_service.dart';
 import '../core/constants.dart';
 import '../core/design.dart';
+import '../core/formatting.dart';
+import '../core/l10n.dart';
 import '../core/money.dart';
 import '../core/receipt_model.dart';
 import 'ai_screen.dart';
@@ -37,16 +39,9 @@ class ReceiptDetailScreen extends StatelessWidget {
     ));
   }
 
-  static const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  static const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-                          'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
   /// "Sun, 8 Nov 2026 · 23:39" in the phone's time zone.
-  static String formatDateTime(DateTime d) {
-    final hh = d.hour.toString().padLeft(2, '0');
-    final mm = d.minute.toString().padLeft(2, '0');
-    return '${_weekdays[d.weekday - 1]}, ${d.day} ${_months[d.month - 1]} ${d.year} · $hh:$mm';
-  }
+  static String formatDateTime(DateTime d, [AppLocalizations? l10n]) =>
+      Fmt(l10n ?? AppStrings.current).dateTime(d);
 
   /// Unit prices keep the fils when there are any (7.995), else 2 decimals (1.25).
   static String formatUnitPrice(double v) {
@@ -54,12 +49,12 @@ class ReceiptDetailScreen extends StatelessWidget {
     return formatJd(v, decimals: fils % 10 == 0 ? 2 : 3);
   }
 
-  static const _monthsUp = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN',
-                            'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-
   @override
   Widget build(BuildContext context) {
     final nx        = Nx.of(context);
+    final l10n      = context.l10n;
+    final fmt       = context.fmt;
+    final arabic    = context.isArabic;
     final catColor  = CategoryColors.of(receipt.category);
     final onPage    = catColor == AppColors.cobalt ? Colors.white : AppColors.ink;
     final lines     = receipt.lineItems;
@@ -79,12 +74,12 @@ class ReceiptDetailScreen extends StatelessWidget {
           children: [
             // ── Header ─────────────────────────────────────────────────
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+              padding: const EdgeInsetsDirectional.fromSTEB(20, 10, 20, 0),
               child: Row(
                 children: [
                   const NxBackButton(),
                   Expanded(
-                    child: Text('Receipt',
+                    child: Text(l10n.receiptTitle,
                       textAlign: TextAlign.center,
                       style: NxType.mono(13, color: onPage,
                         weight: FontWeight.w500)),
@@ -95,6 +90,8 @@ class ReceiptDetailScreen extends StatelessWidget {
             ),
             Expanded(
               child: SingleChildScrollView(
+                // Physical on purpose: the extra 4 on the right is room for
+                // the hard shadow, which never mirrors (design 3.5).
                 padding: const EdgeInsets.fromLTRB(22, 20, 26, 24),
                 child: Transform.rotate(
                   angle: 0.0175,
@@ -126,14 +123,15 @@ class ReceiptDetailScreen extends StatelessWidget {
                                         child: Column(
                                           crossAxisAlignment: CrossAxisAlignment.start,
                                           children: [
-                                            Text(receipt.storeName,
+                                            Text(context.asSent(receipt.storeName),
                                               style: NxType.display(24,
                                                 color: ink, height: 1.05)),
                                             const SizedBox(height: 4),
+                                            // No maxLines: two lines are fine (7.1 #5).
                                             Text(
-                                              '${receipt.category.toUpperCase()} · '
-                                              '${_weekdays[d.weekday - 1].toUpperCase()} '
-                                              '${d.day} ${_monthsUp[d.month - 1]}',
+                                              '${context.asSent(categoryLabel(l10n, receipt.category).toUpperCase())} · '
+                                              '${fmt.dayLine(d)}',
+                                              key: const ValueKey('receipt-category-line'),
                                               style: NxType.mono(12, color: muted,
                                                 letterSpacing: 0.5)),
                                           ],
@@ -142,10 +140,11 @@ class ReceiptDetailScreen extends StatelessWidget {
                                     ],
                                   ),
                                   const SizedBox(height: 10),
-                                  Text(formatDateTime(receipt.date),
+                                  Text(fmt.dateTime(receipt.date),
                                     style: NxType.mono(12, color: ink)),
                                   const SizedBox(height: 2),
-                                  Text('Receipt #${receipt.id.split('-').first.toUpperCase()}',
+                                  Text(l10n.receiptNumber(
+                                      context.ltr(receipt.id.split('-').first.toUpperCase())),
                                     style: NxType.mono(12, color: muted,
                                       letterSpacing: 0.5)),
                                   const SizedBox(height: 14),
@@ -156,21 +155,24 @@ class ReceiptDetailScreen extends StatelessWidget {
                                   if (lines != null)
                                     for (final l in lines)
                                       _LineRow(
-                                        name: l.name,
-                                        detail: '${l.qty} × ${formatUnitPrice(l.unitPrice)} JD',
-                                        amount: '${formatJd(l.lineTotal)} JD',
+                                        name: context.asSent(l.name),
+                                        detail: '${context.ltr('${l.qty} × ${formatUnitPrice(l.unitPrice)}')}'
+                                            '${l10n.unitSuffix}',
+                                        amount: '${formatJd(l.lineTotal)}${l10n.unitSuffix}',
                                       )
                                   else ...[
                                     if (receipt.items.isEmpty)
-                                      Text('No items listed.',
+                                      Text(l10n.noItemsListed,
                                         style: NxType.mono(12.5, color: muted))
                                     else
                                       for (final item in receipt.items)
-                                        _LineRow(name: item),
+                                        _LineRow(name: context.asSent(item)),
                                     const SizedBox(height: 4),
-                                    Text('Item prices were not saved for this receipt.',
-                                      style: NxType.body(12, color: muted)
-                                        .copyWith(fontStyle: FontStyle.italic)),
+                                    Text(l10n.itemPricesNotSaved,
+                                      // Plex Arabic has no italic; a synthetic slant
+                                      // breaks the letters (design review S3).
+                                      style: NxType.body(12, color: muted).copyWith(
+                                        fontStyle: context.isArabic ? FontStyle.normal : FontStyle.italic)),
                                   ],
 
                                   const SizedBox(height: 10),
@@ -180,21 +182,35 @@ class ReceiptDetailScreen extends StatelessWidget {
                                   // ── Totals ─────────────────────────────
                                   Row(
                                     children: [
-                                      Text('TOTAL · ', style: NxType.label(muted)),
-                                      Text('$itemCount item${itemCount == 1 ? '' : 's'}',
+                                      Text(l10n.totalLabel, style: NxType.label(muted)),
+                                      Text(l10n.itemsCount(itemCount),
                                         style: NxType.mono(12, color: muted,
                                           letterSpacing: 0)),
                                     ],
                                   ),
                                   const SizedBox(height: 2),
                                   Align(
-                                    alignment: Alignment.centerLeft,
+                                    alignment: AlignmentDirectional.centerStart,
                                     child: FittedBox(
                                       fit: BoxFit.scaleDown,
-                                      child: Text('${formatJd(receipt.totalAmount)} JD',
-                                        key: const ValueKey('receipt-total'),
-                                        style: NxType.display(46, color: ink,
-                                          letterSpacing: -2, height: 1)),
+                                      child: arabic
+                                          // «52.40 د.أ»: the figure stays tight
+                                          // (latin), the unit is a smaller span.
+                                          ? Text.rich(
+                                              key: const ValueKey('receipt-total'),
+                                              semanticsLabel: fmt.amountSemantics(receipt.totalAmount),
+                                              TextSpan(children: [
+                                                TextSpan(text: formatJd(receipt.totalAmount),
+                                                  style: NxType.display(46, color: ink,
+                                                    letterSpacing: -2, height: 1, latin: true)),
+                                                TextSpan(text: l10n.unitSuffix,
+                                                  style: NxType.display(22, color: ink,
+                                                    weight: FontWeight.w700)),
+                                              ]))
+                                          : Text('${formatJd(receipt.totalAmount)} JD',
+                                              key: const ValueKey('receipt-total'),
+                                              style: NxType.display(46, color: ink,
+                                                letterSpacing: -2, height: 1)),
                                     ),
                                   ),
                                   const SizedBox(height: 16),
@@ -204,7 +220,7 @@ class ReceiptDetailScreen extends StatelessWidget {
                                       painter: _BarcodePainter(receipt.id)),
                                   ),
                                   const SizedBox(height: 10),
-                                  Text('SHUKRAN · SEE YOU SOON',
+                                  Text(l10n.receiptFooter,
                                     textAlign: TextAlign.center,
                                     style: NxType.mono(12, color: muted,
                                       letterSpacing: 3)),
@@ -216,15 +232,15 @@ class ReceiptDetailScreen extends StatelessWidget {
                         ),
                       ),
                       if (receipt.pointsEarned > 0)
-                        Positioned(
-                          right: -14, bottom: 96,
+                        PositionedDirectional(
+                          end: -14, bottom: 96,
                           child: Container(
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               border: Border.all(color: ink, width: 3)),
                             child: NxStamp(
                               value: '+${receipt.pointsEarned}',
-                              caption: 'POINTS',
+                              caption: l10n.stampPoints,
                               color: ink, fill: AppColors.lime,
                               size: 92, tilt: -14),
                           ),
@@ -237,22 +253,26 @@ class ReceiptDetailScreen extends StatelessWidget {
 
             // ── Actions ────────────────────────────────────────────────
             Padding(
-              padding: const EdgeInsets.fromLTRB(22, 4, 22, 16),
+              padding: const EdgeInsetsDirectional.fromSTEB(22, 4, 22, 16),
               child: Row(
                 children: [
                   Expanded(
                     child: ElevatedButton(
                       onPressed: () => AiScreen.open(context, tab: AiTab.ask,
-                        draft: 'How much did I spend at ${receipt.storeName} this month?'),
+                        draft: l10n.askDraftStore(receipt.storeName)),
                       style: NxButtonStyle.solid(nx, fill: ink, text: Colors.white),
-                      child: const Text('Ask Nexus about this'),
+                      // One line, shrunk if needed at 320 (7.1 #9).
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(l10n.askNexusAboutThis, maxLines: 1),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 10),
                   OutlinedButton(
                     onPressed: () => Navigator.of(context).maybePop(),
                     style: NxButtonStyle.outline(nx, color: onPage),
-                    child: const Text('Done'),
+                    child: Text(l10n.done),
                   ),
                 ],
               ),

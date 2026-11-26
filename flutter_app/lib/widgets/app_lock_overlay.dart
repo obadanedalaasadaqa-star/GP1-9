@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../core/app_lock.dart';
 import '../core/auth_provider.dart';
 import '../core/design.dart';
+import '../core/l10n.dart';
 import '../core/secure_store.dart';
 import 'face_id_glyph.dart';
 import 'notice_banner.dart';
@@ -114,12 +115,11 @@ class _AppLockOverlayState extends State<AppLockOverlay> {
     }
   }
 
-  String? _notice(String name) => switch (_status) {
-        ProtectedStatus.error => "$name didn't work this time. Try again, or sign in with your password.",
-        ProtectedStatus.lockout => '$name is locked on this iPhone. Sign in with your password.',
-        ProtectedStatus.invalidated =>
-          '$name changed on this iPhone. Sign in with your password to turn it on again.',
-        ProtectedStatus.notAvailable => '$name is off for Nexus in iPhone Settings. Sign in with your password.',
+  String? _notice(AppLocalizations l, String name) => switch (_status) {
+        ProtectedStatus.error => l.lockNoticeError(name),
+        ProtectedStatus.lockout => l.lockNoticeLockout(name),
+        ProtectedStatus.invalidated => l.bioNoticeInvalidated(name),
+        ProtectedStatus.notAvailable => l.bioNoticeNotAvailable(name),
         _ => null,
       };
 
@@ -129,7 +129,8 @@ class _AppLockOverlayState extends State<AppLockOverlay> {
     final auth = context.read<AuthProvider>();
     final name = auth.biometricName;
     final touch = name == 'Touch ID';
-    final notice = _notice(name);
+    final l = context.l10n;
+    final notice = _notice(l, name);
     // Lockout, faces changed or turned off: Face ID can't unlock, so the
     // password is the one action.
     final canUnlock = _status != ProtectedStatus.lockout &&
@@ -154,10 +155,10 @@ class _AppLockOverlayState extends State<AppLockOverlay> {
                   const SizedBox(height: 16),
                   Semantics(
                     header: true,
-                    child: Text('Nexus is locked', style: NxType.display(36, color: nx.text)),
+                    child: Text(l.lockTitle, style: NxType.display(36, color: nx.text)),
                   ),
                   const SizedBox(height: 6),
-                  Text('Unlock to see your receipts.', style: NxType.body(15, color: nx.muted)),
+                  Text(l.lockBody, style: NxType.body(15, color: nx.muted)),
                   const SizedBox(height: 22),
                   if (notice != null) ...[
                     NxNoticeBanner(notice),
@@ -173,14 +174,14 @@ class _AppLockOverlayState extends State<AppLockOverlay> {
                         style: NxButtonStyle.solid(nx),
                         child: _busy
                             ? Semantics(
-                                label: 'Unlock with $name',
-                                value: 'Waiting for $name',
+                                label: l.unlockWith(name),
+                                value: l.waitingFor(name),
                                 child: SizedBox(
                                     width: 20,
                                     height: 20,
                                     child: CircularProgressIndicator(strokeWidth: 2.5, color: nx.onButton)),
                               )
-                            : Text('Unlock with $name'),
+                            : Text(l.unlockWith(name)),
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -192,9 +193,9 @@ class _AppLockOverlayState extends State<AppLockOverlay> {
                             padding: const EdgeInsets.symmetric(horizontal: 4),
                             tapTargetSize: MaterialTapTargetSize.shrinkWrap),
                         onPressed: _password,
-                        child: Text('Sign in with password',
-                            style: NxType.body(14, color: nx.text, weight: FontWeight.w700)
-                                .copyWith(decoration: TextDecoration.underline, decorationColor: nx.text)),
+                        child: NxLinkText(l.signInWithPassword,
+                            style: NxType.body(14, color: nx.text, weight: FontWeight.w700),
+                            color: nx.text),
                       ),
                     ),
                   ] else
@@ -204,7 +205,7 @@ class _AppLockOverlayState extends State<AppLockOverlay> {
                         key: const ValueKey('app-lock-password'),
                         onPressed: _password,
                         style: NxButtonStyle.solid(nx),
-                        child: const Text('Sign in with password'),
+                        child: Text(l.signInWithPassword),
                       ),
                     ),
                 ],

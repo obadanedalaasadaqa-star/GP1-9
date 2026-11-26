@@ -5,6 +5,7 @@ import '../core/auth_provider.dart';
 import '../core/biometric_service.dart';
 import '../core/constants.dart';
 import '../core/design.dart';
+import '../core/l10n.dart';
 import '../core/realtime_service.dart';
 import '../core/theme_provider.dart';
 import '../core/user_model.dart';
@@ -41,33 +42,34 @@ class _SecurityCardState extends State<SecurityCard> {
     final auth = context.read<AuthProvider>();
     final messenger = ScaffoldMessenger.of(context);
     final name = auth.biometricName;
+    final l = context.l10n;
     setState(() => _bioPending = on);
     final outcome = on ? await auth.enableBiometrics() : await auth.disableBiometrics();
     if (mounted) setState(() => _bioPending = null);
-    final state = on ? 'off' : 'on'; // where it stays when it didn't work
+    // When it didn't work, it stays where it was (off when turning on).
     final String text;
     if (outcome == BioOutcome.success) {
-      text = on ? '$name is on. Next time, just look at your iPhone.' : '$name is off.';
+      text = on ? l.bioOnSnack(name) : l.bioOffSnack(name);
     } else if (outcome == BioOutcome.lockout) {
-      text = '$name is locked, so it\'s still $state. Unlock your iPhone, then try again.';
+      text = on ? l.bioLockedStillOff(name) : l.bioLockedStillOn(name);
     } else {
-      text = "$name didn't go through, so it's still $state.";
+      text = on ? l.bioFailedStillOff(name) : l.bioFailedStillOn(name);
     }
     messenger.showSnackBar(SnackBar(content: Text(text)));
   }
 
   /// The line under "Face ID" (design 3.2).
-  static String _bioLine(BiometricAvailability a, bool on) {
+  static String _bioLine(AppLocalizations l, BiometricAvailability a, bool on) {
     final name = a.name;
     if (a.usable) {
-      return on ? 'Nexus opens with $name on this iPhone' : 'Open Nexus with $name instead of your password';
+      return on ? l.bioLineOn(name) : l.bioLineOff(name);
     }
     return switch (a.reason) {
-      BiometricReason.notEnrolled || BiometricReason.noPasscode => 'Set up $name in iPhone Settings to use this',
-      BiometricReason.turnedOffForApp => 'Allow $name for Nexus in iPhone Settings to use this',
-      BiometricReason.lockout => '$name is locked. Unlock your iPhone, then try again',
-      BiometricReason.unknown => "Couldn't check $name just now. Reopen Nexus to try again",
-      _ => 'Not available on this iPhone',
+      BiometricReason.notEnrolled || BiometricReason.noPasscode => l.bioLineSetUp(name),
+      BiometricReason.turnedOffForApp => l.bioLineAllow(name),
+      BiometricReason.lockout => l.bioLineLocked(name),
+      BiometricReason.unknown => l.bioLineUnknown(name),
+      _ => l.bioLineUnavailable,
     };
   }
 
@@ -83,7 +85,7 @@ class _SecurityCardState extends State<SecurityCard> {
               children: [
                 Text(a.name, style: NxType.body(15, weight: FontWeight.w700, color: textPrimary)),
                 const SizedBox(height: 2),
-                Text(_bioLine(a, on), style: NxType.body(12.5, color: textMuted)),
+                Text(_bioLine(context.l10n, a, on), style: NxType.body(12.5, color: textMuted)),
               ],
             ),
           ),
@@ -104,14 +106,14 @@ class _SecurityCardState extends State<SecurityCard> {
     // Turning it on ends every other session and sends this device a new
     // token; the live connection reconnects with it.
     final realtime = context.read<RealtimeService?>();
+    final l = context.l10n;
     setState(() => _pending = true);
     try {
       Future<User> turnOn() => ApiClient.setLoginTwoFactor(true);
       auth.updateUser(await (realtime == null ? turnOn() : realtime.whileTokenChanges(turnOn)));
-      messenger.showSnackBar(const SnackBar(
-        content: Text("Two-step sign-in is on. Next time you log in, we'll email you a code.")));
+      messenger.showSnackBar(SnackBar(content: Text(l.twoFactorOnSnack)));
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text("Couldn't turn on two-step sign-in. $e")));
+      messenger.showSnackBar(SnackBar(content: Text(l.twoFactorOnFailed(e.toString()))));
     } finally {
       if (mounted) setState(() => _pending = null);
     }
@@ -120,13 +122,14 @@ class _SecurityCardState extends State<SecurityCard> {
   Future<void> _turnOff() async {
     final auth = context.read<AuthProvider>();
     final messenger = ScaffoldMessenger.of(context);
+    final off = context.l10n.twoFactorOffSnack;
     final updated = await showDialog<User>(
       context: context,
       builder: (_) => const _TurnOffDialog(),
     );
     if (updated == null) return; // cancelled: nothing sent, the switch stays on
     auth.updateUser(updated);
-    messenger.showSnackBar(const SnackBar(content: Text('Two-step sign-in is off.')));
+    messenger.showSnackBar(SnackBar(content: Text(off)));
   }
 
   @override
@@ -146,7 +149,7 @@ class _SecurityCardState extends State<SecurityCard> {
 
     return NxProfileCard(
         children: [
-          Text('SIGN-IN SECURITY', style: NxType.label(textMuted)),
+          Text(context.l10n.signInSecurity, style: NxType.label(textMuted)),
           Padding(
             padding: const EdgeInsets.only(top: 12),
             child: Row(
@@ -155,11 +158,11 @@ class _SecurityCardState extends State<SecurityCard> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Two-step sign-in', style: NxType.body(15, weight: FontWeight.w700, color: textPrimary)),
+                      Text(context.l10n.twoStepSignIn, style: NxType.body(15, weight: FontWeight.w700, color: textPrimary)),
                       const SizedBox(height: 2),
                       Text(value
-                          ? 'A code is emailed to you at every password login'
-                          : 'Ask for an email code when I log in with my password',
+                          ? context.l10n.twoStepOnLine
+                          : context.l10n.twoStepOffLine,
                         style: NxType.body(12.5, color: textMuted)),
                     ],
                   ),
@@ -179,7 +182,7 @@ class _SecurityCardState extends State<SecurityCard> {
               child: Row(
                 children: [
                   Expanded(
-                    child: Text('Set a password to turn this on',
+                    child: Text(context.l10n.setPasswordToTurnOn,
                       style: NxType.body(12.5, color: textMuted)),
                   ),
                   TextButton(
@@ -187,7 +190,7 @@ class _SecurityCardState extends State<SecurityCard> {
                     style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
                     onPressed: () => Navigator.of(context).push(MaterialPageRoute(
                       builder: (_) => ForgotPasswordScreen(initialEmail: user.email, setPassword: true))),
-                    child: Text('Set a password',
+                    child: Text(context.l10n.setAPassword,
                       style: NxType.body(13.5, weight: FontWeight.w700, color: Nx.of(context).accent)),
                   ),
                 ],
@@ -199,12 +202,12 @@ class _SecurityCardState extends State<SecurityCard> {
               child: Row(
                 children: [
                   Expanded(
-                    child: Text('Verify your email to turn this on',
+                    child: Text(context.l10n.verifyToTurnOn,
                       style: NxType.body(12.5, color: textMuted)),
                   ),
                   TextButton(
                     onPressed: () => VerifyEmailScreen.open(context),
-                    child: Text('Verify', style: NxType.body(13.5, weight: FontWeight.w700, color: Nx.of(context).accent)),
+                    child: Text(context.l10n.verify, style: NxType.body(13.5, weight: FontWeight.w700, color: Nx.of(context).accent)),
                   ),
                 ],
               ),
@@ -254,7 +257,7 @@ class _TurnOffDialogState extends State<_TurnOffDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Turn off two-step sign-in?'),
+    title: Text(context.l10n.turnOffTwoStepTitle),
     content: Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -264,7 +267,8 @@ class _TurnOffDialogState extends State<_TurnOffDialog> {
           controller: _password,
           obscureText: true,
           autofocus: true,
-          decoration: const InputDecoration(labelText: 'Current password'),
+          textDirection: TextDirection.ltr,
+          decoration: InputDecoration(labelText: context.l10n.currentPasswordLower),
           onSubmitted: (_) => _submit(),
         ),
         if (_error != null) ...[
@@ -276,11 +280,11 @@ class _TurnOffDialogState extends State<_TurnOffDialog> {
     actions: [
       TextButton(
         onPressed: _busy ? null : () => Navigator.of(context).pop(),
-        child: const Text('Cancel')),
+        child: Text(context.l10n.cancel)),
       TextButton(
         key: const ValueKey('2fa-turn-off'),
         onPressed: _busy ? null : _submit,
-        child: const Text('Turn off', style: TextStyle(color: AppColors.coral))),
+        child: Text(context.l10n.turnOff, style: const TextStyle(color: AppColors.coral))),
     ],
   );
 }

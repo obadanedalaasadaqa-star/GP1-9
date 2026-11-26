@@ -6,6 +6,9 @@ import '../core/api_client.dart';
 import '../core/budget_models.dart';
 import '../core/constants.dart';
 import '../core/design.dart';
+import '../core/formatting.dart';
+import '../core/l10n.dart';
+import '../widgets/code_boxes.dart';
 import '../core/money.dart';
 import '../core/realtime_service.dart';
 import '../widgets/budget_bar.dart';
@@ -111,6 +114,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
   @override
   Widget build(BuildContext context) {
     final nx = Nx.of(context);
+    final l = context.l10n;
     final pageBg = nx.dark ? AppColors.ink : AppColors.pageBudgets;
     final onPage = nx.dark ? Colors.white : AppColors.ink;
     final list = _list;
@@ -122,24 +126,24 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
       backgroundColor: pageBg,
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 10, 20, 40),
+          padding: const EdgeInsetsDirectional.fromSTEB(20, 10, 20, 40),
           children: [
             Row(
               children: [
                 const NxBackButton(),
                 const Spacer(),
                 if (list != null)
-                  Text(list.label,
+                  Text(context.isArabic ? context.fmt.monthKeyYear(list.month) : list.label,
                     style: NxType.mono(13, color: onPage,
                       weight: FontWeight.w500)),
               ],
             ),
             const SizedBox(height: 18),
-            Text('Monthly budgets',
+            Text(l.monthlyBudgets,
               style: NxType.display(36, color: onPage, letterSpacing: -1.5,
                 height: 1)),
             const SizedBox(height: 6),
-            Text("We'll alert you at 80% and 100%.",
+            Text(l.budgetsAlertAt,
               style: NxType.body(14, color: onPage, weight: FontWeight.w600)),
             const SizedBox(height: 18),
             if (_offline && list != null) ...[
@@ -176,7 +180,7 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
             shadow: 0,
             color: nx.card,
             borderColor: nx.dark ? AppColors.border : AppColors.ink,
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 16, 10),
             child: BudgetBar(
               key: ValueKey('budget-${b.category}'),
               status: b,
@@ -185,12 +189,12 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
         ),
       if (list.unbudgeted.isNotEmpty) ...[
         const SizedBox(height: 8),
-        _addButton(nx),
+        _addButton(nx, label: context.l10n.addBudget),
       ],
     ],
   );
 
-  Widget _addButton(Nx nx, {String label = 'Add budget'}) => SizedBox(
+  Widget _addButton(Nx nx, {required String label}) => SizedBox(
     height: 54,
     child: OutlinedButton.icon(
       key: const ValueKey('budget-add'),
@@ -215,14 +219,14 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
         NxIconTile(icon: Icons.savings_outlined,
           color: nx.dark ? AppColors.amber : Colors.white, size: 64, tilt: -6),
         const SizedBox(height: 18),
-        Text('No budgets yet',
+        Text(context.l10n.noBudgetsYet,
           style: NxType.display(22, color: onPage)),
         const SizedBox(height: 8),
-        Text('Set a monthly amount for a category and see how much is left.',
+        Text(context.l10n.noBudgetsHint,
           textAlign: TextAlign.center,
           style: NxType.body(14, color: onPage, height: 1.5)),
         const SizedBox(height: 22),
-        _addButton(nx, label: 'Add a budget'),
+        _addButton(nx, label: context.l10n.addABudget),
       ],
     ),
   );
@@ -233,18 +237,17 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
       children: [
         Icon(Icons.wifi_off_rounded, color: onPage, size: 40),
         const SizedBox(height: 16),
-        Text('Could not load budgets',
+        Text(context.l10n.couldNotLoadBudgets,
           style: NxType.display(20, color: onPage)),
         const SizedBox(height: 8),
-        Text(_error ?? '', textAlign: TextAlign.center,
+        Text(context.asSent(_error ?? ''), textAlign: TextAlign.center,
           style: NxType.body(13, color: onPage)),
         const SizedBox(height: 20),
         TextButton(
           onPressed: _load,
-          child: Text('Retry',
-            style: NxType.body(15, weight: FontWeight.w700, color: onPage)
-              .copyWith(decoration: TextDecoration.underline,
-                decorationColor: onPage))),
+          child: NxLinkText(context.l10n.retry,
+            style: NxType.body(15, weight: FontWeight.w700, color: onPage),
+            color: onPage)),
       ],
     ),
   );
@@ -272,13 +275,14 @@ String normalizeBudgetAmount(String raw) {
 
 /// Amount typed in the app: 1 to 100000 JD with at most 2 decimals.
 /// Returns the error text, or null when valid.
-String? budgetAmountError(String raw) {
+String? budgetAmountError(String raw, [AppLocalizations? l10n]) {
+  final l = l10n ?? AppStrings.current;
   final s = normalizeBudgetAmount(raw);
-  if (s.isEmpty) return 'Enter an amount.';
-  if (!RegExp(r'^\d+(\.\d+)?$').hasMatch(s)) return 'Enter a number, like 50 or 12.50.';
-  if (RegExp(r'\.\d{3,}$').hasMatch(s)) return 'Use at most 2 decimals.';
+  if (s.isEmpty) return l.budgetEnterAmount;
+  if (!RegExp(r'^\d+(\.\d+)?$').hasMatch(s)) return l.budgetEnterNumber;
+  if (RegExp(r'\.\d{3,}$').hasMatch(s)) return l.budgetTwoDecimals;
   final v = double.parse(s);
-  if (v < 1 || v > 100000) return 'Enter an amount between 1 and 100000 JD.';
+  if (v < 1 || v > 100000) return l.budgetRange;
   return null;
 }
 
@@ -332,7 +336,7 @@ class _BudgetEditSheetState extends State<BudgetEditSheet> {
       if (e.fromServer && e.statusCode == 400) {
         setState(() => _error = e.message);
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.asSent(e.message))));
       }
     } catch (e) {
       if (mounted) {
@@ -346,7 +350,7 @@ class _BudgetEditSheetState extends State<BudgetEditSheet> {
   void _save() {
     final category = _category;
     if (category == null) return;
-    final problem = budgetAmountError(_amount.text);
+    final problem = budgetAmountError(_amount.text, context.l10n);
     if (problem != null) {
       setState(() => _error = problem);
       return;
@@ -358,17 +362,19 @@ class _BudgetEditSheetState extends State<BudgetEditSheet> {
   Future<void> _remove() async {
     final category = _category;
     if (category == null || _busy) return;
+    final l = context.l10n;
+    final name = context.asSent(categoryLabel(l, category));
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Remove the $category budget?'),
-        content: const Text('Its alerts for this month are reset too.'),
+        title: Text(l.removeBudgetQuestion(name)),
+        content: Text(l.removeBudgetBody),
         actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(l.cancel)),
           TextButton(
             key: const ValueKey('budget-remove-confirm'),
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Remove', style: TextStyle(color: AppColors.coral))),
+            child: Text(l.remove, style: const TextStyle(color: AppColors.coral))),
         ],
       ),
     );
@@ -388,6 +394,7 @@ class _BudgetEditSheetState extends State<BudgetEditSheet> {
   @override
   Widget build(BuildContext context) {
     final nx = Nx.of(context);
+    final l = context.l10n;
     final sheetBg = nx.dark ? AppColors.surface : Colors.white;
 
     Widget stepButton(IconData icon, int delta, String tip) => Tooltip(
@@ -426,11 +433,13 @@ class _BudgetEditSheetState extends State<BudgetEditSheet> {
                   borderRadius: BorderRadius.circular(3))),
             ),
             const SizedBox(height: 18),
-            Text(widget.editing ? '${_category ?? ''} budget' : 'Add a budget',
+            Text(widget.editing
+                ? l.categoryBudget(context.asSent(categoryLabel(l, _category ?? '')))
+                : l.addABudget,
               style: NxType.display(26, color: nx.text, letterSpacing: -0.8)),
             const SizedBox(height: 16),
             if (!widget.editing && widget.categories.isNotEmpty) ...[
-              Text('CATEGORY', style: NxType.label(nx.muted)),
+              Text(l.categoryLabelCaps, style: NxType.label(nx.muted)),
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
                 key: const ValueKey('budget-category'),
@@ -441,17 +450,17 @@ class _BudgetEditSheetState extends State<BudgetEditSheet> {
                 style: NxType.body(15.5, color: nx.text, weight: FontWeight.w700),
                 items: [
                   for (final c in widget.categories)
-                    DropdownMenuItem(value: c, child: Text(c)),
+                    DropdownMenuItem(value: c, child: Text(context.asSent(categoryLabel(l, c)))),
                 ],
                 onChanged: _busy ? null : (v) => setState(() => _category = v),
               ),
               const SizedBox(height: 16),
             ],
-            Text('MONTHLY AMOUNT', style: NxType.label(nx.muted)),
+            Text(l.monthlyAmount, style: NxType.label(nx.muted)),
             const SizedBox(height: 8),
             Row(
               children: [
-                stepButton(Icons.remove_rounded, -5, 'Less'),
+                stepButton(Icons.remove_rounded, -5, l.less),
                 const SizedBox(width: 12),
                 Expanded(
                   child: TextField(
@@ -461,12 +470,14 @@ class _BudgetEditSheetState extends State<BudgetEditSheet> {
                     autofocus: !widget.editing,
                     textAlign: TextAlign.center,
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    style: NxType.display(40, color: nx.text, letterSpacing: -1.5),
+                    // ٠–٩ and ٫ typed on an Arabic keypad become 0–9 and '.' (F3).
+                    inputFormatters: const [AsciiDigitsFormatter(mapOnly: true)],
+                    style: NxType.display(40, color: nx.text, letterSpacing: -1.5, latin: true),
                     decoration: InputDecoration(
                       hintText: '50',
                       hintStyle: NxType.display(40, color: nx.muted.withValues(alpha: 0.5),
-                        letterSpacing: -1.5),
-                      suffixText: 'JD',
+                        letterSpacing: -1.5, latin: true),
+                      suffixText: l.unitJd,
                       suffixStyle: NxType.display(18, color: nx.text,
                         weight: FontWeight.w700),
                       enabledBorder: UnderlineInputBorder(
@@ -480,12 +491,12 @@ class _BudgetEditSheetState extends State<BudgetEditSheet> {
                   ),
                 ),
                 const SizedBox(width: 12),
-                stepButton(Icons.add_rounded, 5, 'More'),
+                stepButton(Icons.add_rounded, 5, l.more),
               ],
             ),
             if (_error != null) ...[
               const SizedBox(height: 8),
-              Text(_error!,
+              Text(context.asSent(_error!),
                 key: const ValueKey('budget-error'),
                 textAlign: TextAlign.center,
                 style: NxType.body(13, color: nx.danger, weight: FontWeight.w600)),
@@ -498,14 +509,14 @@ class _BudgetEditSheetState extends State<BudgetEditSheet> {
               child: _busy
                   ? SizedBox(width: 18, height: 18,
                       child: CircularProgressIndicator(strokeWidth: 2.5, color: nx.onButton))
-                  : const Text('Save'),
+                  : Text(l.save),
             ),
             if (widget.editing) ...[
               const SizedBox(height: 6),
               TextButton(
                 key: const ValueKey('budget-remove'),
                 onPressed: _busy ? null : _remove,
-                child: Text('Remove budget',
+                child: Text(l.removeBudget,
                   style: NxType.body(14, color: nx.danger, weight: FontWeight.w700)),
               ),
             ],

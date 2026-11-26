@@ -2,6 +2,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants.dart';
+import '../../core/l10n.dart';
 import '../../core/theme_provider.dart';
 import 'chart_anim.dart';
 
@@ -30,7 +31,7 @@ List<DonutSlice> donutSlices(List<DonutSlice> slices) {
     }
   }
   if (smallCount == 0) return slices;
-  return [...big, DonutSlice('Other', other, AppColors.textMuted)];
+  return [...big, DonutSlice(AppStrings.current.otherSlice, other, AppColors.textMuted)];
 }
 
 /// A donut that sweeps in once, with [center] over the hole. It prints no

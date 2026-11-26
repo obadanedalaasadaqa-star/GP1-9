@@ -5,6 +5,7 @@ import '../core/ai_chat_session.dart';
 import '../core/ai_models.dart';
 import '../core/constants.dart';
 import '../core/design.dart';
+import '../core/l10n.dart';
 import 'charts/chat_chart_view.dart';
 
 /// Cuts the text to [max] code points (runes), the unit the server counts,
@@ -35,11 +36,11 @@ class AiChatView extends StatefulWidget {
   const AiChatView({super.key, required this.controller});
 
   static const maxQuestion = 500;
-  static const examples = [
-    'How much did I spend this month?',
-    'Where can I save money?',
-    'Compare this month with last month',
-    'What did I buy at Carrefour?',
+  static List<String> examplesFor(AppLocalizations l) => [
+    l.suggestSpentThisMonth,
+    l.suggestWhereSave,
+    l.suggestCompareMonths,
+    l.suggestCarrefour,
   ];
 
   @override
@@ -115,7 +116,7 @@ class _AiChatViewState extends State<AiChatView> {
               : ListView.builder(
                   controller: _scroll,
                   keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+                  padding: const EdgeInsets.all(16),
                   itemCount: count,
                   itemBuilder: (_, i) => i == messages.length
                       ? _TypingIndicator(color: textMuted, surface: surface, border: border)
@@ -129,14 +130,14 @@ class _AiChatViewState extends State<AiChatView> {
                 ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
+          padding: const EdgeInsetsDirectional.fromSTEB(16, 6, 16, 10),
           child: SafeArea(
             top: false,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
-                  padding: const EdgeInsets.fromLTRB(18, 4, 6, 4),
+                  padding: const EdgeInsetsDirectional.fromSTEB(18, 4, 6, 4),
                   decoration: BoxDecoration(
                     color: surface,
                     borderRadius: BorderRadius.circular(30),
@@ -157,7 +158,7 @@ class _AiChatViewState extends State<AiChatView> {
                             inputFormatters: const [RuneLimitFormatter(AiChatView.maxQuestion)],
                             style: NxType.body(15, color: textPrimary),
                             decoration: InputDecoration(
-                              hintText: 'Ask about your spending…',
+                              hintText: context.l10n.askHint,
                               hintStyle: NxType.body(15, color: textMuted,
                                 weight: FontWeight.w400),
                               border: InputBorder.none,
@@ -172,7 +173,7 @@ class _AiChatViewState extends State<AiChatView> {
                       Padding(
                         padding: const EdgeInsets.only(bottom: 2),
                         child: IconButton(
-                          tooltip: 'Send',
+                          tooltip: context.l10n.send,
                           onPressed: canSend ? () => _send(chat) : null,
                           style: IconButton.styleFrom(
                             backgroundColor: AppColors.cobalt,
@@ -188,8 +189,8 @@ class _AiChatViewState extends State<AiChatView> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  "Answers use your Nexus receipts. Don't type personal details."
-                  '${left != null && left <= 5 ? ' · $left question${left == 1 ? '' : 's'} left today' : ''}',
+                  context.l10n.chatDisclaimer +
+                  (left != null && left <= 5 ? context.l10n.chatLeftToday(left) : ''),
                   style: NxType.body(11.5, color: onPage),
                 ),
               ],
@@ -202,19 +203,19 @@ class _AiChatViewState extends State<AiChatView> {
 
   Widget _empty(Color textPrimary, Color textMuted, Color surface, Color border) => ListView(
     keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-    padding: const EdgeInsets.fromLTRB(20, 28, 20, 20),
+    padding: const EdgeInsetsDirectional.fromSTEB(20, 28, 20, 20),
     children: [
-      Text('Ask about your spending',
+      Text(context.l10n.askEmptyTitle,
         style: NxType.display(26, color: textPrimary, letterSpacing: -0.8)),
       const SizedBox(height: 6),
-      Text('Answers come from your own receipts in Nexus.',
+      Text(context.l10n.askEmptyBody,
         style: NxType.body(14, color: textMuted)),
       const SizedBox(height: 18),
       Wrap(
         spacing: 8,
         runSpacing: 8,
         children: [
-          for (final q in AiChatView.examples)
+          for (final q in AiChatView.examplesFor(context.l10n))
             Pressable(
               onTap: () => widget.controller.value = TextEditingValue(
                 text: q, selection: TextSelection.collapsed(offset: q.length)),
@@ -270,19 +271,20 @@ class _Bubble extends StatelessWidget {
     final style = NxType.body(14.5, color: fg, height: 1.45);
 
     return Align(
-      alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+      // The assistant at the start, the user at the end (mirrors in Arabic).
+      alignment: isUser ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.8),
         child: Container(
           margin: const EdgeInsets.only(bottom: 10),
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: BorderRadius.only(
-              topLeft: const Radius.circular(18),
-              topRight: const Radius.circular(18),
-              bottomLeft: Radius.circular(isUser ? 18 : 4),
-              bottomRight: Radius.circular(isUser ? 4 : 18),
+            borderRadius: BorderRadiusDirectional.only(
+              topStart: const Radius.circular(18),
+              topEnd: const Radius.circular(18),
+              bottomStart: Radius.circular(isUser ? 18 : 4),
+              bottomEnd: Radius.circular(isUser ? 4 : 18),
             ),
             border: Border.all(color: edge, width: 2),
           ),
@@ -301,7 +303,7 @@ class _Bubble extends StatelessWidget {
                   style: TextButton.styleFrom(
                     foregroundColor: AppColors.ink, padding: EdgeInsets.zero,
                     minimumSize: const Size(0, 32), tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-                  child: const Text('Try again'),
+                  child: Text(context.l10n.tryAgain),
                 ),
             ],
           ),
@@ -333,9 +335,9 @@ class _TypingIndicatorState extends State<_TypingIndicator> with SingleTickerPro
   @override
   Widget build(BuildContext context) {
     return Align(
-      alignment: Alignment.centerLeft,
+      alignment: AlignmentDirectional.centerStart,
       child: Semantics(
-        label: 'Thinking…',
+        label: context.l10n.thinking,
         child: Container(
           margin: const EdgeInsets.only(bottom: 10),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -353,7 +355,7 @@ class _TypingIndicatorState extends State<_TypingIndicator> with SingleTickerPro
                   Container(
                     width: 7,
                     height: 7,
-                    margin: EdgeInsets.only(right: i < 2 ? 5 : 0),
+                    margin: EdgeInsetsDirectional.only(end: i < 2 ? 5 : 0),
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: widget.color.withValues(

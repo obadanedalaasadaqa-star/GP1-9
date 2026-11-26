@@ -4,6 +4,7 @@ import '../core/api_client.dart';
 import '../core/auth_provider.dart';
 import '../core/constants.dart';
 import '../core/design.dart';
+import '../core/l10n.dart';
 import '../core/offline_cache.dart';
 import '../core/theme_provider.dart';
 import '../screens/budgets_screen.dart';
@@ -45,6 +46,7 @@ class _BudgetsAlertsCardState extends State<BudgetsAlertsCard> {
   Future<void> _toggle({required bool weekly, required bool value}) async {
     final auth = context.read<AuthProvider>();
     final messenger = ScaffoldMessenger.of(context);
+    final failed = context.l10n.settingSaveFailed;
     setState(() => weekly ? _weeklyPending = value : _alertsPending = value);
     try {
       final updated = weekly
@@ -52,7 +54,7 @@ class _BudgetsAlertsCardState extends State<BudgetsAlertsCard> {
           : await ApiClient.updateNotifications(budgetAlertEmails: value);
       auth.updateUser(updated);
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text("Couldn't save the setting. $e")));
+      messenger.showSnackBar(SnackBar(content: Text(failed(e.toString()))));
     } finally {
       if (mounted) setState(() => weekly ? _weeklyPending = null : _alertsPending = null);
     }
@@ -66,12 +68,13 @@ class _BudgetsAlertsCardState extends State<BudgetsAlertsCard> {
     final textPrimary = isDark ? AppColors.textPrimary : AppColors.textPrimaryLight;
     final textMuted   = isDark ? AppColors.textMuted   : AppColors.textMutedLight;
     final verified = user.emailVerified;
+    final l = context.l10n;
 
     return NxProfileCard(
         children: [
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
-            child: Text('BUDGETS & ALERTS', style: NxType.label(textMuted)),
+            child: Text(l.budgetsAndAlerts, style: NxType.label(textMuted)),
           ),
           InkWell(
             key: const ValueKey('profile-budgets'),
@@ -84,10 +87,10 @@ class _BudgetsAlertsCardState extends State<BudgetsAlertsCard> {
                   const NxIconTile(icon: Icons.savings_outlined, color: AppColors.amber, size: 34),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: Text('Monthly budgets', style: NxType.body(15, weight: FontWeight.w700, color: textPrimary)),
+                    child: Text(l.monthlyBudgets, style: NxType.body(15, weight: FontWeight.w700, color: textPrimary)),
                   ),
                   if (_budgetCount != null)
-                    Text('$_budgetCount set', style: NxType.mono(12.5, color: textMuted)),
+                    Text(l.budgetsSetCount(_budgetCount!), style: NxType.mono(12.5, color: textMuted)),
                   Icon(Icons.chevron_right_rounded, color: textMuted),
                 ],
               ),
@@ -96,16 +99,16 @@ class _BudgetsAlertsCardState extends State<BudgetsAlertsCard> {
           const NxRowDivider(),
           _switchRow(
             key: const ValueKey('switch-budget-alerts'),
-            title: 'Budget alert emails',
-            subtitle: 'Email me at 80% and 100% of a budget',
+            title: l.budgetAlertEmails,
+            subtitle: l.budgetAlertEmailsSub,
             value: _alertsPending ?? user.budgetAlertEmails,
             enabled: verified && _alertsPending == null,
             onChanged: (v) => _toggle(weekly: false, value: v),
             textPrimary: textPrimary, textMuted: textMuted, border: border),
           _switchRow(
             key: const ValueKey('switch-weekly'),
-            title: 'Weekly summary email',
-            subtitle: "Every Sunday morning: last week's spending",
+            title: l.weeklySummaryEmail,
+            subtitle: l.weeklySummaryEmailSub,
             value: _weeklyPending ?? user.weeklySummaryEmails,
             enabled: verified && _weeklyPending == null,
             onChanged: (v) => _toggle(weekly: true, value: v),
@@ -116,12 +119,12 @@ class _BudgetsAlertsCardState extends State<BudgetsAlertsCard> {
               child: Row(
                 children: [
                   Expanded(
-                    child: Text('Verify your email to get these emails',
+                    child: Text(l.verifyToGetEmails,
                       style: NxType.body(12.5, color: textMuted)),
                   ),
                   TextButton(
                     onPressed: () => VerifyEmailScreen.open(context),
-                    child: Text('Verify', style: NxType.body(13.5, weight: FontWeight.w700, color: Nx.of(context).accent)),
+                    child: Text(l.verify, style: NxType.body(13.5, weight: FontWeight.w700, color: Nx.of(context).accent)),
                   ),
                 ],
               ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../core/api_client.dart';
 import '../core/design.dart';
+import '../core/l10n.dart';
 import '../widgets/reset_form_bits.dart';
 import 'reset_password_screen.dart';
 
@@ -48,7 +49,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (_) {
-      if (mounted) setState(() => _error = 'Something went wrong. Please try again.');
+      if (mounted) setState(() => _error = context.l10n.somethingWentWrong);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -57,14 +58,13 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   @override
   Widget build(BuildContext context) {
     final nx = Nx.of(context);
+    final l = context.l10n;
     final set = widget.setPassword;
     return ResetFrame(
-      title: set ? 'Set a password' : 'Reset your password',
-      backTooltip: set ? 'Back to Profile' : 'Back to sign in',
+      title: set ? l.setAPassword : l.resetYourPassword,
+      backTooltip: set ? l.backToProfile : l.backToSignIn,
       intro: Text(
-        set
-            ? "We'll email a 6-digit code to this address. Enter it on the next screen with your new password."
-            : "Enter the email you signed up with. We'll send you a 6-digit code.",
+        set ? l.setPasswordIntro : l.forgotIntro,
         style: NxType.body(15, color: nx.muted, height: 1.45)),
       children: [
         const SizedBox(height: 22),
@@ -73,22 +73,24 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const ResetLabel('Email'),
+              ResetLabel(l.emailLabel),
               TextFormField(
                 controller: _email,
                 autofocus: widget.initialEmail.isEmpty,
                 keyboardType: TextInputType.emailAddress,
                 autofillHints: const [AutofillHints.email],
                 autocorrect: false,
+                textDirection: TextDirection.ltr,
                 textInputAction: TextInputAction.done,
                 onFieldSubmitted: (_) => _send(),
                 style: NxType.body(15.5, color: nx.text),
-                decoration: nxInput(nx, hint: 'you@example.com'),
+                decoration: nxInput(nx, hint: 'you@example.com',
+                  hintTextDirection: TextDirection.ltr),
                 // Same loose rule as sign-in: older addresses can reset too.
                 validator: (v) {
                   final t = v?.trim() ?? '';
-                  if (t.isEmpty) return 'Email is required';
-                  if (!t.contains('@')) return 'Enter a valid email';
+                  if (t.isEmpty) return l.emailRequired;
+                  if (!t.contains('@')) return l.emailInvalid;
                   return null;
                 },
               ),
@@ -100,7 +102,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           ResetErrorBanner(_error!),
         ],
         const SizedBox(height: 22),
-        ResetButton(label: 'Send code', loading: _loading, onPressed: _send),
+        ResetButton(label: l.sendCode, loading: _loading, onPressed: _send),
       ],
     );
   }

@@ -7,6 +7,8 @@ import '../core/budget_models.dart';
 import '../core/comparison_labels.dart';
 import '../core/constants.dart';
 import '../core/design.dart';
+import '../core/formatting.dart';
+import '../core/l10n.dart';
 import '../core/money.dart';
 import '../core/offline_cache.dart';
 import '../core/realtime_service.dart';
@@ -41,11 +43,6 @@ class _TrendsScreenState extends State<TrendsScreen> {
   DateTime? _budgetsSavedAt; // set only when the list came from the phone
   int _budgetsRequestId = 0;
   ValueListenable<int>? _refreshTick; // live receipts / reconnect / resume
-
-  static const _months = ['Jan','Feb','Mar','Apr','May','Jun',
-                          'Jul','Aug','Sep','Oct','Nov','Dec'];
-  static const _monthsLong = ['January','February','March','April','May','June',
-                              'July','August','September','October','November','December'];
 
   @override
   void initState() {
@@ -213,19 +210,19 @@ class _TrendsScreenState extends State<TrendsScreen> {
       );
 
   Widget _buildHeader() => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
+    padding: const EdgeInsetsDirectional.fromSTEB(20, 20, 20, 18),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
             Expanded(
-              child: Text('Trends',
+              child: Text(context.l10n.trendsTitle,
                 style: NxType.display(40, color: Colors.white,
                   letterSpacing: -1.8)),
             ),
             Tooltip(
-              message: 'AI insights',
+              message: context.l10n.aiInsightsTitle,
               child: _roundIcon(Icons.auto_awesome_rounded,
                 () => AiScreen.open(context), filled: true),
             ),
@@ -260,19 +257,19 @@ class _TrendsScreenState extends State<TrendsScreen> {
       children: [
         const Icon(Icons.wifi_off_rounded, color: AppColors.coral, size: 40),
         const SizedBox(height: 16),
-        Text('Could not load trends',
+        Text(context.l10n.couldNotLoadTrends,
           style: NxType.display(20, color: Colors.white)),
         const SizedBox(height: 8),
-        Text(_error ?? '', textAlign: TextAlign.center,
+        Text(context.asSent(_error ?? ''), textAlign: TextAlign.center,
           style: NxType.body(13, color: AppColors.textMuted)),
         const SizedBox(height: 24),
         ElevatedButton(
           onPressed: _load,
           style: NxButtonStyle.solid(nx, fill: AppColors.lime,
             text: AppColors.ink, height: 48),
-          child: const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 12),
-            child: Text('Retry')),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Text(context.l10n.retry)),
         ),
       ],
     ),
@@ -287,10 +284,10 @@ class _TrendsScreenState extends State<TrendsScreen> {
         const NxIconTile(icon: Icons.bar_chart_rounded,
           color: AppColors.lime, size: 64, tilt: -6),
         const SizedBox(height: 18),
-        Text('No spending yet',
+        Text(context.l10n.noSpendingYet,
           style: NxType.display(20, color: Colors.white)),
         const SizedBox(height: 8),
-        Text('Your trends appear after your first Nexus receipt.',
+        Text(context.l10n.trendsAppearAfter,
           textAlign: TextAlign.center,
           style: NxType.body(13.5, color: AppColors.textMuted, height: 1.6)),
       ],
@@ -313,14 +310,14 @@ class _TrendsScreenState extends State<TrendsScreen> {
         color: color.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(20),
       ),
-      child: Text(suffix == null ? change : '$change $suffix',
+      child: Text(suffix == null ? context.ltr(change) : '${context.ltr(change)} $suffix',
         style: NxType.body(12, weight: FontWeight.w700, color: color)),
     );
   }
 
   Widget _card(Nx nx, {required Widget child}) => Container(
     width: double.infinity,
-    padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+    padding: const EdgeInsetsDirectional.fromSTEB(18, 16, 18, 14),
     decoration: BoxDecoration(
       color: nx.card,
       borderRadius: BorderRadius.circular(18),
@@ -344,22 +341,25 @@ class _TrendsScreenState extends State<TrendsScreen> {
   );
 
   Widget _buildContent(SpendingStats stats, Nx nx) {
+    final l        = context.l10n;
+    final fmt      = context.fmt;
     final current  = stats.current;
     final previous = stats.previous;
     final now      = DateTime.now();
     final isNow    = !now.isBefore(current.from) && now.isBefore(current.to);
     final label    = isNow
-        ? '${_monthsLong[current.from.month - 1]} so far'
-        : '${_monthsLong[current.from.month - 1]} ${current.from.year}';
+        ? l.monthSoFar(fmt.monthLong(current.from.month))
+        : fmt.monthYear(current.from);
     final vs       = previous == null
         ? null
         : trendsVsLabel(
-            previousMonth: _monthsLong[previous.from.month - 1], monthInProgress: isNow);
+            previousMonth: fmt.monthLong(previous.from.month), monthInProgress: isNow,
+            l10n: l);
     final change = previous == null
-        ? null : formatChange(percentChange(current.total, previous.total));
+        ? null : formatChange(percentChange(current.total, previous.total), l);
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 140),
+      padding: const EdgeInsetsDirectional.fromSTEB(20, 0, 20, 140),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -373,12 +373,14 @@ class _TrendsScreenState extends State<TrendsScreen> {
               Expanded(
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text.rich(TextSpan(children: [
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text.rich(
+                    semanticsLabel: fmt.amountSemantics(current.total),
+                    TextSpan(children: [
                     TextSpan(text: formatJd(current.total),
                       style: NxType.display(64, color: Colors.white,
-                        letterSpacing: -2.5, height: 1)),
-                    TextSpan(text: ' JD',
+                        letterSpacing: -2.5, height: 1, latin: true)),
+                    TextSpan(text: l.unitSuffix,
                       style: NxType.display(22, color: AppColors.lime,
                         weight: FontWeight.w700, letterSpacing: 0)),
                   ])),
@@ -400,19 +402,19 @@ class _TrendsScreenState extends State<TrendsScreen> {
                       color: change.startsWith('−') || change == '0%' || change == '—'
                           ? AppColors.lime : AppColors.coral,
                       borderRadius: BorderRadius.circular(16)),
-                    child: Text('$change $vs',
+                    child: Text('${context.ltr(change)} $vs',
                       style: NxType.body(12.5, color: AppColors.ink,
                         weight: FontWeight.w700)),
                   ),
                 ),
-              Text('${current.count} receipt${current.count == 1 ? '' : 's'}',
+              Text(l.receiptsCount(current.count),
                 style: NxType.mono(12.5, color: AppColors.textMuted)),
             ],
           ),
           const SizedBox(height: 22),
 
           // 2. Last 6 months
-          _MonthChart(periods: stats.periods, months: _months),
+          _MonthChart(periods: stats.periods, fmt: fmt),
           const SizedBox(height: 26),
 
           // Budgets (only for the current month)
@@ -427,13 +429,14 @@ class _TrendsScreenState extends State<TrendsScreen> {
           ],
 
           // 3. By category
-          _sectionTitle('By category'),
+          _sectionTitle(l.byCategory),
           if (isNow && previous != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: Text(
-                '${_monthsLong[current.from.month - 1]} so far '
-                '${trendsVsLabel(previousMonth: _monthsLong[previous.from.month - 1], monthInProgress: true)}',
+                l.monthSoFarVs(fmt.monthLong(current.from.month),
+                  trendsVsLabel(previousMonth: fmt.monthLong(previous.from.month),
+                    monthInProgress: true, l10n: l)),
                 style: NxType.mono(12, color: AppColors.textMuted)),
             ),
           _card(nx, child: Column(
@@ -455,18 +458,18 @@ class _TrendsScreenState extends State<TrendsScreen> {
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: Text(c.category,
+                      child: Text(context.asSent(categoryLabel(l, c.category)),
                         style: NxType.body(14.5, weight: FontWeight.w700,
                           color: nx.text)),
                     ),
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        Text('${formatJd(c.current)} JD',
+                        Text('${formatJd(c.current)}${l.unitSuffix}',
                           style: NxType.mono(13.5, color: nx.text,
                             weight: FontWeight.w500)),
                         if (previous != null)
-                          Text('${formatJd(c.previous)} JD',
+                          Text('${formatJd(c.previous)}${l.unitSuffix}',
                             style: NxType.mono(12, color: nx.muted)),
                       ],
                     ),
@@ -474,8 +477,8 @@ class _TrendsScreenState extends State<TrendsScreen> {
                     SizedBox(
                       width: 64,
                       child: Align(
-                        alignment: Alignment.centerRight,
-                        child: _chip(formatChange(c.pct), nx)),
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: _chip(formatChange(c.pct, l), nx)),
                     ),
                   ],
                 ),
@@ -492,16 +495,16 @@ class _TrendsScreenState extends State<TrendsScreen> {
                 Expanded(child: _card(nx, child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _tileTitle('Biggest store', nx),
-                    Text(current.topStore?.storeName ?? '—',
+                    _tileTitle(l.biggestStore, nx),
+                    Text(context.asSent(current.topStore?.storeName ?? '—'),
                       maxLines: 1, overflow: TextOverflow.ellipsis,
                       style: NxType.display(18, color: nx.text)),
                     const SizedBox(height: 6),
                     Text(
                       current.topStore == null
-                          ? 'No receipts this month'
-                          : '${formatJd(current.topStore!.total)} JD · '
-                            '${current.topStore!.count} visit${current.topStore!.count == 1 ? '' : 's'}',
+                          ? l.noReceiptsThisMonth
+                          : '${formatJd(current.topStore!.total)}${l.unitSuffix} · '
+                            '${l.visitsCount(current.topStore!.count)}',
                       style: NxType.mono(12, color: nx.muted)),
                   ],
                 ))),
@@ -509,13 +512,13 @@ class _TrendsScreenState extends State<TrendsScreen> {
                 Expanded(child: _card(nx, child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _tileTitle('Average receipt', nx),
-                    Text('${formatJd(current.average)} JD',
+                    _tileTitle(l.averageReceipt, nx),
+                    Text('${formatJd(current.average)}${l.unitSuffix}',
                       style: NxType.display(18, color: nx.text)),
                     const SizedBox(height: 8),
                     if (previous != null)
-                      _chip(formatChange(percentChange(current.average, previous.average)),
-                        nx, suffix: 'vs last month'),
+                      _chip(formatChange(percentChange(current.average, previous.average), l),
+                        nx, suffix: l.vsLastMonth),
                   ],
                 ))),
               ],
@@ -534,15 +537,14 @@ class _TrendsScreenState extends State<TrendsScreen> {
       child: Padding(
         // 44pt tap target around the short link.
         padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
-        child: Text(list.budgets.isEmpty ? 'Set up' : 'Edit',
-          style: NxType.body(14, weight: FontWeight.w700, color: AppColors.lime)
-            .copyWith(decoration: TextDecoration.underline,
-              decorationColor: AppColors.lime)),
+        child: NxLinkText(list.budgets.isEmpty ? context.l10n.setUp : context.l10n.edit,
+          style: NxType.body(14, weight: FontWeight.w700, color: AppColors.lime),
+          color: AppColors.lime),
       ),
     );
     final savedLine = Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: Text('Saved on this phone',
+      child: Text(context.l10n.savedOnThisPhone,
         style: NxType.mono(12, color: AppColors.textMuted)),
     );
     if (list.budgets.isEmpty) {
@@ -555,7 +557,7 @@ class _TrendsScreenState extends State<TrendsScreen> {
                 color: AppColors.amber, size: 38),
               const SizedBox(width: 12),
               Expanded(
-                child: Text('Set monthly budgets',
+                child: Text(context.l10n.setMonthlyBudgets,
                   style: NxType.display(16, color: nx.text,
                     weight: FontWeight.w700)),
               ),
@@ -565,18 +567,17 @@ class _TrendsScreenState extends State<TrendsScreen> {
                 behavior: HitTestBehavior.opaque,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
-                  child: Text('Set up',
+                  child: NxLinkText(context.l10n.setUp,
                   style: NxType.body(14, weight: FontWeight.w700,
-                    color: nx.accent).copyWith(
-                      decoration: TextDecoration.underline,
-                      decorationColor: nx.accent)),
+                    color: nx.accent),
+                  color: nx.accent),
                 ),
               ),
             ],
           ),
           if (_budgetsSavedAt != null) ...[
             const SizedBox(height: 6),
-            Text('Saved on this phone',
+            Text(context.l10n.savedOnThisPhone,
               style: NxType.mono(12, color: nx.muted)),
           ],
         ],
@@ -585,7 +586,7 @@ class _TrendsScreenState extends State<TrendsScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _sectionTitle('Budgets', trailing: edit),
+        _sectionTitle(context.l10n.budgetsTitle, trailing: edit),
         if (_budgetsSavedAt != null) savedLine,
         for (final b in list.budgets)
           Padding(
@@ -618,7 +619,7 @@ class _TrendsScreenState extends State<TrendsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _sectionTitle('Budgets'),
+          _sectionTitle(context.l10n.budgetsTitle),
           track(),
           track(),
         ],
@@ -636,7 +637,7 @@ class _TrendsScreenState extends State<TrendsScreen> {
             Icon(Icons.refresh_rounded, color: nx.danger, size: 20),
             const SizedBox(width: 12),
             Expanded(
-              child: Text("Couldn't load budgets, tap to retry",
+              child: Text(context.l10n.budgetsLoadFailedRetry,
                 style: NxType.body(13.5, weight: FontWeight.w600, color: nx.text)),
             ),
           ],
@@ -653,16 +654,20 @@ class _TrendsScreenState extends State<TrendsScreen> {
 
 class _MonthChart extends StatelessWidget {
   final List<PeriodStats> periods;
-  final List<String> months;
+  final Fmt fmt;
 
-  const _MonthChart({required this.periods, required this.months});
+  const _MonthChart({required this.periods, required this.fmt});
 
   @override
   Widget build(BuildContext context) {
     const chartHeight = 130.0;
     final maxAmt = periods.fold<double>(0, (m, p) => p.total > m ? p.total : m);
 
-    return Column(
+    // Time reads oldest on the left in every language (Q10): the plot and
+    // its axis labels are an LTR island; the titles around it mirror.
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Column(
       children: [
         SizedBox(
           height: chartHeight + 28, // value label (12pt mono) + gap above the tallest bar
@@ -708,16 +713,26 @@ class _MonthChart extends StatelessWidget {
           children: [
             for (var i = 0; i < periods.length; i++)
               Expanded(
-                child: Text(months[periods[i].from.month - 1],
-                  textAlign: TextAlign.center,
-                  style: NxType.mono(12,
-                    weight: i == periods.length - 1 ? FontWeight.w500 : FontWeight.w400,
-                    color: i == periods.length - 1
-                        ? AppColors.lime : AppColors.textMuted)),
+                // One line, shrunk when a long month («أغسطس») is wider than
+                // its cell at 320 wide (7.1 #3; never below about 13 pt).
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(fmt.monthShort(periods[i].from.month),
+                    key: const ValueKey('trends-axis-label'),
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: NxType.mono(12,
+                      weight: i == periods.length - 1 ? FontWeight.w500 : FontWeight.w400,
+                      height: fmt.isArabic ? 1.35 : null,
+                      color: i == periods.length - 1
+                          ? AppColors.lime : AppColors.textMuted)),
+                ),
               ),
           ],
         ),
       ],
+      ),
     );
   }
 }

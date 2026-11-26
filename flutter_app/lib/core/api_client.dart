@@ -4,6 +4,8 @@ import 'ai_models.dart';
 import 'budget_models.dart';
 import 'chat_chart.dart';
 import 'constants.dart';
+import 'l10n.dart';
+import 'locale_provider.dart';
 import 'google_sign_in_result.dart';
 import 'login_challenge.dart';
 import 'offline_cache.dart';
@@ -13,17 +15,19 @@ import 'token_store.dart';
 import 'user_model.dart';
 
 const _kTimeout = Duration(seconds: 15);
-const _kUnreachable = "Can't reach the Nexus server. Check your connection and try again.";
+// The client's own messages, in the app's current language.
+String get _kWaking => AppStrings.current.apiWaking;
+String get _kUnreachable => AppStrings.current.apiUnreachable;
 
 // AI calls can take a while (the model thinks, the chat calls tools).
 const _kInsightTimeout = Duration(seconds: 40);
-const _kInsightSlow = 'The AI is taking a while. Try again in a moment.';
+String get _kInsightSlow => AppStrings.current.apiInsightSlow;
 const _kChatTimeout = Duration(seconds: 60);
-const _kChatSlow = 'The AI is taking a while. Try again.';
+String get _kChatSlow => AppStrings.current.apiChatSlow;
 const _kReportTimeout = Duration(seconds: 60);
-const _kReportSlow = 'The report is taking a while. Try again.';
+String get _kReportSlow => AppStrings.current.apiReportSlow;
 // The email may still arrive after a timeout, so don't invite a resend.
-const _kEmailSlow = 'Sending is taking a while. Check your inbox in a minute before trying again.';
+String get _kEmailSlow => AppStrings.current.apiEmailSlow;
 
 /// Receipts plus where they came from. [offline]: the server couldn't be
 /// reached, so these are the copies saved on the phone (from [savedAt]).
@@ -54,7 +58,12 @@ class ApiException implements Exception {
   /// The server's machine-readable `code`, when it sent one (e.g.
   /// `no_password`, `other_google`).
   final String? code;
-  ApiException(this.message, {this.statusCode, this.fromServer = false, this.code});
+
+  /// Seconds to wait before asking again (the server's `waitSeconds` on a
+  /// code-resend 429). The app never parses [message] (C2).
+  final int? waitSeconds;
+  ApiException(this.message, {this.statusCode, this.fromServer = false, this.code,
+      this.waitSeconds});
   @override
   String toString() => message;
 }
@@ -96,7 +105,11 @@ class ApiClient {
 
   // ── HTTP helpers ───────────────────────────────────────────────
   static Future<Map<String, String>> _headers({bool auth = false}) async {
-    final h = {'Content-Type': 'application/json'};
+    // Only 'en' or 'ar', never the phone's locale list (F1).
+    final h = {
+      'Content-Type': 'application/json',
+      'Accept-Language': LocaleProvider.normalize(LocaleProvider.currentCode) ?? 'en',
+    };
     if (auth) {
       final token = await getToken();
       // Locked (Face ID): nothing goes out, so a locked app is never signed
@@ -114,18 +127,20 @@ class ApiClient {
     } catch (_) {
       // Non-JSON response (e.g. HTML gateway error)
       throw ApiException(
-        'Server error (${res.statusCode}) — please try again.',
+        AppStrings.current.apiServerError(res.statusCode),
         statusCode: res.statusCode,
       );
     }
     if (res.statusCode >= 400) {
       final error = body['error'];
       final code = body['code'];
+      final wait = body['waitSeconds'];
       throw ApiException(
-        error is String ? error : 'Request failed',
+        error is String ? error : AppStrings.current.apiRequestFailed,
         statusCode: res.statusCode,
         fromServer: error is String,
         code: code is String ? code : null,
+        waitSeconds: wait is num ? wait.toInt() : null,
       );
     }
     return body;
@@ -151,7 +166,7 @@ class ApiClient {
         )
         .timeout(
           _kTimeout,
-          onTimeout: () => throw ApiException('Server is waking up or unreachable. Please try again.'),
+          onTimeout: () => throw ApiException(_kWaking),
         );
     final data = _parse(res);
     return (
@@ -174,7 +189,7 @@ class ApiClient {
         )
         .timeout(
           _kTimeout,
-          onTimeout: () => throw ApiException('Server is waking up or unreachable. Please try again.'),
+          onTimeout: () => throw ApiException(_kWaking),
         );
     return _loginResult(_parse(res), email);
   }
@@ -268,7 +283,7 @@ class ApiClient {
           )
           .timeout(
             _kTimeout,
-            onTimeout: () => throw ApiException('Server is waking up or unreachable. Please try again.'),
+            onTimeout: () => throw ApiException(_kWaking),
           );
     } on ApiException {
       rethrow;
@@ -288,7 +303,7 @@ class ApiClient {
         )
         .timeout(
           _kTimeout,
-          onTimeout: () => throw ApiException('Server is waking up or unreachable. Please try again.'),
+          onTimeout: () => throw ApiException(_kWaking),
         );
     _parse(res);
   }
@@ -303,7 +318,7 @@ class ApiClient {
         )
         .timeout(
           _kTimeout,
-          onTimeout: () => throw ApiException('Server is waking up or unreachable. Please try again.'),
+          onTimeout: () => throw ApiException(_kWaking),
         );
     final data = _parse(res);
     return (
@@ -322,7 +337,7 @@ class ApiClient {
         )
         .timeout(
           timeout,
-          onTimeout: () => throw ApiException('Server is waking up or unreachable. Please try again.'),
+          onTimeout: () => throw ApiException(_kWaking),
         );
     return User.fromJson(_parse(res));
   }
@@ -348,7 +363,7 @@ class ApiClient {
         )
         .timeout(
           _kTimeout,
-          onTimeout: () => throw ApiException('Server is waking up or unreachable. Please try again.'),
+          onTimeout: () => throw ApiException(_kWaking),
         );
     return User.fromJson(await _keepNewToken(_parse(res), before));
   }
@@ -363,7 +378,7 @@ class ApiClient {
         )
         .timeout(
           _kTimeout,
-          onTimeout: () => throw ApiException('Server is waking up or unreachable. Please try again.'),
+          onTimeout: () => throw ApiException(_kWaking),
         );
     _parse(res);
   }
@@ -377,7 +392,7 @@ class ApiClient {
         )
         .timeout(
           _kTimeout,
-          onTimeout: () => throw ApiException('Server is waking up or unreachable. Please try again.'),
+          onTimeout: () => throw ApiException(_kWaking),
         );
     return User.fromJson(_parse(res));
   }
@@ -398,7 +413,7 @@ class ApiClient {
         )
         .timeout(
           _kTimeout,
-          onTimeout: () => throw ApiException('Server is waking up or unreachable. Please try again.'),
+          onTimeout: () => throw ApiException(_kWaking),
         );
     await _keepNewToken(_parse(res), before);
   }
@@ -418,7 +433,7 @@ class ApiClient {
         )
         .timeout(
           _kTimeout,
-          onTimeout: () => throw ApiException('Server is waking up or unreachable. Please try again.'),
+          onTimeout: () => throw ApiException(_kWaking),
         );
     return User.fromJson(await _keepNewToken(_parse(res), before));
   }
@@ -433,8 +448,24 @@ class ApiClient {
         )
         .timeout(
           _kTimeout,
-          onTimeout: () => throw ApiException('Server is waking up or unreachable. Please try again.'),
+          onTimeout: () => throw ApiException(_kWaking),
         );
+    _parse(res);
+  }
+
+  /// Tell the server the app language ('en' or 'ar'), so its emails follow
+  /// it. Does nothing when signed out or locked. Callers ignore failures.
+  static Future<void> setLanguage(String code) async {
+    final lang = LocaleProvider.normalize(code);
+    if (lang == null || TokenStore.isLocked) return;
+    if (await getToken() == null) return;
+    final res = await http
+        .patch(
+          Uri.parse('${AppConfig.baseUrl}/user/language'),
+          headers: await _headers(auth: true),
+          body: jsonEncode({'language': lang}),
+        )
+        .timeout(_kTimeout, onTimeout: () => throw ApiException(_kWaking));
     _parse(res);
   }
 
@@ -452,7 +483,7 @@ class ApiClient {
         )
         .timeout(
           _kTimeout,
-          onTimeout: () => throw ApiException('Server is waking up or unreachable. Please try again.'),
+          onTimeout: () => throw ApiException(_kWaking),
         );
     return User.fromJson(_parse(res));
   }
@@ -467,7 +498,7 @@ class ApiClient {
         .get(uri, headers: await _headers(auth: true))
         .timeout(
           _kTimeout,
-          onTimeout: () => throw ApiException('Server is waking up or unreachable. Please try again.'),
+          onTimeout: () => throw ApiException(_kWaking),
         );
     return BudgetList.fromJson(_parse(res));
   }
@@ -515,7 +546,7 @@ class ApiClient {
         )
         .timeout(
           _kTimeout,
-          onTimeout: () => throw ApiException('Server is waking up or unreachable. Please try again.'),
+          onTimeout: () => throw ApiException(_kWaking),
         );
     final list = BudgetList.fromJson(_parse(res));
     await _saveBudgetsQuietly(list, generation: gen);
@@ -532,7 +563,7 @@ class ApiClient {
         .delete(uri, headers: await _headers(auth: true))
         .timeout(
           _kTimeout,
-          onTimeout: () => throw ApiException('Server is waking up or unreachable. Please try again.'),
+          onTimeout: () => throw ApiException(_kWaking),
         );
     final list = BudgetList.fromJson(_parse(res));
     await _saveBudgetsQuietly(list, generation: gen);
@@ -555,7 +586,7 @@ class ApiClient {
         )
         .timeout(
           _kTimeout,
-          onTimeout: () => throw ApiException('Server is waking up or unreachable. Please try again.'),
+          onTimeout: () => throw ApiException(_kWaking),
         );
     if (res.statusCode >= 400) _parse(res); // throws ApiException with the server's error
     final list = jsonDecode(res.body) as List<dynamic>;
@@ -608,7 +639,7 @@ class ApiClient {
         )
         .timeout(
           _kTimeout,
-          onTimeout: () => throw ApiException('Server is waking up or unreachable. Please try again.'),
+          onTimeout: () => throw ApiException(_kWaking),
         );
     return SpendingStats.fromJson(_parse(res));
   }
@@ -766,8 +797,9 @@ class ApiClient {
   /// (cold start) is not mistaken for a failure and the email sent twice.
   static const Duration emailReportTimeout = _kReportTimeout;
 
-  /// Email the report to the verified address. Returns the server's message.
-  static Future<String> emailReport(ReportRequest r, {Duration timeout = emailReportTimeout}) async {
+  /// Email the report to the verified address. The app shows its own
+  /// "sent" text (Q-S1), so the server's `message` is not used.
+  static Future<void> emailReport(ReportRequest r, {Duration timeout = emailReportTimeout}) async {
     final query = r.toQuery(DateTime.now().timeZoneOffset.inMinutes);
     final res = await http
         .post(
@@ -782,6 +814,6 @@ class ApiClient {
           timeout,
           onTimeout: () => throw ApiException(_kEmailSlow),
         );
-    return _parse(res)['message'] as String;
+    _parse(res);
   }
 }

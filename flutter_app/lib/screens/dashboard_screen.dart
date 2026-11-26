@@ -6,6 +6,8 @@ import '../core/api_client.dart';
 import '../core/auth_provider.dart';
 import '../core/constants.dart';
 import '../core/design.dart';
+import '../core/formatting.dart';
+import '../core/l10n.dart';
 import '../core/money.dart';
 import '../core/realtime_service.dart';
 import '../core/receipt_model.dart';
@@ -138,44 +140,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
         .toList();
   }
 
-  static const _months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-  static const _monthsLong = [
-    'January',
-    'February',
-    'March',
-    'April',
-    'May',
-    'June',
-    'July',
-    'August',
-    'September',
-    'October',
-    'November',
-    'December',
-  ];
-  static const _days = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
 
   @override
   Widget build(BuildContext context) {
     final user = context.watch<AuthProvider>().user;
     if (user == null) return const SizedBox.shrink();
     final nx = Nx.of(context);
+    final l = context.l10n;
+    final fmt = context.fmt;
     final now = DateTime.now();
-    final monthLong = _monthsLong[now.month - 1];
-    final lastMonthLong = _monthsLong[(now.month + 10) % 12];
+    final monthLong = fmt.monthLong(now.month);
+    final lastMonthLong = fmt.monthLong((now.month + 10) % 12 + 1);
     final hero = nx.dark ? AppColors.ink : AppColors.cobalt;
     final heroMuted = nx.dark ? AppColors.textMuted : AppColors.cobaltSoft;
     final initials =
@@ -213,7 +188,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 // ── Hero ──────────────────────────────────────────
                 Container(
                   color: hero,
-                  padding: EdgeInsets.fromLTRB(
+                  padding: EdgeInsetsDirectional.fromSTEB(
                     24,
                     MediaQuery.of(context).padding.top + 18,
                     24,
@@ -233,8 +208,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  '${_days[now.weekday - 1]} ${now.day} '
-                                  '${_months[now.month - 1].toUpperCase()}',
+                                  fmt.dayLine(now),
                                   style: NxType.mono(
                                     11,
                                     color: heroMuted,
@@ -243,7 +217,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  'Marhaba, ${_capitalized(user.firstName)}',
+                                  l.greeting(context.asSent(_capitalized(user.firstName))),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: NxType.display(
@@ -281,7 +255,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ),
                       const SizedBox(height: 22),
                       Text(
-                        'SPENT IN ${monthLong.toUpperCase()}',
+                        l.spentIn(monthLong.toUpperCase()),
                         style: NxType.label(heroMuted),
                       ),
                       const SizedBox(height: 6),
@@ -296,8 +270,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             )
                           : FittedBox(
                               fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerLeft,
+                              alignment: AlignmentDirectional.centerStart,
                               child: Text.rich(
+                                semanticsLabel: fmt.amountSemantics(_monthTotal),
                                 TextSpan(
                                   children: [
                                     TextSpan(
@@ -309,10 +284,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                             : Colors.white,
                                         letterSpacing: -3,
                                         height: 0.95,
+                                        latin: true,
                                       ),
                                     ),
                                     TextSpan(
-                                      text: ' JD',
+                                      text: l.unitSuffix,
                                       style: NxType.display(
                                         26,
                                         color: nx.dark
@@ -337,17 +313,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               icon: change <= 0
                                   ? Icons.arrow_downward_rounded
                                   : Icons.arrow_upward_rounded,
+                              maxLines: 2,
                               text: change.abs() < 0.5
-                                  ? 'Same as $lastMonthLong'
-                                  : '${change.abs().round()}% '
-                                        '${change < 0 ? 'less' : 'more'} '
-                                        'than $lastMonthLong',
+                                  ? l.heroSameAs(lastMonthLong)
+                                  : change < 0
+                                      ? l.heroLessThan(change.abs().round(), lastMonthLong)
+                                      : l.heroMoreThan(change.abs().round(), lastMonthLong),
                             ),
                           if (!_loading)
                             _HeroChip(
                               text: _monthCount == 0
-                                  ? 'No receipts this month'
-                                  : '$_monthCount receipt${_monthCount == 1 ? '' : 's'}',
+                                  ? l.noReceiptsThisMonth
+                                  : l.receiptsCount(_monthCount),
                             ),
                         ],
                       ),
@@ -370,7 +347,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                   ),
                   transform: Matrix4.translationValues(0, -2, 0),
-                  padding: const EdgeInsets.fromLTRB(20, 22, 20, 140),
+                  padding: const EdgeInsetsDirectional.fromSTEB(20, 22, 20, 140),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -394,7 +371,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      'Verify your email',
+                                      l.verifyYourEmail,
                                       style: NxType.display(
                                         16,
                                         color: AppColors.ink,
@@ -403,7 +380,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     ),
                                     const SizedBox(height: 2),
                                     Text(
-                                      'Confirm ${user.email} to secure your account.',
+                                      l.confirmEmailToSecure(context.ltr(user.email)),
                                       style: NxType.body(
                                         12.5,
                                         color: AppColors.ink,
@@ -423,21 +400,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ],
 
                       _SectionHead(
-                        title: 'Today',
+                        title: l.today,
                         action: widget.onOpenArchive == null
                             ? null
-                            : 'All receipts',
+                            : l.allReceipts,
                         onAction: widget.onOpenArchive,
                       ),
                       const SizedBox(height: 12),
                       if (_loading)
                         _buildMiniLoader(nx)
                       else if (_todayReceipts.isEmpty)
-                        _buildEmpty(
-                          nx,
-                          'No receipts today. Show your '
-                          'code at the till and they land here.',
-                        )
+                        _buildEmpty(nx, l.noReceiptsToday)
                       else
                         ..._todayReceipts.map(
                           (r) => _CompactReceiptTile(receipt: r, today: true),
@@ -451,12 +424,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ),
                       const SizedBox(height: 24),
 
-                      const _SectionHead(title: 'Recent activity'),
+                      _SectionHead(title: l.recentActivity),
                       const SizedBox(height: 12),
                       if (_loading)
                         _buildMiniLoader(nx)
                       else if (_recentReceipts.isEmpty)
-                        _buildEmpty(nx, 'No recent activity')
+                        _buildEmpty(nx, l.noRecentActivity)
                       else
                         ..._recentReceipts.map(
                           (r) => _CompactReceiptTile(receipt: r),
@@ -516,11 +489,13 @@ class _HeroChip extends StatelessWidget {
   final String text;
   final IconData? icon;
   final bool filled;
-  const _HeroChip({required this.text, this.icon, this.filled = false});
+  final int? maxLines;
+  const _HeroChip({required this.text, this.icon, this.filled = false, this.maxLines});
 
   @override
   Widget build(BuildContext context) => Container(
-    height: 28,
+    // At least 28; two lines when a long Arabic sentence needs them (7.1 #8).
+    constraints: const BoxConstraints(minHeight: 28),
     padding: const EdgeInsets.symmetric(horizontal: 12),
     decoration: BoxDecoration(
       color: filled ? AppColors.lime : Colors.transparent,
@@ -534,12 +509,15 @@ class _HeroChip extends StatelessWidget {
           Icon(icon, size: 13, color: AppColors.ink),
           const SizedBox(width: 5),
         ],
-        Text(
-          text,
-          style: NxType.body(
-            12.5,
-            color: filled ? AppColors.ink : Colors.white,
-            weight: filled ? FontWeight.w700 : FontWeight.w600,
+        Flexible(
+          child: Text(
+            text,
+            maxLines: maxLines,
+            style: NxType.body(
+              12.5,
+              color: filled ? AppColors.ink : Colors.white,
+              weight: filled ? FontWeight.w700 : FontWeight.w600,
+            ),
           ),
         ),
       ],
@@ -558,14 +536,16 @@ class _LoyaltyCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final nx = Nx.of(context);
     final fg = nx.dark ? Colors.white : AppColors.ink;
+    final l = context.l10n;
     return NxCard(
       tilt: -1.5,
       color: nx.dark ? AppColors.cobalt : Colors.white,
       borderColor: AppColors.ink,
       shadowColor: nx.dark ? AppColors.lime : AppColors.ink,
-      padding: const EdgeInsets.fromLTRB(18, 12, 12, 12),
-      child: SizedBox(
-        height: 60,
+      padding: const EdgeInsetsDirectional.fromSTEB(18, 12, 12, 12),
+      // At least 60 high; taller only when large text needs it.
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 60),
         child: Row(
           children: [
             Expanded(
@@ -574,21 +554,22 @@ class _LoyaltyCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'LOYALTY CARD',
+                    l.loyaltyCard,
                     style: NxType.label(
                       nx.dark ? AppColors.cobaltSoft : AppColors.textMutedLight,
                     ),
                   ),
                   const SizedBox(height: 2),
                   Text.rich(
+                    semanticsLabel: context.fmt.pointsSemantics(points),
                     TextSpan(
                       children: [
                         TextSpan(
                           text: formatPoints(points),
-                          style: NxType.display(30, color: fg, height: 1),
+                          style: NxType.display(30, color: fg, height: 1, latin: true),
                         ),
                         TextSpan(
-                          text: '  points',
+                          text: l.pointsUnit(points),
                           style: NxType.body(
                             14,
                             color: fg,
@@ -604,7 +585,7 @@ class _LoyaltyCard extends StatelessWidget {
             if (thisWeek > 0)
               NxStamp(
                 value: '+$thisWeek',
-                caption: 'THIS WEEK',
+                caption: l.stampThisWeek,
                 color: nx.dark ? AppColors.lime : AppColors.danger,
               ),
           ],
@@ -640,17 +621,10 @@ class _SectionHead extends StatelessWidget {
             behavior: HitTestBehavior.opaque, // the padding is tappable too
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4), // 44pt tap target
-              child: Text(
+              child: NxLinkText(
                 action!,
-                style:
-                    NxType.body(
-                      13,
-                      color: nx.accent,
-                      weight: FontWeight.w700,
-                    ).copyWith(
-                      decoration: TextDecoration.underline,
-                      decorationColor: nx.accent,
-                    ),
+                style: NxType.body(13, color: nx.accent, weight: FontWeight.w700),
+                color: nx.accent,
               ),
             ),
           ),
@@ -669,15 +643,16 @@ class _CompactReceiptTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final nx = Nx.of(context);
+    final l = context.l10n;
     final d = receipt.date;
     final when = today
         ? '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}'
-        : _formatDate(d);
+        : context.fmt.dayMonthYear(d);
     final n = receipt.items.length;
     final meta = [
       when,
-      if (n > 0) '$n item${n == 1 ? '' : 's'}',
-      if (receipt.pointsEarned > 0) '+${receipt.pointsEarned} pts',
+      if (n > 0) l.itemsCount(n),
+      if (receipt.pointsEarned > 0) l.pointsShort(receipt.pointsEarned, context.ltr('+${receipt.pointsEarned}')),
     ].join(' · ');
 
     return Padding(
@@ -698,7 +673,7 @@ class _CompactReceiptTile extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    receipt.storeName,
+                    context.asSent(receipt.storeName),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: NxType.body(
@@ -719,6 +694,7 @@ class _CompactReceiptTile extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             Text.rich(
+              semanticsLabel: context.fmt.amountSemantics(receipt.totalAmount),
               TextSpan(
                 children: [
                   TextSpan(
@@ -730,7 +706,7 @@ class _CompactReceiptTile extends StatelessWidget {
                     ),
                   ),
                   TextSpan(
-                    text: ' JD',
+                    text: l.unitSuffix,
                     style: NxType.mono(12, color: nx.muted),
                   ),
                 ],
@@ -746,23 +722,5 @@ class _CompactReceiptTile extends StatelessWidget {
     final c = CategoryColors.of(category);
     // The darkest tide blue disappears on dark rows; use a lighter tint there.
     return nx.dark && c == AppColors.tide3 ? AppColors.cobaltLight : c;
-  }
-
-  String _formatDate(DateTime d) {
-    const m = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    return '${d.day} ${m[d.month - 1]} ${d.year}';
   }
 }

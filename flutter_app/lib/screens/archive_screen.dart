@@ -5,6 +5,8 @@ import 'package:provider/provider.dart';
 import '../core/api_client.dart';
 import '../core/constants.dart';
 import '../core/design.dart';
+import '../core/formatting.dart';
+import '../core/l10n.dart';
 import '../core/money.dart';
 import '../core/period.dart';
 import '../core/realtime_service.dart';
@@ -30,12 +32,12 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
   ValueListenable<int>? _refreshTick; // live receipts / reconnect / resume
   String? _category; // filter chip; null = all
 
-  static const _filters = [
-    (PeriodType.day,    'Day'),
-    (PeriodType.week,   'Week'),
-    (PeriodType.month,  'Month'),
-    (PeriodType.year,   'Year'),
-    (PeriodType.custom, 'Custom'),
+  static List<(PeriodType, String)> _filters(AppLocalizations l) => [
+    (PeriodType.day,    l.periodDay),
+    (PeriodType.week,   l.periodWeek),
+    (PeriodType.month,  l.periodMonth),
+    (PeriodType.year,   l.periodYear),
+    (PeriodType.custom, l.periodCustom),
   ];
 
   @override
@@ -110,8 +112,8 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
       lastDate: today,
       initialDateRange: DateTimeRange(
         start: _period.start.isAfter(last) ? last : _period.start, end: last),
-      helpText: 'Choose a period',
-      saveText: 'Apply',
+      helpText: context.l10n.choosePeriod,
+      saveText: context.l10n.apply,
       builder: (ctx, child) => Theme(
         data: Theme.of(ctx).copyWith(
           colorScheme: (isDark ? const ColorScheme.dark() : const ColorScheme.light())
@@ -174,22 +176,29 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
 
   Widget _buildHeader(Nx nx) {
     final now      = DateTime.now();
+    final l        = context.l10n;
     final isCustom = _period.type == PeriodType.custom;
     final canNext  = !isCustom && !_period.isLatest(now);
+    final label = Text(_period.label(now, l).toUpperCase(),
+      key: const ValueKey('archive-period-label'),
+      overflow: context.isArabic ? null : TextOverflow.ellipsis,
+      maxLines: 1,
+      style: NxType.mono(13.5, color: nx.text,
+        weight: FontWeight.w500, letterSpacing: 1));
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+      padding: const EdgeInsetsDirectional.fromSTEB(20, 20, 20, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
               Expanded(
-                child: Text('Archive',
+                child: Text(l.archiveTitle,
                   style: NxType.display(40, color: nx.text, letterSpacing: -1.8)),
               ),
               Tooltip(
-                message: 'Refresh',
+                message: l.refresh,
                 child: Pressable(
                   onTap: _load,
                   child: Container(
@@ -228,11 +237,12 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
                           Icon(Icons.date_range_rounded, size: 16, color: nx.accent),
                           const SizedBox(width: 6),
                         ],
+                        // Arabic: shrink instead of an ellipsis, so the end
+                        // date of a long range stays visible (7.1 #4).
                         Flexible(
-                          child: Text(_period.label(now).toUpperCase(),
-                            overflow: TextOverflow.ellipsis,
-                            style: NxType.mono(13.5, color: nx.text,
-                              weight: FontWeight.w500, letterSpacing: 1)),
+                          child: context.isArabic
+                              ? FittedBox(fit: BoxFit.scaleDown, child: label)
+                              : label,
                         ),
                       ],
                     ),
@@ -247,7 +257,7 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
 
           // Period type
           Row(
-            children: _filters.map((f) {
+            children: _filters(l).map((f) {
               final selected = _period.type == f.$1;
               return Expanded(
                 child: Pressable(
@@ -313,18 +323,18 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
       children: [
         Icon(Icons.wifi_off_rounded, color: nx.danger, size: 40),
         const SizedBox(height: 16),
-        Text('Could not load receipts',
+        Text(context.l10n.couldNotLoadReceipts,
           style: NxType.display(20, color: nx.text)),
         const SizedBox(height: 8),
-        Text(_error ?? '', textAlign: TextAlign.center,
+        Text(context.asSent(_error ?? ''), textAlign: TextAlign.center,
           style: NxType.body(13, color: nx.muted)),
         const SizedBox(height: 24),
         ElevatedButton(
           onPressed: _load,
           style: NxButtonStyle.solid(nx, height: 48),
-          child: const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 12),
-            child: Text('Retry')),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Text(context.l10n.retry)),
         ),
       ],
     ),
@@ -339,10 +349,10 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
         NxIconTile(icon: Icons.receipt_long_outlined,
           color: AppColors.lime, size: 64, tilt: -6),
         const SizedBox(height: 18),
-        Text('No receipts in this period',
+        Text(context.l10n.noReceiptsInPeriod,
           style: NxType.display(20, color: nx.text)),
         const SizedBox(height: 8),
-        Text('Try another period, or visit a\nNexus-enabled store to collect receipts.',
+        Text(context.l10n.noReceiptsInPeriodHint,
           textAlign: TextAlign.center,
           style: NxType.body(13.5, color: nx.muted, height: 1.6)),
       ],
@@ -352,6 +362,7 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
   // ── Main content ───────────────────────────────────────────────────────────
 
   List<Widget> _buildContent(Nx nx) {
+    final l      = context.l10n;
     final totals = Receipt.totalsByCategory(_receipts);
     final total  = _receipts.fold<double>(0, (s, r) => s + r.totalAmount);
     final shown  = _shown;
@@ -372,6 +383,7 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
             children: [
               // ── Where it went ────────────────────────────────────────────
               Padding(
+                // Room for the hard shadow: physical, never mirrored.
                 padding: const EdgeInsets.only(right: 5, bottom: 5),
                 child: NxCard(
                   padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
@@ -381,10 +393,11 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
                       Row(
                         children: [
                           Expanded(
-                            child: Text('WHERE IT WENT',
+                            child: Text(l.whereItWent,
                               style: NxType.label(nx.muted)),
                           ),
-                          Text('${formatJd(total)} JD',
+                          Text('${formatJd(total)}${l.unitSuffix}',
+                            semanticsLabel: context.fmt.amountSemantics(total),
                             style: NxType.display(20, color: nx.text,
                               letterSpacing: -0.5)),
                         ],
@@ -405,7 +418,7 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
                                 border: Border.all(color: nx.line, width: 1.5)),
                             ),
                             const SizedBox(width: 6),
-                            Text(e.key, style: NxType.body(13, color: nx.text,
+                            Text(context.asSent(categoryLabel(l, e.key)), style: NxType.body(13, color: nx.text,
                               weight: FontWeight.w700)),
                             const SizedBox(width: 6),
                             Text(formatJd(e.value),
@@ -432,7 +445,7 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 20),
             children: [
               NxChip(
-                label: 'All ${_receipts.length}',
+                label: l.allCount(_receipts.length),
                 filled: _category == null,
                 fill: nx.dark ? AppColors.lime : AppColors.ink,
                 height: 46,
@@ -440,7 +453,7 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
               for (final c in totals.keys) ...[
                 const SizedBox(width: 8),
                 NxChip(
-                  label: c,
+                  label: context.asSent(categoryLabel(l, c)),
                   filled: _category == c,
                   fill: nx.dark ? AppColors.lime : AppColors.ink,
                   height: 46,
@@ -454,13 +467,13 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
 
       // ── Receipts by day ─────────────────────────────────────────────────
       SliverPadding(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 140),
+        padding: const EdgeInsetsDirectional.fromSTEB(20, 0, 20, 140),
         sliver: SliverList(
           delegate: SliverChildListDelegate([
             for (final g in groups.entries) ...[
               Padding(
                 padding: const EdgeInsets.only(top: 4, bottom: 8),
-                child: Text(_dayLabel(g.key),
+                child: Text(_dayLabel(context.fmt, g.key),
                   style: NxType.label(nx.muted)),
               ),
               for (final r in g.value) _ReceiptTile(receipt: r),
@@ -472,15 +485,14 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
     ];
   }
 
-  static String _dayLabel(DateTime day) {
-    const w = ['MON','TUE','WED','THU','FRI','SAT','SUN'];
-    const m = ['JAN','FEB','MAR','APR','MAY','JUN',
-               'JUL','AUG','SEP','OCT','NOV','DEC'];
+  static String _dayLabel(Fmt fmt, DateTime day) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    final base = '${w[day.weekday - 1]} ${day.day} ${m[day.month - 1]}';
-    if (day == today) return '$base · TODAY';
-    if (day == today.subtract(const Duration(days: 1))) return '$base · YESTERDAY';
+    final base = fmt.dayLine(day);
+    if (day == today) return '$base · ${fmt.l.today.toUpperCase()}';
+    if (day == today.subtract(const Duration(days: 1))) {
+      return '$base · ${fmt.l.yesterday.toUpperCase()}';
+    }
     return day.year == now.year ? base : '$base ${day.year}';
   }
 }
@@ -517,7 +529,7 @@ class _StackedBar extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: CategoryColors.of(entries[i].key),
                       border: i == entries.length - 1 ? null
-                          : Border(right: BorderSide(color: nx.line, width: 2)),
+                          : BorderDirectional(end: BorderSide(color: nx.line, width: 2)),
                     ),
                   ),
                 ),
@@ -545,7 +557,8 @@ class _ReceiptTile extends StatelessWidget {
     final d = receipt.date;
     final time = '${d.hour.toString().padLeft(2, '0')}:'
         '${d.minute.toString().padLeft(2, '0')}';
-    final items = receipt.items.take(3).join(', ');
+    final items = receipt.items.take(3).map(context.asSent)
+        .join(context.l10n.listSeparator);
     final cat = CategoryColors.of(receipt.category);
 
     // Tap anywhere on the tile for the full receipt.
@@ -554,7 +567,7 @@ class _ReceiptTile extends StatelessWidget {
       child: Pressable(
         onTap: () => ReceiptDetailScreen.open(context, receipt),
         child: Container(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+          padding: const EdgeInsetsDirectional.fromSTEB(14, 12, 14, 12),
           decoration: BoxDecoration(
             color: nx.card,
             borderRadius: BorderRadius.circular(14),
@@ -571,7 +584,7 @@ class _ReceiptTile extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(receipt.storeName,
+                    Text(context.asSent(receipt.storeName),
                       maxLines: 1, overflow: TextOverflow.ellipsis,
                       style: NxType.body(15, color: nx.text,
                         weight: FontWeight.w700)),
@@ -583,11 +596,13 @@ class _ReceiptTile extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Text.rich(TextSpan(children: [
+              Text.rich(
+                semanticsLabel: context.fmt.amountSemantics(receipt.totalAmount),
+                TextSpan(children: [
                 TextSpan(text: formatJd(receipt.totalAmount),
                   style: NxType.mono(17, color: nx.text,
                     weight: FontWeight.w500)),
-                TextSpan(text: ' JD',
+                TextSpan(text: context.l10n.unitSuffix,
                   style: NxType.mono(12, color: nx.muted)),
               ])),
             ],

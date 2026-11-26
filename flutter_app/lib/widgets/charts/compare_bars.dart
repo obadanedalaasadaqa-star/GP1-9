@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants.dart';
+import '../../core/design.dart';
+import '../../core/l10n.dart';
 import '../../core/money.dart';
 import '../../core/theme_provider.dart';
 import 'bar_list.dart';
 
 /// "New" for 'new', a real minus sign for '-8%'; other values unchanged.
-String compareChangeText(String change) =>
-    change == 'new' ? 'New' : change.startsWith('-') ? '−${change.substring(1)}' : change;
+/// [change] is the server's machine string (`new`, `+12%`, `-8%`, `0%`);
+/// only the shown text is translated.
+String compareChangeText(AppLocalizations l, String change) =>
+    change == 'new' ? l.compareChangeNew : change.startsWith('-') ? '−${change.substring(1)}' : change;
 
 /// Two bars on the same scale: period A (cobalt) and period B (muted), with
 /// optional values and a change chip (up is alert, down is mint, as on Trends).
@@ -36,12 +39,14 @@ class CompareBars extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = context.watch<ThemeProvider>().isDark;
     final textMuted = isDark ? AppColors.textMuted : AppColors.textMutedLight;
+    final l = context.l10n;
     final c = change;
     final chip = showChange && c != null && c != 'none';
-    final text = chip ? compareChangeText(c) : '';
-    final color = !chip || text == '0%'
+    final text = chip ? compareChangeText(l, c) : '';
+    // Colour from the machine value, never from the shown text.
+    final color = !chip || c == '0%'
         ? textMuted
-        : text.startsWith('−') ? AppColors.mint : AppColors.alert;
+        : c.startsWith('-') ? AppColors.mint : AppColors.alert;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -49,9 +54,9 @@ class CompareBars extends StatelessWidget {
         BarList(
           showValues: showValues,
           items: [
-            BarItem(aLabel, aValue, '${formatJd(aValue)} JD', color: Theme.of(context).brightness == Brightness.dark
+            BarItem(aLabel, aValue, '${formatJd(aValue)}${l.unitSuffix}', color: Theme.of(context).brightness == Brightness.dark
                 ? AppColors.cobaltLight : AppColors.cobalt),
-            BarItem(bLabel, bValue, '${formatJd(bValue)} JD', color: textMuted.withValues(alpha: 0.6)),
+            BarItem(bLabel, bValue, '${formatJd(bValue)}${l.unitSuffix}', color: textMuted.withValues(alpha: 0.6)),
           ],
         ),
         if (chip) ...[
@@ -62,8 +67,10 @@ class CompareBars extends StatelessWidget {
               color: color.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(20),
             ),
+            // A signed number: left to right in Arabic too.
             child: Text(text,
-              style: GoogleFonts.instrumentSans(fontSize: 11.5, fontWeight: FontWeight.w700, color: color)),
+              textDirection: c == 'new' ? null : TextDirection.ltr,
+              style: NxType.body(11.5, weight: FontWeight.w700, color: color)),
           ),
         ],
       ],

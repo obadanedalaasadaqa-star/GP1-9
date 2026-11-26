@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import '../core/budget_models.dart';
 import '../core/constants.dart';
 import '../core/design.dart';
+import '../core/formatting.dart';
+import '../core/l10n.dart';
 import '../core/money.dart';
 
 /// One monthly budget: category, "spent / limit JD", a progress bar and a
@@ -24,13 +26,17 @@ class BudgetBar extends StatelessWidget {
       s.limit <= 0 ? 0 : (s.spent / s.limit).clamp(0.0, 1.0);
 
   /// "85% · 7.50 JD left" or "Over by 3.20 JD".
-  static String captionOf(BudgetStatus s) => s.overBy > 0
-      ? 'Over by ${formatJd(s.overBy)} JD'
-      : '${s.percent}% · ${formatJd(s.remaining)} JD left';
+  static String captionOf(BudgetStatus s, [AppLocalizations? l10n]) {
+    final l = l10n ?? AppStrings.current;
+    return s.overBy > 0
+        ? l.budgetOverBy(formatJd(s.overBy))
+        : l.budgetLeft(s.percent, formatJd(s.remaining));
+  }
 
   @override
   Widget build(BuildContext context) {
     final nx = Nx.of(context);
+    final l = context.l10n;
     final color = colorFor(status);
     final over = status.level == BudgetLevel.over;
 
@@ -42,11 +48,11 @@ class BudgetBar extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Text(status.category,
+                child: Text(context.asSent(categoryLabel(l, status.category)),
                   maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: NxType.body(15.5, weight: FontWeight.w700, color: nx.text)),
               ),
-              Text('${formatJd(status.spent)} / ${formatJd(status.limit)} JD',
+              Text('${formatJd(status.spent)} / ${formatJd(status.limit)}${l.unitSuffix}',
                 style: NxType.mono(12.5, color: nx.text, weight: FontWeight.w500)),
             ],
           ),
@@ -86,7 +92,7 @@ class BudgetBar extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 6),
-          Text(captionOf(status),
+          Text(captionOf(status, l),
             style: NxType.mono(12,
               weight: status.level == BudgetLevel.ok ? FontWeight.w400 : FontWeight.w500,
               color: status.level == BudgetLevel.ok ? nx.muted

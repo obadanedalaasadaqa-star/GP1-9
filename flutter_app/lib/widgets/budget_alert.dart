@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../core/budget_models.dart';
 import '../core/constants.dart';
 import '../core/design.dart';
+import '../core/l10n.dart';
 
 /// "Food budget: 85% used" strip. Amber at 80%, coral at 100%.
 class BudgetAlertBanner extends StatelessWidget {
@@ -31,11 +32,11 @@ class BudgetAlertBanner extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(alert.title,
+                Text(alert.titleFor(context.l10n),
                   style: NxType.display(16, color: AppColors.ink,
                     weight: FontWeight.w700, letterSpacing: -0.2)),
                 const SizedBox(height: 2),
-                Text(alert.detail,
+                Text(alert.detailFor(context.l10n),
                   style: NxType.body(13, color: AppColors.ink, height: 1.35)),
               ],
             ),
@@ -78,7 +79,7 @@ class _BudgetAlertSheetState extends State<BudgetAlertSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('BUDGET ALERT',
+          Text(context.l10n.budgetAlertCaps,
             textAlign: TextAlign.center,
             style: NxType.label(nx.muted)),
           const SizedBox(height: 16),
@@ -87,12 +88,12 @@ class _BudgetAlertSheetState extends State<BudgetAlertSheet> {
           ElevatedButton(
             onPressed: widget.onViewBudgets,
             style: NxButtonStyle.solid(nx),
-            child: const Text('View budgets'),
+            child: Text(context.l10n.viewBudgets),
           ),
           const SizedBox(height: 4),
           TextButton(
             onPressed: widget.onDone,
-            child: Text('OK',
+            child: Text(context.l10n.ok,
               style: NxType.body(15, color: nx.text, weight: FontWeight.w700)),
           ),
         ],

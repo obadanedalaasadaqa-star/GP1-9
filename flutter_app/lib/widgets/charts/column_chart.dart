@@ -2,9 +2,10 @@ import 'dart:math' as math;
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants.dart';
+import '../../core/design.dart';
+import '../../core/l10n.dart';
 import '../../core/theme_provider.dart';
 import 'chart_anim.dart';
 
@@ -22,9 +23,15 @@ class ColumnItem {
 /// Vertical columns that grow once. Over 12 columns, each is 28 px wide and
 /// the chart scrolls sideways. Labels are plain Text rows above and below
 /// the chart, one cell per column, shrunk to fit instead of overflowing.
+///
+/// Time reads oldest on the left in every language, so the chart is an LTR
+/// island (design 3.4). In Arabic (from the locale, not `Directionality`)
+/// every cell is at least [minArabicCell] wide; when they don't fit, the
+/// chart scrolls and opens on the newest month (design 4.10, fix #15).
 class ColumnChart extends StatelessWidget {
   static const columnWidth = 28.0;
   static const chartHeight = 110.0;
+  static const minArabicCell = 44.0;
 
   final List<ColumnItem> items;
 
@@ -49,10 +56,7 @@ class ColumnChart extends StatelessWidget {
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(text(i), maxLines: 1,
-                  style: GoogleFonts.instrumentSans(
-                    fontSize: fontSize,
-                    fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
-                    color: i.highlight ? (Theme.of(context).brightness == Brightness.dark ? AppColors.lime : AppColors.cobalt) : textMuted)),
+                  style: NxType.body(fontSize, weight: bold ? FontWeight.w700 : FontWeight.w400, color: i.highlight ? (Theme.of(context).brightness == Brightness.dark ? AppColors.lime : AppColors.cobalt) : textMuted)),
               ),
             ),
         ],
@@ -102,15 +106,33 @@ class ColumnChart extends StatelessWidget {
       );
     }
 
+    final arabic = context.isArabic;
+    final Widget chart;
+    if (!arabic) {
+      chart = scrolls
+          ? SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: content(items.length * columnWidth),
+            )
+          : LayoutBuilder(builder: (context, c) => content(c.maxWidth));
+    } else {
+      chart = LayoutBuilder(builder: (context, c) {
+        final minWidth = items.length * minArabicCell;
+        if (minWidth <= c.maxWidth) return content(c.maxWidth);
+        return SingleChildScrollView(
+          key: const ValueKey('column-chart-scroll'),
+          scrollDirection: Axis.horizontal,
+          // Inside the LTR island: starts at the right end, on the newest month.
+          reverse: true,
+          child: content(minWidth),
+        );
+      });
+    }
+
     return Semantics(
       label: items.map((i) => '${i.label} ${i.topLabel}').join(', '),
       child: ExcludeSemantics(
-        child: scrolls
-            ? SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: content(items.length * columnWidth),
-              )
-            : LayoutBuilder(builder: (context, c) => content(c.maxWidth)),
+        child: Directionality(textDirection: TextDirection.ltr, child: chart),
       ),
     );
   }

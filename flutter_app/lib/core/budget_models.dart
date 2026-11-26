@@ -1,4 +1,6 @@
 // Monthly budgets from /api/budgets and live budget alerts (socket 'budget:alert').
+import 'formatting.dart';
+import 'l10n.dart';
 import 'money.dart';
 
 /// How full a budget is: under 80%, 80-99%, or 100% and over.
@@ -131,6 +133,10 @@ class BudgetAlert {
   final double overBy;
   final String monthLabel;
 
+  /// The machine month 'YYYY-MM' (null from an older server); Arabic builds
+  /// its own month label from it.
+  final String? month;
+
   const BudgetAlert({
     required this.receiptId,
     required this.category,
@@ -141,6 +147,7 @@ class BudgetAlert {
     required this.remaining,
     required this.overBy,
     required this.monthLabel,
+    this.month,
   });
 
   factory BudgetAlert.fromJson(Map<String, dynamic> json) => BudgetAlert(
@@ -153,13 +160,27 @@ class BudgetAlert {
     remaining: (json['remaining'] as num).toDouble(),
     overBy: (json['overBy'] as num).toDouble(),
     monthLabel: json['monthLabel'] as String,
+    month: json['month'] as String?,
   );
 
   bool get isOver => level >= 100;
 
   /// 'Food budget: 85% used' or 'Over your Food budget'.
-  String get title => isOver ? 'Over your $category budget' : '$category budget: $percent% used';
+  String get title => titleFor(AppStrings.current);
+
+  /// [title] in [l]'s language; a store-sent category is bidi-isolated.
+  String titleFor(AppLocalizations l) {
+    final name = l.localeName == 'ar' ? isolateAuto(categoryLabel(l, category)) : category;
+    return isOver ? l.budgetOverTitle(name) : l.budgetUsedTitle(name, percent);
+  }
 
   /// '42.50 of 50.00 JD used in November 2026'.
-  String get detail => '${formatJd(spent)} of ${formatJd(limit)} JD used in $monthLabel';
+  String get detail => detailFor(AppStrings.current);
+
+  /// [detail] in [l]'s language (Arabic month built from [month]).
+  String detailFor(AppLocalizations l) {
+    final m = month;
+    final label = l.localeName == 'ar' && m != null ? Fmt(l).monthKeyYear(m) : monthLabel;
+    return l.budgetAlertDetail(formatJd(spent), formatJd(limit), label);
+  }
 }

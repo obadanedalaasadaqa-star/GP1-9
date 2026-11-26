@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../core/constants.dart';
 import '../core/design.dart';
+import '../core/l10n.dart';
 
 /// Floating pill nav: ink on paper, cobalt on ink, with the lime QR button
 /// raised out of the middle.
@@ -21,6 +22,7 @@ class NexusBottomNav extends StatelessWidget {
     final nx = Nx.of(context);
     final barColor = nx.dark ? AppColors.cobalt : AppColors.ink;
     final idle = nx.dark ? Colors.white : AppColors.textMuted;
+    final l = context.l10n;
     return SafeArea(
       top: false,
       child: Padding(
@@ -45,17 +47,17 @@ class NexusBottomNav extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
-                    _NavItem(index: 0, icon: Icons.home_outlined, label: 'Home',
+                    _NavItem(index: 0, icon: Icons.home_outlined, label: l.navHome,
                       currentIndex: currentIndex, onTap: onTap, idle: idle),
                     _NavItem(index: 1, icon: Icons.receipt_long_outlined,
-                      label: 'Archive', currentIndex: currentIndex,
+                      label: l.navArchive, currentIndex: currentIndex,
                       onTap: onTap, idle: idle),
                     const SizedBox(width: 76),
                     _NavItem(index: 2, icon: Icons.bar_chart_rounded,
-                      label: 'Trends', currentIndex: currentIndex,
+                      label: l.navTrends, currentIndex: currentIndex,
                       onTap: onTap, idle: idle),
                     _NavItem(index: 3, icon: Icons.person_outline_rounded,
-                      label: 'Profile', currentIndex: currentIndex,
+                      label: l.navProfile, currentIndex: currentIndex,
                       onTap: onTap, idle: idle),
                   ],
                 ),
@@ -108,9 +110,10 @@ class _NavItem extends StatelessWidget {
               children: [
                 Icon(icon, size: 23, color: color),
                 const SizedBox(height: 3),
-                Text(label,
+                _label(context, Text(label,
+                  maxLines: 1,
                   style: NxType.body(11, color: color,
-                    weight: active ? FontWeight.w700 : FontWeight.w600)),
+                    weight: active ? FontWeight.w700 : FontWeight.w600))),
               ],
             ),
           ),
@@ -119,6 +122,12 @@ class _NavItem extends StatelessWidget {
     );
   }
 }
+
+// Arabic labels are 12 (the floor) in slots as narrow as 52 pt at 320 wide:
+// they shrink to fit instead of clipping (design 7.1 #6). English unchanged.
+Widget _label(BuildContext context, Text text) => context.isArabic
+    ? FittedBox(fit: BoxFit.scaleDown, child: text)
+    : text;
 
 // ── Center raised QR button ─────────────────────────────────────────────────
 
@@ -130,7 +139,7 @@ class _CenterButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
-      label: 'Show my code',
+      label: context.l10n.showMyCode,
       child: Pressable(
         onTap: onTap,
         child: Container(

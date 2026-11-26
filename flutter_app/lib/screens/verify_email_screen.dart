@@ -6,6 +6,7 @@ import '../core/api_client.dart';
 import '../core/auth_provider.dart';
 import '../core/constants.dart';
 import '../core/design.dart';
+import '../core/l10n.dart';
 import '../core/login_challenge.dart';
 import '../widgets/code_boxes.dart';
 
@@ -91,13 +92,15 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
         await ApiClient.sendLoginCode(login.challengeToken);
       }
       _codeCtrl.clear();
-      setState(() => _info = 'A new code is on its way.');
+      if (!mounted) return;
+      setState(() => _info = context.l10n.newCodeOnWay);
       _startCooldown(_resendSeconds);
     } on ApiException catch (e) {
       // 429: a code was sent recently — wait out the remaining seconds
-      final wait = RegExp(r'(\d+)s').firstMatch(e.message)?.group(1);
-      if (e.statusCode == 429 && wait != null) {
-        _startCooldown(int.parse(wait));
+      // (the server's waitSeconds; the message text is never parsed, C2).
+      final wait = e.waitSeconds;
+      if (e.statusCode == 429 && wait != null && wait > 0) {
+        _startCooldown(wait);
       } else {
         setState(() {
           _error = e.message;
@@ -133,7 +136,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         backgroundColor: AppColors.teal,
-        content: Text('Email verified ✓',
+        content: Text(context.l10n.emailVerifiedSnack,
           style: NxType.body(14, color: AppColors.ink, weight: FontWeight.w700)),
       ));
       Navigator.of(context).pop();
@@ -150,9 +153,13 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
     }
   }
 
+  /// 45 → "0:45" (the Arabic countdown, inside an LTR island).
+  static String _clock(int s) => '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
+
   @override
   Widget build(BuildContext context) {
     final nx          = Nx.of(context);
+    final l           = context.l10n;
     final login       = widget.login;
     final email       = login?.email ?? context.watch<AuthProvider>().user?.email ?? '';
     final pageBg      = nx.dark ? AppColors.ink : AppColors.pageVerify;
@@ -167,7 +174,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
       body: SafeArea(
         child: SingleChildScrollView(
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: const EdgeInsets.fromLTRB(24, 10, 24, 24),
+          padding: const EdgeInsetsDirectional.fromSTEB(24, 10, 24, 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -185,23 +192,22 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
                     onPressed: () => Navigator.of(context).pop(),
                     // Email mode: skip for now (verify later from Profile).
                     // Login mode: back to the login form, which keeps what was typed.
-                    child: Text(login != null ? 'Cancel' : 'Verify later',
-                      style: NxType.body(15, color: onPage, weight: FontWeight.w700)
-                        .copyWith(decoration: TextDecoration.underline,
-                          decorationColor: onPage)),
+                    child: NxLinkText(login != null ? l.cancel : l.verifyLater,
+                      style: NxType.body(15, color: onPage, weight: FontWeight.w700),
+                      color: onPage),
                   ),
                 ],
               ),
               const SizedBox(height: 22),
-              Text(login != null ? "Confirm it's you" : 'Check your email',
+              Text(login != null ? l.confirmItsYou : l.checkYourEmail,
                 style: NxType.display(44, color: onPage, letterSpacing: -2, height: 1)),
               const SizedBox(height: 12),
               Text.rich(
                 TextSpan(children: [
                   TextSpan(text: login != null
-                      ? 'We sent a sign-in code to\n'
-                      : 'We sent a 6-digit code to\n'),
-                  TextSpan(text: email,
+                      ? l.sentSignInCodeTo
+                      : l.sentCodeTo),
+                  TextSpan(text: context.isArabic ? isolateLtr(email) : email,
                     style: const TextStyle(fontWeight: FontWeight.w700)),
                 ]),
                 style: NxType.body(15, color: onPage, height: 1.45),
@@ -228,7 +234,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
                     color: AppColors.coral,
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: ink, width: 2)),
-                  child: Text(_error!,
+                  child: Text(context.asSent(_error!),
                     style: NxType.body(13.5, color: ink, weight: FontWeight.w600)),
                 )
               else if (_info != null)
@@ -249,7 +255,7 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
                       ? SizedBox(width: 20, height: 20,
                           child: CircularProgressIndicator(
                             strokeWidth: 2.5, color: nx.dark ? ink : Colors.white))
-                      : Text(_expired ? 'Back to login' : login != null ? 'Sign in' : 'Verify Email'),
+                      : Text(_expired ? l.backToLogin : login != null ? l.signInShort : l.verifyEmailButton),
                 ),
               ),
               const SizedBox(height: 12),
@@ -261,13 +267,15 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
                       onPressed: (_cooldown > 0 || _sending) ? null : _resend,
                       child: Text(
                         _sending
-                            ? 'Sending…'
-                            : _cooldown > 0 ? 'Resend code in ${_cooldown}s' : 'Resend code',
+                            ? l.sending
+                            : _cooldown > 0
+                                ? l.resendIn(_cooldown, isolateLtr(_clock(_cooldown)))
+                                : l.resendCode,
                         style: NxType.mono(13.5, color: onPage,
                           weight: (_cooldown > 0 || _sending) ? FontWeight.w400 : FontWeight.w500)),
                     ),
                     const SizedBox(height: 2),
-                    Text("Can't find it? Check your spam folder.",
+                    Text(l.checkSpam,
                       style: NxType.body(12.5, color: onPage)),
                   ],
                 ),

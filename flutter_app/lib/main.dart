@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -11,6 +12,8 @@ import 'core/auth_provider.dart';
 import 'core/budget_models.dart';
 import 'core/constants.dart';
 import 'core/design.dart';
+import 'core/l10n.dart';
+import 'core/locale_provider.dart';
 import 'core/realtime_service.dart';
 import 'core/receipt_event.dart';
 import 'core/theme_provider.dart';
@@ -38,16 +41,25 @@ void main() {
   final appLock = AppLock(auth: auth);
   // Before runApp, so it handles `resumed` before any RealtimeService does.
   WidgetsBinding.instance.addObserver(appLock);
-  runApp(buildNexusRoot(auth: auth, theme: ThemeProvider(), appLock: appLock));
+  LocaleProvider.useWesternDigits();
+  // A language switch tells the server too (best effort, F4).
+  LocaleProvider.syncToServer = ApiClient.setLanguage;
+  runApp(buildNexusRoot(
+      auth: auth, theme: ThemeProvider(), appLock: appLock,
+      locale: LocaleProvider()));
 }
 
 /// The app with its providers. Tests build it with the same [auth] they hand
-/// to [AppLock], exactly like [main].
-Widget buildNexusRoot({required AuthProvider auth, required ThemeProvider theme, AppLock? appLock}) =>
+/// to [AppLock], exactly like [main], and may pass their own [locale]
+/// (default: a provider fixed to [LocaleProvider.currentCode]).
+Widget buildNexusRoot({required AuthProvider auth, required ThemeProvider theme,
+        AppLock? appLock, LocaleProvider? locale}) =>
     MultiProvider(
       providers: [
         ChangeNotifierProvider<AuthProvider>.value(value: auth),
         ChangeNotifierProvider<ThemeProvider>.value(value: theme),
+        ChangeNotifierProvider<LocaleProvider>.value(
+            value: locale ?? LocaleProvider(initialCode: LocaleProvider.currentCode)),
         Provider<AppLock?>.value(value: appLock),
       ],
       child: const NexusApp(),
@@ -55,8 +67,61 @@ Widget buildNexusRoot({required AuthProvider auth, required ThemeProvider theme,
 
 // ── App ──────────────────────────────────────────────────────────────────────
 
-class NexusApp extends StatelessWidget {
+class NexusApp extends StatefulWidget {
   const NexusApp({super.key});
+
+  /// English and Arabic only. Any `ar_*` → Arabic, anything else → English.
+  static const supportedLocales = [Locale('en'), Locale('ar')];
+
+  static Locale resolveLocale(Locale? locale, Iterable<Locale> supported) =>
+      locale?.languageCode.toLowerCase() == 'ar' ? const Locale('ar') : const Locale('en');
+
+  /// Sits above the Navigator: a tap outside any field closes the keyboard on
+  /// every screen, dialog and sheet, and the Face ID lock covers them all.
+  static Widget appBuilder(BuildContext context, Widget? child) =>
+      DismissKeyboard(child: AppLockGate(child: child ?? const SizedBox.shrink()));
+
+  @override
+  State<NexusApp> createState() => _NexusAppState();
+}
+
+class _NexusAppState extends State<NexusApp> {
+  LocaleProvider? _locale;
+
+  @override
+  void initState() {
+    super.initState();
+    LocaleProvider.useWesternDigits();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = context.read<LocaleProvider>();
+    if (!identical(next, _locale)) {
+      _locale?.removeListener(_onLocale);
+      _locale = next..addListener(_onLocale);
+    }
+  }
+
+  @override
+  void dispose() {
+    _locale?.removeListener(_onLocale);
+    super.dispose();
+  }
+
+  /// Restyle on switch (design 2.2): `NxType` reads the language statically,
+  /// so every element below is marked for a rebuild, like a hot reload. It is
+  /// a rebuild, not a remount: routes, scroll positions and tabs survive.
+  void _onLocale() {
+    if (!mounted) return;
+    void walk(Element e) {
+      e.markNeedsBuild();
+      e.visitChildren(walk);
+    }
+    (context as Element).visitChildren(walk);
+    setState(() {});
+  }
 
   static ThemeData _buildTheme({required bool dark}) {
     final base = dark ? ThemeData.dark() : ThemeData.light();
@@ -84,6 +149,7 @@ class NexusApp extends StatelessWidget {
       textTheme: GoogleFonts.instrumentSansTextTheme(base.textTheme).apply(
         bodyColor: text,
         displayColor: text,
+        fontFamilyFallback: NxType.themeFallback,
       ),
       progressIndicatorTheme: ProgressIndicatorThemeData(color: accent),
       textSelectionTheme: TextSelectionThemeData(
@@ -97,16 +163,19 @@ class NexusApp extends StatelessWidget {
           borderRadius: BorderRadius.circular(22),
           side: BorderSide(color: dark ? AppColors.border : AppColors.ink, width: 2)),
         titleTextStyle: GoogleFonts.bricolageGrotesque(
-          fontSize: 20, fontWeight: FontWeight.w800, color: text),
+          fontSize: 20, fontWeight: FontWeight.w800, color: text)
+            .copyWith(fontFamilyFallback: NxType.themeFallback),
         contentTextStyle: GoogleFonts.instrumentSans(
-          fontSize: 14, color: muted, height: 1.45),
+          fontSize: 14, color: muted, height: 1.45)
+            .copyWith(fontFamilyFallback: NxType.themeFallback),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         backgroundColor: dark ? AppColors.lime : AppColors.ink,
         contentTextStyle: GoogleFonts.instrumentSans(
           fontSize: 14, fontWeight: FontWeight.w600,
-          color: dark ? AppColors.ink : Colors.white),
+          color: dark ? AppColors.ink : Colors.white)
+            .copyWith(fontFamilyFallback: NxType.themeFallback),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       ),
       switchTheme: SwitchThemeData(
@@ -126,7 +195,8 @@ class NexusApp extends StatelessWidget {
         style: TextButton.styleFrom(
           foregroundColor: accent,
           textStyle: GoogleFonts.instrumentSans(
-            fontSize: 14, fontWeight: FontWeight.w700)),
+            fontSize: 14, fontWeight: FontWeight.w700)
+              .copyWith(fontFamilyFallback: NxType.themeFallback)),
       ),
       bottomSheetTheme: const BottomSheetThemeData(
         backgroundColor: Colors.transparent,
@@ -135,21 +205,26 @@ class NexusApp extends StatelessWidget {
     );
   }
 
-  /// Sits above the Navigator: a tap outside any field closes the keyboard on
-  /// every screen, dialog and sheet, and the Face ID lock covers them all.
-  static Widget appBuilder(BuildContext context, Widget? child) =>
-      DismissKeyboard(child: AppLockGate(child: child ?? const SizedBox.shrink()));
-
   @override
   Widget build(BuildContext context) {
     final themeMode = context.watch<ThemeProvider>().themeMode;
+    final locale = context.watch<LocaleProvider>().locale;
     return MaterialApp(
       title: 'Nexus',
       debugShowCheckedModeBanner: false,
       themeMode: themeMode,
       theme: _buildTheme(dark: false),
       darkTheme: _buildTheme(dark: true),
-      builder: appBuilder,
+      locale: locale,
+      supportedLocales: NexusApp.supportedLocales,
+      localizationsDelegates: const [
+        AppLocalizations.delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      localeResolutionCallback: NexusApp.resolveLocale,
+      builder: NexusApp.appBuilder,
       home: const _SplashScreen(),
     );
   }
@@ -247,7 +322,10 @@ class _SplashScreenState extends State<_SplashScreen>
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Stack(
+                      // The "Nexus" lockup never mirrors (brand rule).
+                      Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: Stack(
                         clipBehavior: Clip.none,
                         children: [
                           Opacity(
@@ -255,7 +333,7 @@ class _SplashScreenState extends State<_SplashScreen>
                             child: Transform.scale(
                               scale: _logoScale.value,
                               child: Text('Nexus',
-                                style: NxType.display(76, color: Colors.white,
+                                style: NxType.wordmark(76, Colors.white,
                                   letterSpacing: -4, height: 1)),
                             ),
                           ),
@@ -265,21 +343,25 @@ class _SplashScreenState extends State<_SplashScreen>
                               opacity: _subtitleOpacity.value,
                               child: Transform.scale(
                                 scale: 1.8 - 0.8 * _subtitleOpacity.value,
-                                child: const NxStamp(
-                                  value: '+12', caption: 'POINTS',
-                                  color: AppColors.ink, fill: AppColors.lime,
-                                  size: 64, tilt: -12),
+                                child: ExcludeSemantics(
+                                  child: NxStamp(
+                                    value: '+12', caption: context.l10n.stampPoints,
+                                    color: AppColors.ink, fill: AppColors.lime,
+                                    size: 64, tilt: -12),
+                                ),
                               ),
                             ),
                           ),
                         ],
+                      ),
                       ),
                       const SizedBox(height: 14),
                       SlideTransition(
                         position: _subtitleSlide,
                         child: Opacity(
                           opacity: _subtitleOpacity.value,
-                          child: Text('Every receipt, without the paper.',
+                          child: Text(context.l10n.splashTagline,
+                            textAlign: TextAlign.center,
                             style: NxType.body(17, color: AppColors.lime,
                               weight: FontWeight.w700)),
                         ),
@@ -298,7 +380,7 @@ class _SplashScreenState extends State<_SplashScreen>
                       borderRadius: BorderRadius.circular(3)),
                     child: FractionallySizedBox(
                       widthFactor: _progress.value,
-                      alignment: Alignment.centerLeft,
+                      alignment: AlignmentDirectional.centerStart,
                       child: Container(
                         decoration: BoxDecoration(
                           color: AppColors.lime,
@@ -326,7 +408,7 @@ class _Root extends StatelessWidget {
     final auth = context.watch<AuthProvider>();
 
     if (auth.loading) {
-      return _Splash(message: auth.wakingServer ? 'Waking up the server...' : null);
+      return _Splash(message: auth.wakingServer ? context.l10n.wakingServer : null);
     }
     if (auth.startupError != null) {
       return _Splash(error: auth.startupError, onRetry: auth.retry);
@@ -358,7 +440,7 @@ class _Splash extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text('Nexus',
-                style: NxType.display(44, color: nx.text, letterSpacing: -2)),
+                style: NxType.wordmark(44, nx.text, letterSpacing: -2)),
               const SizedBox(height: 28),
               if (error == null) ...[
                 SizedBox(width: 22, height: 22,
@@ -379,13 +461,13 @@ class _Splash extends StatelessWidget {
                   child: ElevatedButton(
                     onPressed: onRetry,
                     style: NxButtonStyle.solid(nx),
-                    child: const Text('Retry'),
+                    child: Text(context.l10n.retry),
                   ),
                 ),
                 const SizedBox(height: 8),
                 TextButton(
                   onPressed: () => context.read<AuthProvider>().logout(),
-                  child: Text('Sign in with a different account',
+                  child: Text(context.l10n.signInDifferentAccount,
                     style: NxType.body(13, color: nx.muted,
                       weight: FontWeight.w600)),
                 ),
@@ -486,7 +568,7 @@ class _MainShellState extends State<_MainShell> with LiveSheets<_MainShell> {
   void _showQrModal() {
     final user = context.read<AuthProvider>().user;
     if (user == null) return;
-    showQrSheet((_) => _QrSheet(
+    showQrSheet((_) => QrSheet(
       qrData: 'NEXUS:${user.serialNumber}:${user.id}',
       serial: user.serialNumber,
     ));
@@ -537,8 +619,8 @@ class _MainShellState extends State<_MainShell> with LiveSheets<_MainShell> {
     closeLiveSheets();
     Navigator.of(context).popUntil((r) => r.isFirst);
     // The root ScaffoldMessenger (MaterialApp) keeps it visible on AuthScreen.
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-      content: Text('Your session expired. Please log in again.')));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(context.l10n.sessionExpired)));
     context.read<AuthProvider>().logout();
   }
 
@@ -574,16 +656,17 @@ class _MainShellState extends State<_MainShell> with LiveSheets<_MainShell> {
 
 // ── Quick-look QR bottom sheet ───────────────────────────────────────────────
 
-class _QrSheet extends StatefulWidget {
+/// The "Show my code" sheet (public for the Phase 14 layout tests).
+class QrSheet extends StatefulWidget {
   final String qrData;
   final String serial;
-  const _QrSheet({required this.qrData, required this.serial});
+  const QrSheet({super.key, required this.qrData, required this.serial});
 
   @override
-  State<_QrSheet> createState() => _QrSheetState();
+  State<QrSheet> createState() => QrSheetState();
 }
 
-class _QrSheetState extends State<_QrSheet> {
+class QrSheetState extends State<QrSheet> {
   bool _copied = false;
 
   void _copy() {
@@ -604,13 +687,17 @@ class _QrSheetState extends State<_QrSheet> {
             ? cap(user.firstName)
             : '${cap(user.firstName)} ${user.lastName[0].toUpperCase()}.');
 
+    final l = context.l10n;
+    // Scrolls when the content is taller than the screen (Arabic title is
+    // 26 pt taller; design 7.1 #2). The route is isScrollControlled.
     return Container(
-      padding: EdgeInsets.fromLTRB(
-          24, 14, 24, 24 + MediaQuery.of(context).padding.bottom),
       decoration: const BoxDecoration(
         color: AppColors.lime,
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
+      child: SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+          24, 14, 24, 24 + MediaQuery.of(context).padding.bottom),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -625,15 +712,15 @@ class _QrSheetState extends State<_QrSheet> {
           const SizedBox(height: 16),
           Row(
             children: [
-              NxBackButton(icon: Icons.close_rounded, tooltip: 'Close',
+              NxBackButton(icon: Icons.close_rounded, tooltip: l.close,
                 onTap: () => Navigator.of(context).maybePop()),
               const Spacer(),
-              Text('NO PAPER NEEDED',
+              Text(l.qrNoPaper,
                 style: NxType.label(AppColors.ink)),
             ],
           ),
           const SizedBox(height: 16),
-          Text('Show this\nat the till.',
+          Text(l.qrTitle,
             style: NxType.display(40, color: AppColors.ink, height: 0.98,
               letterSpacing: -1.8)),
           const SizedBox(height: 20),
@@ -675,13 +762,13 @@ class _QrSheetState extends State<_QrSheet> {
                           const SizedBox(height: 12),
                           const DashedRule(color: AppColors.ink),
                           const SizedBox(height: 10),
-                          Text('MEMBER',
+                          Text(l.qrMember,
                             style: NxType.label(AppColors.textMutedLight)),
                           const SizedBox(height: 2),
                           Row(
                             children: [
                               Expanded(
-                                child: Text(name,
+                                child: Text(context.asSent(name),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: NxType.display(17,
@@ -689,12 +776,19 @@ class _QrSheetState extends State<_QrSheet> {
                               ),
                               GestureDetector(
                                 onTap: _copy,
-                                child: Text(
-                                  _copied ? 'Copied' : widget.serial,
-                                  style: NxType.mono(12.5,
-                                    color: _copied
-                                        ? AppColors.teal : AppColors.ink,
-                                    weight: FontWeight.w500)),
+                                child: _copied
+                                    ? Text(l.copied,
+                                        style: NxType.mono(12.5,
+                                          color: AppColors.teal,
+                                          weight: FontWeight.w500))
+                                    // The serial is read out character by
+                                    // character: always left to right.
+                                    : Text(widget.serial,
+                                        textDirection: TextDirection.ltr,
+                                        style: NxType.mono(12.5,
+                                          color: AppColors.ink,
+                                          weight: FontWeight.w500,
+                                          latin: true)),
                               ),
                             ],
                           ),
@@ -725,7 +819,7 @@ class _QrSheetState extends State<_QrSheet> {
                       decoration: const BoxDecoration(
                         color: AppColors.lime, shape: BoxShape.circle)),
                     const SizedBox(width: 10),
-                    Text(_copied ? 'Code copied' : 'Copy my code',
+                    Text(_copied ? l.codeCopied : l.copyMyCode,
                       style: NxType.body(14, color: Colors.white,
                         weight: FontWeight.w700)),
                   ],
@@ -734,17 +828,18 @@ class _QrSheetState extends State<_QrSheet> {
             ),
           ),
           const SizedBox(height: 24),
-          const Row(
+          Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(child: _QrStep(n: '01', text: 'Cashier scans your code')),
-              SizedBox(width: 10),
-              Expanded(child: _QrStep(n: '02', text: 'Receipt lands in the app')),
-              SizedBox(width: 10),
-              Expanded(child: _QrStep(n: '03', text: 'Points stamp your card')),
+              Expanded(child: _QrStep(n: '01', text: l.qrStep1)),
+              const SizedBox(width: 10),
+              Expanded(child: _QrStep(n: '02', text: l.qrStep2)),
+              const SizedBox(width: 10),
+              Expanded(child: _QrStep(n: '03', text: l.qrStep3)),
             ],
           ),
         ],
+      ),
       ),
     );
   }

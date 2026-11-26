@@ -2,9 +2,10 @@ import 'dart:math' as math;
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants.dart';
+import '../../core/design.dart';
+import '../../core/l10n.dart';
 import '../../core/theme_provider.dart';
 import 'chart_anim.dart';
 
@@ -51,7 +52,7 @@ class BarList extends StatelessWidget {
 
     Widget column(List<Widget> cells, CrossAxisAlignment align) =>
         Column(crossAxisAlignment: align, children: cells);
-    Widget cell(Widget child, Alignment alignment) =>
+    Widget cell(Widget child, AlignmentGeometry alignment) =>
         SizedBox(height: rowHeight, child: Align(alignment: alignment, child: child));
 
     final chart = ChartGrow(
@@ -96,6 +97,11 @@ class BarList extends StatelessWidget {
       ),
     );
 
+    // Bars grow from the start: the chart (which paints no text) is mirrored
+    // in right-to-left, so they fill from the right (design 3.1).
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final bars = rtl ? Transform.flip(flipX: true, child: chart) : chart;
+
     return Semantics(
       label: shown.map((i) => '${i.label} ${i.valueText}').join(', '),
       child: ExcludeSemantics(
@@ -108,21 +114,20 @@ class BarList extends StatelessWidget {
                 flex: 2,
                 child: column([
                   for (final i in shown)
-                    cell(Text(i.label, maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.instrumentSans(fontSize: 12.5, color: textPrimary)),
-                      Alignment.centerLeft),
+                    cell(Text(context.asSent(i.label), maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: NxType.body(12.5, weight: FontWeight.w400, color: textPrimary)),
+                      AlignmentDirectional.centerStart),
                 ], CrossAxisAlignment.start),
               ),
               const SizedBox(width: 8),
-              Expanded(flex: 3, child: chart),
+              Expanded(flex: 3, child: bars),
               if (showValues) ...[
                 const SizedBox(width: 8),
                 column([
                   for (final i in shown)
                     cell(Text(i.valueText,
-                        style: GoogleFonts.instrumentSans(
-                          fontSize: 12.5, fontWeight: FontWeight.w600, color: textPrimary)),
-                      Alignment.centerRight),
+                        style: NxType.body(12.5, weight: FontWeight.w600, color: textPrimary)),
+                      AlignmentDirectional.centerEnd),
                 ], CrossAxisAlignment.end),
               ],
             ],

@@ -7,6 +7,7 @@ import '../core/auth_provider.dart';
 import '../core/biometric_service.dart';
 import '../core/constants.dart';
 import '../core/design.dart';
+import '../core/l10n.dart';
 import '../core/google_sign_in_result.dart';
 import '../core/validators.dart';
 import '../widgets/face_id_glyph.dart';
@@ -22,8 +23,9 @@ class AuthScreen extends StatefulWidget {
 
   /// The amber Face ID notice text (design 1.6), for tests.
   @visibleForTesting
-  static String noticeTextFor(BiometricNotice notice, String name, {bool google = false}) =>
-      _AuthScreenState._noticeText(notice, name, google: google);
+  static String noticeTextFor(BiometricNotice notice, String name,
+          {bool google = false, AppLocalizations? l10n}) =>
+      _AuthScreenState._noticeText(l10n ?? AppStrings.current, notice, name, google: google);
   @override
   State<AuthScreen> createState() => _AuthScreenState();
 }
@@ -134,7 +136,7 @@ class _AuthScreenState extends State<AuthScreen>
           await _link(email);
         case GoogleTokenExpired():
           setState(() => _googleNotice = (
-            text: 'That took a while, so Google needs to check again. Tap Continue with Google.',
+            text: context.l10n.googleTokenExpired,
             error: false));
         case GoogleSession():
         case null:
@@ -153,11 +155,11 @@ class _AuthScreenState extends State<AuthScreen>
     final auth = context.read<AuthProvider>();
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
+    final linked = context.l10n.googleConnectedSnack;
     final outcome = await GooglePasswordSheet.show(context, email: email);
     switch (outcome) {
       case GoogleLinkDone():
-        messenger.showSnackBar(const SnackBar(
-          content: Text('Google is connected. Next time, just tap Continue with Google.')));
+        messenger.showSnackBar(SnackBar(content: Text(linked)));
       case GoogleLinkChallenge(:final challenge):
         if (mounted) await VerifyEmailScreen.openLogin(context, challenge);
       case GoogleLinkNotice(:final text, :final error):
@@ -175,32 +177,28 @@ class _AuthScreenState extends State<AuthScreen>
   /// The design 1.6 notice copy ("Touch ID" on Touch ID phones). With the
   /// Google button shown, "with your password" becomes "with your password
   /// or with Google" (a Google-only account has no password).
-  static String _noticeText(BiometricNotice notice, String name, {bool google = false}) =>
-      google ? _noticeTextGoogle(notice, name) : _noticeTextPassword(notice, name);
+  static String _noticeText(AppLocalizations l, BiometricNotice notice, String name,
+          {bool google = false}) =>
+      google ? _noticeTextGoogle(l, notice, name) : _noticeTextPassword(l, notice, name);
 
-  static String _noticeTextGoogle(BiometricNotice notice, String name) => switch (notice) {
-    BiometricNotice.sessionEnded => 'Your session ended. Sign in with your password or with Google.',
-    BiometricNotice.invalidated =>
-      '$name changed on this iPhone. Sign in with your password or with Google to turn it on again.',
-    BiometricNotice.lockout =>
-      '$name is locked. Sign in with your password or with Google, or unlock your iPhone and try again.',
-    BiometricNotice.notAvailable =>
-      '$name is off for Nexus in iPhone Settings. Sign in with your password or with Google.',
-    BiometricNotice.notEnrolled =>
-      "$name isn't set up on this iPhone. Sign in with your password or with Google.",
-    BiometricNotice.error => "$name didn't work this time. Sign in with your password or with Google.",
+  static String _noticeTextGoogle(AppLocalizations l, BiometricNotice notice, String name) =>
+      switch (notice) {
+    BiometricNotice.sessionEnded => l.bioNoticeSessionEndedGoogle,
+    BiometricNotice.invalidated => l.bioNoticeInvalidatedGoogle(name),
+    BiometricNotice.lockout => l.bioNoticeLockoutGoogle(name),
+    BiometricNotice.notAvailable => l.bioNoticeNotAvailableGoogle(name),
+    BiometricNotice.notEnrolled => l.bioNoticeNotEnrolledGoogle(name),
+    BiometricNotice.error => l.bioNoticeErrorGoogle(name),
   };
 
-  static String _noticeTextPassword(BiometricNotice notice, String name) => switch (notice) {
-    BiometricNotice.sessionEnded => 'Your session ended. Sign in with your password.',
-    BiometricNotice.invalidated =>
-      '$name changed on this iPhone. Sign in with your password to turn it on again.',
-    BiometricNotice.lockout =>
-      '$name is locked. Sign in with your password, or unlock your iPhone and try again.',
-    BiometricNotice.notAvailable =>
-      '$name is off for Nexus in iPhone Settings. Sign in with your password.',
-    BiometricNotice.notEnrolled => "$name isn't set up on this iPhone. Sign in with your password.",
-    BiometricNotice.error => "$name didn't work this time. Sign in with your password.",
+  static String _noticeTextPassword(AppLocalizations l, BiometricNotice notice, String name) =>
+      switch (notice) {
+    BiometricNotice.sessionEnded => l.bioNoticeSessionEnded,
+    BiometricNotice.invalidated => l.bioNoticeInvalidated(name),
+    BiometricNotice.lockout => l.bioNoticeLockout(name),
+    BiometricNotice.notAvailable => l.bioNoticeNotAvailable(name),
+    BiometricNotice.notEnrolled => l.bioNoticeNotEnrolled(name),
+    BiometricNotice.error => l.bioNoticeError(name),
   };
 
   /// "Sign in with Face ID": the lime action while the session is Face ID
@@ -236,7 +234,7 @@ class _AuthScreenState extends State<AuthScreen>
                       letterSpacing: -0.2))),
               // Merged into the button: "Sign in with Face ID, Waiting for Face ID".
               child: Semantics(
-                value: busy ? 'Waiting for $name' : null,
+                value: busy ? context.l10n.waitingFor(name) : null,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -252,7 +250,7 @@ class _AuthScreenState extends State<AuthScreen>
                       const FaceIdGlyph(size: 24, color: AppColors.ink),
                     const SizedBox(width: 10),
                     Flexible(
-                      child: Text('Sign in with $name',
+                      child: Text(context.l10n.signInWith(name),
                         textAlign: TextAlign.center, maxLines: 2),
                     ),
                   ],
@@ -268,6 +266,7 @@ class _AuthScreenState extends State<AuthScreen>
   @override
   Widget build(BuildContext context) {
     final nx = Nx.of(context);
+    final l = context.l10n;
     final auth = context.watch<AuthProvider>();
     // The pill, the outline password button and the hidden "New here?" link
     // go together (design R4). Never on Register, never off iOS (S21).
@@ -317,49 +316,56 @@ class _AuthScreenState extends State<AuthScreen>
                     key: const ValueKey('auth-hero'),
                     color: hero,
                     height: heroHeight,
-                    padding: EdgeInsets.fromLTRB(26, padding.top, 0, 0),
+                    padding: EdgeInsetsDirectional.fromSTEB(26, padding.top, 0, 0),
                     child: Stack(
                       clipBehavior: Clip.none,
                       children: [
-                        // A receipt slip peeking in from the corner
-                        Positioned(
+                        // A receipt slip peeking in from the corner. The one
+                        // tilt that mirrors (design 3.5): top left in Arabic.
+                        PositionedDirectional(
                           key: const ValueKey('auth-hero-slip'),
-                          right: -30, top: 26,
+                          end: -30, top: 26,
                           child: Transform.rotate(
-                            angle: 0.32,
+                            angle: context.isArabic ? -0.32 : 0.32,
                             child: const _HeroSlip(),
                           ),
                         ),
-                        Positioned(
-                          left: 0, bottom: 30,
+                        PositionedDirectional(
+                          start: 0, bottom: 30,
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Stack(
+                              // The "Nexus" lockup never mirrors (brand rule).
+                              Directionality(
+                                textDirection: TextDirection.ltr,
+                                child: Stack(
                                 clipBehavior: Clip.none,
                                 children: [
                                   Padding(
                                     padding: const EdgeInsets.only(right: 54),
                                     child: Text('Nexus',
-                                      style: NxType.display(72, color: Colors.white,
+                                      style: NxType.wordmark(72, Colors.white,
                                         letterSpacing: -4, height: 1)),
                                   ),
-                                  const Positioned(
+                                  Positioned(
                                     right: -6, top: -4,
-                                    child: DecoratedBox(
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        border: Border.fromBorderSide(
-                                          BorderSide(color: AppColors.ink, width: 2.5))),
-                                      child: NxStamp(value: '+12', caption: 'POINTS',
-                                        color: AppColors.ink, fill: AppColors.lime,
-                                        size: 62, tilt: -12),
+                                    child: ExcludeSemantics(
+                                      child: DecoratedBox(
+                                        decoration: const BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          border: Border.fromBorderSide(
+                                            BorderSide(color: AppColors.ink, width: 2.5))),
+                                        child: NxStamp(value: '+12', caption: l.stampPoints,
+                                          color: AppColors.ink, fill: AppColors.lime,
+                                          size: 62, tilt: -12),
+                                      ),
                                     ),
                                   ),
                                 ],
                               ),
+                              ),
                               const SizedBox(height: 8),
-                              Text('Every receipt, without\nthe paper.',
+                              Text(l.authTagline,
                                 style: NxType.body(19, color: AppColors.lime,
                                   weight: FontWeight.w700, height: 1.2)),
                             ],
@@ -415,7 +421,7 @@ class _AuthScreenState extends State<AuthScreen>
                               dividerColor: Colors.transparent,
                               splashFactory: NoSplash.splashFactory,
                               overlayColor: WidgetStateProperty.all(Colors.transparent),
-                              tabs: const [Tab(text: 'Sign In'), Tab(text: 'Register')],
+                              tabs: [Tab(text: l.tabSignIn), Tab(text: l.tabRegister)],
                             ),
                           ),
                           // 16, not 22: room for the forgot-password row, so Sign In
@@ -438,48 +444,50 @@ class _AuthScreenState extends State<AuthScreen>
                                       Expanded(child: Column(
                                         crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [
-                                          _label('First Name', textMuted),
-                                          _field(_firstName, 'First',
+                                          _label(l.firstNameLabel, textMuted),
+                                          _field(_firstName, l.firstNameHint,
                                             isDark: isDark, border: border,
                                             textPrimary: textPrimary, textMuted: textMuted,
-                                            validator: (v) => validateName(v, 'First name')),
+                                            validator: (v) => validateName(v, l.firstNameField)),
                                         ],
                                       )),
                                       const SizedBox(width: 12),
                                       Expanded(child: Column(
                                         crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [
-                                          _label('Last Name', textMuted),
-                                          _field(_lastName, 'Last',
+                                          _label(l.lastNameLabel, textMuted),
+                                          _field(_lastName, l.lastNameHint,
                                             isDark: isDark, border: border,
                                             textPrimary: textPrimary, textMuted: textMuted,
-                                            validator: (v) => validateName(v, 'Last name')),
+                                            validator: (v) => validateName(v, l.lastNameField)),
                                         ],
                                       )),
                                     ],
                                   ),
                                   const SizedBox(height: 16),
                                 ],
-                                _label('Email', textMuted),
+                                _label(l.emailLabel, textMuted),
                                 _field(_email, 'you@example.com',
                                   keyboard: TextInputType.emailAddress,
+                                  ltr: true,
                                   isDark: isDark, border: border,
                                   textPrimary: textPrimary, textMuted: textMuted,
                                   // Sign-in accepts older addresses; new ones must be valid
                                   validator: (v) {
                                     if (_isRegister) return validateEmail(v);
-                                    if (v == null || v.isEmpty) return 'Email is required';
-                                    if (!v.contains('@')) return 'Enter a valid email';
+                                    if (v == null || v.isEmpty) return l.emailRequired;
+                                    if (!v.contains('@')) return l.emailInvalid;
                                     return null;
                                   }),
                                 const SizedBox(height: 16),
-                                _label('Password', textMuted),
+                                _label(l.passwordLabel, textMuted),
                                 _field(_password, '••••••••',
                                   obscure: _obscure,
+                                  ltr: true,
                                   isDark: isDark, border: border,
                                   textPrimary: textPrimary, textMuted: textMuted,
                                   suffix: IconButton(
-                                    tooltip: _obscure ? 'Show password' : 'Hide password',
+                                    tooltip: _obscure ? l.showPassword : l.hidePassword,
                                     icon: Icon(
                                       _obscure ? Icons.visibility_off : Icons.visibility,
                                       color: textMuted, size: 20),
@@ -488,14 +496,14 @@ class _AuthScreenState extends State<AuthScreen>
                                   // Sign-in accepts older passwords; new ones must meet the rules
                                   validator: (v) => _isRegister
                                       ? validateNewPassword(v)
-                                      : (v == null || v.isEmpty) ? 'Password is required' : null),
+                                      : (v == null || v.isEmpty) ? l.passwordRequired : null),
                                 if (!_isRegister)
                                   SizedBox(
                                     key: const ValueKey('forgot-password-row'),
                                     height: 44,
                                     width: double.infinity,
                                     child: Align(
-                                      alignment: Alignment.centerRight,
+                                      alignment: AlignmentDirectional.centerEnd,
                                       child: TextButton(
                                         style: TextButton.styleFrom(
                                           minimumSize: const Size(44, 44),
@@ -504,11 +512,10 @@ class _AuthScreenState extends State<AuthScreen>
                                         onPressed: () => Navigator.of(context).push(
                                           MaterialPageRoute(builder: (_) => ForgotPasswordScreen(
                                             initialEmail: _email.text.trim()))),
-                                        child: Text('Forgot password?',
+                                        child: NxLinkText(l.forgotPasswordLink,
                                           style: NxType.body(14, color: textPrimary,
-                                            weight: FontWeight.w700).copyWith(
-                                            decoration: TextDecoration.underline,
-                                            decorationColor: textPrimary)),
+                                            weight: FontWeight.w700),
+                                          color: textPrimary),
                                       ),
                                     ),
                                   ),
@@ -520,7 +527,7 @@ class _AuthScreenState extends State<AuthScreen>
 
                                 if (notice != null) ...[
                                   const SizedBox(height: 16),
-                                  NxNoticeBanner(_noticeText(notice, auth.biometricName,
+                                  NxNoticeBanner(_noticeText(l, notice, auth.biometricName,
                                     google: showGoogle)),
                                 ],
                                 if (googleNotice != null) ...[
@@ -548,7 +555,7 @@ class _AuthScreenState extends State<AuthScreen>
                                           ? SizedBox(width: 20, height: 20,
                                               child: CircularProgressIndicator(
                                                 strokeWidth: 2.5, color: nx.text))
-                                          : const Text('Sign in with password'),
+                                          : Text(l.signInWithPassword),
                                     ),
                                   )
                                 else ...[
@@ -577,7 +584,7 @@ class _AuthScreenState extends State<AuthScreen>
                                             ? const SizedBox(width: 20, height: 20,
                                                 child: CircularProgressIndicator(
                                                   strokeWidth: 2.5, color: AppColors.ink))
-                                            : Text(_isRegister ? 'Create Account' : 'Sign In'),
+                                            : Text(_isRegister ? l.createAccount : l.signInButton),
                                       ),
                                     ),
                                   ),
@@ -606,14 +613,11 @@ class _AuthScreenState extends State<AuthScreen>
                                       padding: const EdgeInsets.symmetric(horizontal: 4),
                                       tapTargetSize: MaterialTapTargetSize.shrinkWrap),
                                     onPressed: () => _tabs.animateTo(_isRegister ? 0 : 1),
-                                    child: Text(
-                                      _isRegister
-                                          ? 'Have an account? Sign in instead'
-                                          : 'New here? Create an account',
+                                    child: NxLinkText(
+                                      _isRegister ? l.haveAccountLink : l.newHereLink,
                                       style: NxType.body(14, color: textPrimary,
-                                        weight: FontWeight.w700).copyWith(
-                                        decoration: TextDecoration.underline,
-                                        decorationColor: textPrimary)),
+                                        weight: FontWeight.w700),
+                                      color: textPrimary),
                                   ),
                                 ),
                                 ],
@@ -650,6 +654,7 @@ class _AuthScreenState extends State<AuthScreen>
     required Color textMuted,
     TextInputType keyboard = TextInputType.text,
     bool obscure = false,
+    bool ltr = false,
     Widget? suffix,
     String? Function(String?)? validator,
   }) =>
@@ -657,13 +662,16 @@ class _AuthScreenState extends State<AuthScreen>
       controller: ctrl,
       obscureText: obscure,
       keyboardType: keyboard,
+      // Emails and passwords are Latin: typed left to right (F3).
+      textDirection: ltr ? TextDirection.ltr : null,
       validator: validator,
       onChanged: (_) {
         context.read<AuthProvider>().clearBiometricNotice();
         if (_googleNotice != null) setState(() => _googleNotice = null);
       },
       style: NxType.body(15.5, color: textPrimary),
-      decoration: nxInput(Nx.of(context), hint: hint, suffix: suffix),
+      decoration: nxInput(Nx.of(context), hint: hint, suffix: suffix,
+        hintTextDirection: ltr ? latinHintDirection(hint) : null),
     );
 }
 
@@ -695,7 +703,7 @@ class _HeroSlip extends StatelessWidget {
                   bar(80, AppColors.dotted),
                   const DashedRule(color: AppColors.ink, thickness: 1.5),
                   const SizedBox(height: 8),
-                  Align(alignment: Alignment.centerRight,
+                  Align(alignment: AlignmentDirectional.centerEnd,
                     child: bar(56, AppColors.coral, h: 13)),
                 ],
               ),

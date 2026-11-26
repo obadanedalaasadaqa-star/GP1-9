@@ -5,6 +5,7 @@ import '../core/ai_models.dart';
 import '../core/api_client.dart';
 import '../core/constants.dart';
 import '../core/design.dart';
+import '../core/l10n.dart';
 import '../core/offline_cache.dart';
 import '../core/realtime_service.dart';
 import '../core/trends.dart';
@@ -110,6 +111,7 @@ class InsightCardState extends State<InsightCard> {
   // ── Full mode (AI page) ────────────────────────────────────────────────────
 
   Widget _buildFull(Nx nx) {
+    final l = context.l10n;
     const ink = AppColors.ink;
     const muted = AppColors.textMutedLight;
     final insight = _insight;
@@ -119,23 +121,22 @@ class InsightCardState extends State<InsightCard> {
         const SizedBox(width: 18, height: 18,
           child: CircularProgressIndicator(strokeWidth: 2.5, color: AppColors.cobalt)),
         const SizedBox(width: 12),
-        Text('Reading your spending…', style: NxType.body(14, color: muted)),
+        Text(l.readingSpending, style: NxType.body(14, color: muted)),
       ]);
     } else if (insight == null) {
       body = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text("Couldn't load your insight.",
+        Text(l.insightLoadFailed,
           style: NxType.display(18, color: ink, weight: FontWeight.w700)),
         const SizedBox(height: 6),
         TextButton(
           onPressed: reload,
           style: TextButton.styleFrom(foregroundColor: AppColors.cobalt, padding: EdgeInsets.zero),
-          child: const Text('Try again'),
+          child: Text(l.tryAgain),
         ),
       ]);
     } else if (insight.status == InsightStatus.notEnoughData) {
       body = Text(
-        'Your first insight appears after ${insight.minReceipts} receipts. '
-        'You have ${insight.receiptCount} so far.',
+        l.insightFirstAfterFull(insight.minReceipts, insight.receiptCount),
         style: NxType.display(19, color: ink, weight: FontWeight.w700, height: 1.25,
           letterSpacing: -0.3));
     } else {
@@ -150,7 +151,7 @@ class InsightCardState extends State<InsightCard> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
             decoration: BoxDecoration(color: ink, borderRadius: BorderRadius.circular(6)),
-            child: Text('TIP', style: NxType.mono(12, color: Colors.white,
+            child: Text(l.tip, style: NxType.mono(12, color: Colors.white,
               weight: FontWeight.w500, letterSpacing: 1)),
           ),
           const SizedBox(width: 10),
@@ -160,8 +161,8 @@ class InsightCardState extends State<InsightCard> {
         const SizedBox(height: 14),
         Text(
           insight.createdAt == null
-              ? 'AI-generated'
-              : 'AI-generated · updated ${OfflineBanner.ago(insight.createdAt!)}',
+              ? l.aiGenerated
+              : l.aiGeneratedUpdated(OfflineBanner.ago(insight.createdAt!, l)),
           style: NxType.mono(12, color: muted)),
       ]);
     }
@@ -178,14 +179,14 @@ class InsightCardState extends State<InsightCard> {
           color: Colors.white,
           borderColor: ink,
           shadowColor: nx.dark ? AppColors.lime : ink,
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+          padding: const EdgeInsetsDirectional.fromSTEB(20, 18, 20, 18),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('This month', style: NxType.mono(12, color: muted, weight: FontWeight.w500)),
+            Text(l.thisMonth, style: NxType.mono(12, color: muted, weight: FontWeight.w500)),
             const SizedBox(height: 10),
             body,
             if (_updateFailed && !_offline && insight != null) ...[
               const SizedBox(height: 10),
-              Text("Couldn't update the insight right now.",
+              Text(l.insightUpdateFailed,
                 style: NxType.body(12, color: muted)),
             ],
           ]),
@@ -197,17 +198,18 @@ class InsightCardState extends State<InsightCard> {
   // ── Compact mode (Home teaser) ─────────────────────────────────────────────
 
   Widget _buildCompact(Nx nx) {
+    final l = context.l10n;
     const ink = AppColors.ink;
     final insight = _insight;
     final Widget line;
     if (insight == null && (_loading || !_failed)) {
-      line = const Align(alignment: Alignment.centerLeft,
+      line = const Align(alignment: AlignmentDirectional.centerStart,
         child: SizedBox(width: 16, height: 16,
           child: CircularProgressIndicator(strokeWidth: 2.5, color: ink)));
     } else if (insight == null) {
-      line = Text("Couldn't load your insight.", style: NxType.body(13.5, color: ink));
+      line = Text(l.insightLoadFailed, style: NxType.body(13.5, color: ink));
     } else if (insight.status == InsightStatus.notEnoughData) {
-      line = Text('Your first insight appears after ${insight.minReceipts} receipts.',
+      line = Text(l.insightFirstAfter(insight.minReceipts),
         maxLines: 2, overflow: TextOverflow.ellipsis,
         style: NxType.display(16, color: ink, weight: FontWeight.w700,
           height: 1.2, letterSpacing: -0.2));
@@ -221,18 +223,18 @@ class InsightCardState extends State<InsightCard> {
       color: AppColors.pink,
       borderColor: ink,
       shadow: 0,
-      padding: const EdgeInsets.fromLTRB(16, 13, 14, 14),
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 13, 14, 14),
       onTap: widget.onOpen,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('AI insight', style: NxType.mono(12, color: ink, weight: FontWeight.w500)),
+              Text(l.aiInsight, style: NxType.mono(12, color: ink, weight: FontWeight.w500)),
               const SizedBox(height: 4),
               line,
               if (_offline && insight != null) ...[
                 const SizedBox(height: 6),
-                Text('Offline · saved insight', style: NxType.mono(12, color: ink)),
+                Text(l.offlineSavedInsight, style: NxType.mono(12, color: ink)),
               ],
             ]),
           ),
@@ -245,9 +247,9 @@ class InsightCardState extends State<InsightCard> {
         ]),
         const SizedBox(height: 12),
         Row(children: [
-          _chip('Open', Icons.open_in_new_rounded, widget.onOpen),
+          _chip(l.open, Icons.open_in_new_rounded, widget.onOpen),
           const SizedBox(width: 8),
-          _chip('Ask AI', Icons.chat_bubble_outline_rounded,
+          _chip(l.askAi, Icons.chat_bubble_outline_rounded,
             () => AiScreen.open(context, tab: AiTab.ask)),
         ]),
       ]),

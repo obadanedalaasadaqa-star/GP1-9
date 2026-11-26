@@ -5,6 +5,8 @@ import 'api_client.dart';
 import 'biometric_service.dart';
 import 'google_auth_service.dart';
 import 'google_sign_in_result.dart';
+import 'l10n.dart';
+import 'locale_provider.dart';
 import 'login_challenge.dart';
 import 'offline_cache.dart';
 import 'secure_store.dart';
@@ -13,7 +15,7 @@ import 'user_model.dart';
 
 /// Startup /user/me timeout: a free Render server can take about a minute to wake up.
 const _kStartupTimeout = Duration(seconds: 60);
-const _kUnreachable = "Can't reach the Nexus server. Check your connection and try again.";
+String get _kUnreachable => AppStrings.current.apiUnreachable;
 // After a Face ID unlock the pill stays busy this long before the
 // waking-server splash takes over.
 const _kUnlockSplashDelay = Duration(seconds: 2);
@@ -267,6 +269,7 @@ class AuthProvider extends ChangeNotifier {
       _user = me;
       _offline = false;
       await _saveUser(me);
+      _syncLanguage(me);
     } on ApiException catch (e) {
       if (session != _session) return;
       // Only a rejected token (401) or a deleted account (JSON 404 from our
@@ -385,7 +388,7 @@ class AuthProvider extends ChangeNotifier {
   Future<BioOutcome> enableBiometrics() async {
     final user = _user;
     if (user == null || !isIosPlatform) return BioOutcome.notAvailable;
-    final outcome = await TokenStore.biometrics.confirm('Turn on $biometricName for Nexus');
+    final outcome = await TokenStore.biometrics.confirm(AppStrings.current.bioReasonOn(biometricName));
     if (outcome != BioOutcome.success) return outcome;
     if (_user?.id != user.id) return BioOutcome.cancelled; // signed out meanwhile
     try {
@@ -403,7 +406,7 @@ class AuthProvider extends ChangeNotifier {
   Future<BioOutcome> disableBiometrics() async {
     final user = _user;
     if (user == null) return BioOutcome.notAvailable;
-    final outcome = await TokenStore.biometrics.confirm('Turn off $biometricName for Nexus');
+    final outcome = await TokenStore.biometrics.confirm(AppStrings.current.bioReasonOff(biometricName));
     if (outcome != BioOutcome.success) return outcome;
     if (_user?.id != user.id) return BioOutcome.cancelled;
     try {
@@ -544,6 +547,19 @@ class AuthProvider extends ChangeNotifier {
     await _saveUser(user);
     _offerBiometrics = await _shouldOffer(user);
     notifyListeners();
+    _syncLanguage(user);
+  }
+
+  /// The phone's language wins: when the server stores another one, tell it
+  /// once (best effort; a failure is retried at the next start, F4). Waits
+  /// for the saved choice to load first, so the saved language (not the
+  /// phone's) is what gets pushed.
+  Future<void> _syncLanguage(User user) async {
+    final server = user.language;
+    if (server == null) return;
+    await LocaleProvider.ready;
+    if (server == LocaleProvider.currentCode) return;
+    await LocaleProvider.pushToServer(LocaleProvider.currentCode);
   }
 
   void _resetLockState() {

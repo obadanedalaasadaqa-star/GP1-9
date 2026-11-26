@@ -1,0 +1,3 @@
+/* Usage text only (Phase 14, design 6.4). The Home Screen name stays Latin. */
+"NSFaceIDUsageDescription" = "يستخدم Nexus خاصية Face ID لفتح الدخول المحفوظ على هذا الـ iPhone.";
+"CFBundleDisplayName" = "Nexus";
