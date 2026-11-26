@@ -15,6 +15,8 @@ const { verifyIdToken } = require('./lib/idToken');
 const { makeKeyStore } = require('./lib/jwks');
 const { PROVIDERS } = require('./lib/oauthProviders');
 const { localizeErrors, LOCALIZED_MOUNTS } = require('./lib/i18n/localizeErrors');
+const authMiddleware = require('./middleware/auth');
+const { PDF_BODY_LIMIT } = require('./lib/reportPdf');
 
 // Google's signing keys, shared by every app in this process (one fetch per
 // cache lifetime, and at most one refetch a minute for unknown key ids).
@@ -66,6 +68,12 @@ function createApp({
   // array uses Express's own mount matching (any letter case). Before
   // express.json, so the error handler's replies on these paths are covered.
   app.use(LOCALIZED_MOUNTS, localizeErrors);
+  // The report email may carry the PDF the app made (base64), so only this
+  // route gets a bigger JSON limit. Auth runs first, so nobody without a valid
+  // session can make the server read a 4.5 MB body (the router checks it
+  // again). The global parser below then skips the already-read body.
+  app.post('/api/ai/report/email', authMiddleware,
+    express.json({ limit: PDF_BODY_LIMIT, type: 'application/json' }));
   app.use(express.json());
 
   app.use('/api/auth', authRoutes(limiters, {

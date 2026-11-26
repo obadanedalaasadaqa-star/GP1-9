@@ -37,7 +37,9 @@ function isMailConfigured() {
 
 const BREVO_URL = 'https://api.brevo.com/v3/smtp/email';
 
-async function sendViaBrevo({ to, toName, subject, text, html }) {
+// attachment: { name, content: Buffer } (the checked report PDF) or none.
+// Brevo gets the server's own base64 of the checked bytes.
+async function sendViaBrevo({ to, toName, subject, text, html, attachment }) {
   const res = await fetch(BREVO_URL, {
     method: 'POST',
     headers: {
@@ -52,8 +54,10 @@ async function sendViaBrevo({ to, toName, subject, text, html }) {
       subject,
       textContent: text,
       htmlContent: html,
+      ...(attachment ? { attachment: [{ content: attachment.content.toString('base64'), name: attachment.name }] } : {}),
     }),
-    signal: AbortSignal.timeout(10000),
+    // A 3 MB upload from Render can take longer than a plain email.
+    signal: AbortSignal.timeout(attachment ? 30000 : 10000),
   });
   if (!res.ok) {
     let message = res.statusText;
@@ -79,13 +83,16 @@ function getTransporter() {
   return transporter;
 }
 
-async function sendViaGmail({ to, subject, text, html }) {
+async function sendViaGmail({ to, subject, text, html, attachment }) {
   await getTransporter().sendMail({
     from: `"Nexus" <${process.env.GMAIL_USER}>`,
     to,
     subject,
     text,
     html,
+    ...(attachment
+      ? { attachments: [{ filename: attachment.name, content: attachment.content, contentType: 'application/pdf' }] }
+      : {}),
   });
 }
 
@@ -307,6 +314,7 @@ async function sendReceiptEmail(to, firstName, receipt, lang = 'en') {
 
 const AI_MISSING = 'The AI summary is not available for this report.';
 const REPORT_FOOTER = 'The numbers are calculated by Nexus from your receipts. The summary is written by AI.';
+const REPORT_PDF_LINE = 'Your report is attached as a PDF, with the same charts as in the app.';
 
 // "New", "—" or "+12%" for the comparison line.
 function reportChange(c) {
@@ -333,14 +341,18 @@ function stripReport(report) {
 
 // Spending report (routes/ai.js buildReport). Every dynamic string is escaped.
 // tz: the user's offset in minutes, so receipt dates are their local dates.
-async function sendReportEmail(to, firstName, report, tz = 0, lang = 'en') {
+// attachment: { name, content: Buffer }, the checked PDF the app made, or
+// null. With it, one line says it is attached; without it the email is
+// exactly as before. Dev mode drops it and logs only its size.
+async function sendReportEmail(to, firstName, report, tz = 0, lang = 'en', attachment = null) {
+  const pdfNote = attachment ? ` pdf=${attachment.content.length}` : '';
   if (isAr(lang)) {
-    const built = emailText.ar.report({ firstName, report, tz });
+    const built = emailText.ar.report({ firstName, report, tz, attached: !!attachment });
     if (!isMailConfigured()) {
       return devLog(`[mail:dev] Report for ${to}: ${report.range.label}, ${formatAmount(report.totals.total)} JD, ` +
-        `AI ${report.ai?.status ?? 'none'}`, lang, built);
+        `AI ${report.ai?.status ?? 'none'}${pdfNote}`, lang, built);
     }
-    return sendMail({ to, toName: stripBidi(firstName), ...built });
+    return sendMail({ to, toName: stripBidi(firstName), ...built, ...(attachment ? { attachment } : {}) });
   }
   firstName = stripBidi(firstName);
   report = stripReport(report);
@@ -348,7 +360,7 @@ async function sendReportEmail(to, firstName, report, tz = 0, lang = 'en') {
   const jd = (n) => `${formatAmount(n)} JD`;
   const aiReady = ai?.status === 'ready';
   if (!isMailConfigured()) {
-    console.log(`[mail:dev] Report for ${to}: ${range.label}, ${formatAmount(totals.total)} JD, AI ${ai?.status ?? 'none'}`);
+    console.log(`[mail:dev] Report for ${to}: ${range.label}, ${formatAmount(totals.total)} JD, AI ${ai?.status ?? 'none'}${pdfNote}`);
     return;
   }
 
@@ -359,6 +371,7 @@ async function sendReportEmail(to, firstName, report, tz = 0, lang = 'en') {
   const textLines = [
     `Hi ${firstName},`, '',
     `Your Nexus spending report: ${range.label}`, '',
+    ...(attachment ? [REPORT_PDF_LINE, ''] : []),
     ...(aiReady ? [ai.headline, '', ai.narrative, ''] : [AI_MISSING, '']),
     `Total: ${jd(totals.total)}`, `Receipts: ${totals.receipts}`, `Average receipt: ${jd(totals.average)}`, '',
     `Compared with ${previous.label}: ${jd(comparison.previousTotal)} (${diff}, ${reportChange(comparison)})`, '',
@@ -382,7 +395,8 @@ async function sendReportEmail(to, firstName, report, tz = 0, lang = 'en') {
   const html = card(`
         <p>Hi ${escapeHtml(firstName)},</p>
         <p style="margin:0 0 4px">Your spending report</p>
-        <p style="${muted};margin-top:0">${escapeHtml(range.label)}</p>
+        <p style="${muted};margin-top:0">${escapeHtml(range.label)}</p>${attachment ? `
+        <p style="${muted}">${escapeHtml(REPORT_PDF_LINE)}</p>` : ''}
         ${aiReady
     ? `<p style="font-size:17px;font-weight:bold;margin:16px 0 8px">${escapeHtml(ai.headline)}</p>
         <p style="line-height:1.5">${escapeHtml(ai.narrative)}</p>`
@@ -408,6 +422,7 @@ async function sendReportEmail(to, firstName, report, tz = 0, lang = 'en') {
     subject: `Your Nexus spending report: ${range.label}`,
     text: textLines.join('\n'),
     html,
+    ...(attachment ? { attachment } : {}),
   });
 }
 

@@ -13,6 +13,7 @@ const { MIN_RECEIPTS, buildFacts } = require('../lib/insight');
 const { answerQuestion } = require('../lib/aiChat');
 const { KINDS, takeQuota, recordTokens } = require('../lib/aiUsage');
 const { parseTz } = require('../lib/aiDates');
+const { checkReportPdf, reportPdfName } = require('../lib/reportPdf');
 const {
   resolvePeriod, buildReportNumbers, buildReportFacts, generateReportText,
   MIN_RECEIPTS: REPORT_MIN_RECEIPTS,
@@ -390,11 +391,14 @@ module.exports = function aiRoutes(limiters, { getAiClient, caps: capOverrides }
   router.get('/report', limiters.aiReport, reportHandler);
 
   // ── POST /api/ai/report/email ─────────────────────────────────────────
-  // Validation and the verified check before the limiter; no quota here.
+  // Validation (the optional PDF too) and the verified check before the
+  // limiter; no quota here, so a bad file never uses up a slot.
   async function emailPrecheck(req, res, next) {
     try {
       const parsed = reportParams(req.body);
       if (parsed.error) return res.status(400).json({ error: parsed.error });
+      const checked = checkReportPdf(isPlainObject(req.body) ? req.body.pdf : undefined);
+      if (checked.error) return res.status(checked.status).json({ error: checked.error });
       const user = await prisma.user.findUnique({
         where: { id: req.userId },
         select: { firstName: true, email: true, emailVerified: true },
@@ -403,7 +407,7 @@ module.exports = function aiRoutes(limiters, { getAiClient, caps: capOverrides }
       if (!user.emailVerified) {
         return res.status(403).json({ error: 'Verify your email first to get reports by email.' });
       }
-      res.locals.email = { user, ...parsed };
+      res.locals.email = { user, ...parsed, pdf: checked.pdf };
       next();
     } catch (err) {
       console.error('[ai/report-email]', err);
@@ -418,19 +422,21 @@ module.exports = function aiRoutes(limiters, { getAiClient, caps: capOverrides }
       if (left === null) {
         return res.status(429).json({ error: `You've reached today's limit of ${caps.emailPerDay} report emails. Try again tomorrow.` });
       }
-      const { user, r, tz } = res.locals.email;
+      const { user, r, tz, pdf } = res.locals.email;
       // Reuses the AI text the user saw in the app; never a new Claude call.
       // The one D1 exception (Q-S2): the request language, for the hash lookup
       // and the template; it only ever goes to the requester's own address.
       const lang = reqLang(req);
       const report = await buildReport(req.userId, r, tz, { newAi: false, lang });
+      // The checked bytes under a name the server builds; never client text.
+      const attachment = pdf ? { name: reportPdfName(r), content: pdf } : null;
       try {
-        await mailer.sendReportEmail(user.email, user.firstName, report, tz, lang);
+        await mailer.sendReportEmail(user.email, user.firstName, report, tz, lang, attachment);
       } catch (err) {
         console.error('[mail] report email failed:', err.message);
         return res.status(502).json({ error: 'Could not send the email. Try again later.' });
       }
-      console.log(`[ai/report-email] sent user=${req.userId} period=${r.period}`);
+      console.log(`[ai/report-email] sent user=${req.userId} period=${r.period} pdf=${pdf ? pdf.length : 'none'}`);
       res.json({ message: `Report sent to ${user.email}.` });
     } catch (err) {
       console.error('[ai/report-email]', err);

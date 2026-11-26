@@ -138,7 +138,8 @@ const ar = {
     };
   },
 
-  report({ firstName, report, tz = 0 }) {
+  // attached: the app's PDF goes with it; adds one line after the range.
+  report({ firstName, report, tz = 0, attached = false }) {
     const { range, previous, totals, comparison, ai } = report;
     const aiReady = ai?.status === 'ready';
     const rangeLabel = rangeLabelAr(range.from, range.to);
@@ -148,12 +149,14 @@ const ar = {
     const change = reportChangeAr(comparison);
     const aiMissing = 'الملخص الذكي غير متاح لهذا التقرير.';
     const footer = 'الأرقام يحسبها Nexus من إيصالاتك. والملخص من الذكاء الاصطناعي.';
+    const pdfLine = 'أرفقنا التقرير بصيغة PDF، بالرسوم نفسها التي في التطبيق.';
     const monthName = (m) => `${monthLabelAr(m.month)}${m.partial ? ' (حتى الآن)' : ''}`;
     const cat = (c) => categoryAr(c);
 
     const textLines = [
       `مرحبا ${t(firstName)}،`, '',
       `تقرير إنفاقك في Nexus: ${rangeLabel}`, '',
+      ...(attached ? [pdfLine, ''] : []),
       ...(aiReady ? [t(ai.headline), '', t(ai.narrative), ''] : [aiMissing, '']),
       `المجموع: ${jd(totals.total)}`, `الإيصالات: ${totals.receipts}`, `متوسط الإيصال: ${jd(totals.average)}`, '',
       `مقارنة بـ ${prevLabel}: ${jd(comparison.previousTotal)} (${diff} د.أ، ${change})`, '',
@@ -176,7 +179,8 @@ const ar = {
     const html = card(`
         <p>مرحبا ${h(firstName)}،</p>
         <p style="margin:0 0 4px">تقرير إنفاقك</p>
-        <p style="${muted};margin-top:0">${escapeHtml(rangeLabel)}</p>
+        <p style="${muted};margin-top:0">${escapeHtml(rangeLabel)}</p>${attached ? `
+        <p style="${muted}">${escapeHtml(pdfLine)}</p>` : ''}
         ${aiReady
     ? `<p dir="auto" style="font-size:17px;font-weight:bold;margin:16px 0 8px">${h(ai.headline)}</p>
         <p dir="auto" style="line-height:1.5">${h(ai.narrative)}</p>`

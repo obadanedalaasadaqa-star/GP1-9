@@ -104,6 +104,10 @@ const EXACT = {
   'Failed to send the report.': 'تعذّر إرسال التقرير.',
   'Could not send the email. Try again later.': 'تعذّر إرسال الرسالة. يمكنك المحاولة لاحقًا.',
 
+  // lib/reportPdf.js (the report PDF the app attaches, Phase 14 add-on)
+  'The PDF could not be read.': 'تعذّرت قراءة ملف PDF.',
+  'The PDF is too large.': 'ملف PDF كبير جدًا.',
+
   // routes/budgets.js and lib/budgets.js
   'Failed to load budgets.': 'تعذّر تحميل الميزانيات.',
   'Failed to save budget.': 'تعذّر حفظ الميزانية.',
