@@ -68,10 +68,13 @@ void main() {
     expect(lar.pointsShort(7, '+7'), '+7 نقاط');
     expect(lar.pointsShort(52, '+52'), '+52 نقطة');
     expect(lar.pointsShort(1, '1'), '1 نقطة');
+    expect(lar.pointsShort(2, '+2'), 'نقطتان'); // formal dual (Obada's sign-off)
     expect(len.pointsShort(7, '+7'), '+7 pts');
     String pieces(AppLocalizations l, double v) => l.unitPieces(pluralCountOf(v), formatQty(v));
     expect(pieces(lar, 3), '3 قطع');
     expect(pieces(lar, 12), '12 قطعة');
+    expect(pieces(lar, 2), 'قطعتان'); // formal dual (Obada's sign-off)
+    expect(pieces(lar, 2.5), '2.5 قطعة'); // a fraction keeps the figure
     expect(pieces(lar, 1.5), '1.5 قطعة');
     expect(pieces(lar, 3.5), '3.5 قطعة'); // a fraction never takes «قطع»
     expect(pieces(len, 1.5), '1.5 pcs');
