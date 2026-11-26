@@ -11,8 +11,10 @@ import '../core/money.dart';
 import '../core/period.dart';
 import '../core/realtime_service.dart';
 import '../core/receipt_model.dart';
+import '../widgets/add_receipt_sheet.dart';
 import '../widgets/charts/chart_anim.dart';
 import '../widgets/offline_banner.dart';
+import '../widgets/own_receipt_tag.dart';
 import 'receipt_detail_screen.dart';
 
 class ArchiveScreen extends StatefulWidget {
@@ -198,6 +200,21 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
                   style: NxType.display(40, color: nx.text, letterSpacing: -1.8)),
               ),
               Tooltip(
+                message: l.addReceipt,
+                child: Pressable(
+                  key: const ValueKey('add-receipt'),
+                  onTap: () => AddReceiptSheet.open(context, offline: _offline),
+                  child: Container(
+                    width: 44, height: 44,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: nx.line, width: 2)),
+                    child: Icon(Icons.add_rounded, color: nx.text, size: 22),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Tooltip(
                 message: l.refresh,
                 child: Pressable(
                   onTap: _load,
@@ -355,6 +372,15 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
         Text(context.l10n.noReceiptsInPeriodHint,
           textAlign: TextAlign.center,
           style: NxType.body(13.5, color: nx.muted, height: 1.6)),
+        const SizedBox(height: 18),
+        OutlinedButton.icon(
+          key: const ValueKey('archive-empty-add'),
+          onPressed: () => AddReceiptSheet.open(context, offline: _offline),
+          style: NxButtonStyle.outline(nx).copyWith(
+            padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 24))),
+          icon: const Icon(Icons.add_rounded, size: 20),
+          label: Text(context.l10n.addReceipt),
+        ),
       ],
     ),
   );
@@ -561,8 +587,9 @@ class _ReceiptTile extends StatelessWidget {
         .join(context.l10n.listSeparator);
     final cat = CategoryColors.of(receipt.category);
 
-    // Tap anywhere on the tile for the full receipt.
-    return Padding(
+    // Tap anywhere on the tile for the full receipt. An own receipt's row is
+    // read as one node: store, tag, meta, amount.
+    final tile = Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Pressable(
         onTap: () => ReceiptDetailScreen.open(context, receipt),
@@ -589,9 +616,26 @@ class _ReceiptTile extends StatelessWidget {
                       style: NxType.body(15, color: nx.text,
                         weight: FontWeight.w700)),
                     const SizedBox(height: 2),
-                    Text(items.isEmpty ? time : '$time · $items',
-                      maxLines: 2, overflow: TextOverflow.ellipsis,
-                      style: NxType.mono(12, color: nx.muted)),
+                    if (receipt.isOwn)
+                      // Own receipts: the tag, then the items or the note; no time.
+                      Builder(builder: (context) {
+                        final meta = items.isNotEmpty
+                            ? items
+                            : (receipt.note == null ? '' : context.asSent(receipt.note!));
+                        return Row(children: [
+                          OwnReceiptTag(color: nx.text),
+                          if (meta.isNotEmpty) ...[
+                            const SizedBox(width: 6),
+                            Flexible(child: Text(meta,
+                              maxLines: 1, overflow: TextOverflow.ellipsis,
+                              style: NxType.mono(12, color: nx.muted))),
+                          ],
+                        ]);
+                      })
+                    else
+                      Text(items.isEmpty ? time : '$time · $items',
+                        maxLines: 2, overflow: TextOverflow.ellipsis,
+                        style: NxType.mono(12, color: nx.muted)),
                   ],
                 ),
               ),
@@ -610,5 +654,6 @@ class _ReceiptTile extends StatelessWidget {
         ),
       ),
     );
+    return receipt.isOwn ? MergeSemantics(child: tile) : tile;
   }
 }

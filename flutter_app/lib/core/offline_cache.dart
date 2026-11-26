@@ -92,6 +92,18 @@ class OfflineCache {
     await prefs.setString(_savedAtKey, DateTime.now().toUtc().toIso8601String());
   }
 
+  /// Drop one receipt (an own receipt the user deleted). Same [generation]
+  /// rule as [saveReceipts]: nothing is written after a logout or switch.
+  static Future<void> removeReceipt(String id, {required int generation}) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (generation != _generation) return;
+    final all = _decodeReceipts(prefs.getString(_receiptsKey));
+    if (all == null) return;
+    if (generation != _generation) return;
+    await prefs.setString(
+        _receiptsKey, jsonEncode(all.where((r) => r.id != id).map((r) => r.toJson()).toList()));
+  }
+
   /// Cached receipts, newest first: those in [from, to), or the latest 50.
   /// Null when nothing was ever saved (so the caller can show an error).
   static Future<List<Receipt>?> loadReceipts({DateTime? from, DateTime? to}) async {

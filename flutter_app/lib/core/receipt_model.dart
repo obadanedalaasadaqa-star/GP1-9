@@ -31,6 +31,19 @@ class Receipt {
   /// receipts, which only carry the "Milk x2" strings in [items].
   final List<LineItem>? lineItems;
 
+  /// 'user' = added by the user himself (Phase 13: no points, editable);
+  /// 'store' for everything else, and for old cache entries without it.
+  final String source;
+
+  /// The user's description of an own receipt, or null.
+  final String? note;
+
+  /// When an own receipt was written to the server (date is the purchase date).
+  final DateTime? addedAt;
+
+  /// "Added by you", Edit and Delete depend on this only, never on storeId.
+  bool get isOwn => source == 'user';
+
   const Receipt({
     required this.id,
     required this.storeName,
@@ -40,6 +53,9 @@ class Receipt {
     required this.date,
     this.pointsEarned = 0,
     this.lineItems,
+    this.source = 'store',
+    this.note,
+    this.addedAt,
   });
 
   factory Receipt.fromJson(Map<String, dynamic> json) => Receipt(
@@ -54,6 +70,9 @@ class Receipt {
     lineItems: (json['lineItems'] as List<dynamic>?)
         ?.map((e) => LineItem.fromJson(e as Map<String, dynamic>))
         .toList(),
+    source: json['source'] as String? ?? 'store',
+    note: json['note'] as String?,
+    addedAt: json['addedAt'] == null ? null : DateTime.parse(json['addedAt'] as String).toLocal(),
   );
 
   Map<String, dynamic> toJson() => {
@@ -65,6 +84,9 @@ class Receipt {
     'createdAt': date.toUtc().toIso8601String(),
     'pointsEarned': pointsEarned,
     if (lineItems != null) 'lineItems': lineItems!.map((l) => l.toJson()).toList(),
+    'source': source,
+    'note': note,
+    if (addedAt != null) 'addedAt': addedAt!.toUtc().toIso8601String(),
   };
 
   // Aggregate totals by category from a list

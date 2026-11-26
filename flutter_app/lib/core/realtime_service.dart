@@ -86,6 +86,10 @@ class RealtimeService extends ChangeNotifier with WidgetsBindingObserver {
   Stream<void> get syncs => _syncs.stream;
   Stream<void> get unauthorized => _unauthorized.stream;
   ValueListenable<int> get refreshTick => _refreshTick;
+
+  /// Reload Home, Archive and Trends after the user added, edited or deleted
+  /// an own receipt (those send no socket event).
+  void bumpRefresh() => _refreshTick.value++;
   bool get connected => _socket?.connected ?? false;
 
   /// Set before [start] when the app opened offline: the first connect then

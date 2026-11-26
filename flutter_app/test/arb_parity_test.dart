@@ -19,6 +19,8 @@ const allowLatin = {
   'Carrefour',
   // The file type, kept Latin in the report PDF strings (PDF add-on design §1).
   'PDF',
+  // Phase 13: the AI service and its maker (scan notice), and the photo types.
+  'Claude', 'Anthropic', 'JPEG', 'PNG',
 };
 
 /// Keys whose Arabic uses another placeholder than the English (by design).

@@ -11,8 +11,10 @@ import '../core/l10n.dart';
 import '../core/money.dart';
 import '../core/realtime_service.dart';
 import '../core/receipt_model.dart';
+import '../widgets/add_receipt_sheet.dart';
 import '../widgets/insight_card.dart';
 import '../widgets/offline_banner.dart';
+import '../widgets/own_receipt_tag.dart';
 import 'ai_screen.dart';
 import 'receipt_detail_screen.dart';
 import 'verify_email_screen.dart';
@@ -416,7 +418,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           (r) => _CompactReceiptTile(receipt: r, today: true),
                         ),
 
-                      const SizedBox(height: 10),
+                      // Shown while loading and offline too (the sheet explains).
+                      const SizedBox(height: 6),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          key: const ValueKey('add-receipt'),
+                          onPressed: () => AddReceiptSheet.open(context, offline: _offline),
+                          style: NxButtonStyle.outline(nx),
+                          icon: const Icon(Icons.add_rounded, size: 20),
+                          label: Text(l.addReceipt),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
                       InsightCard(
                         key: _insightKey,
                         compact: true,
@@ -649,13 +663,18 @@ class _CompactReceiptTile extends StatelessWidget {
         ? '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}'
         : context.fmt.dayMonthYear(d);
     final n = receipt.items.length;
+    // Own receipts: no time of day (the user didn't pick one), and the tag.
+    final ownMeta = [
+      if (!today) context.fmt.dayMonthYear(d),
+      if (n > 0) l.itemsCount(n),
+    ].join(' · ');
     final meta = [
       when,
       if (n > 0) l.itemsCount(n),
       if (receipt.pointsEarned > 0) l.pointsShort(receipt.pointsEarned, context.ltr('+${receipt.pointsEarned}')),
     ].join(' · ');
 
-    return Padding(
+    final tile = Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: ReceiptTile(
         // Tap anywhere on the tile for the full receipt.
@@ -683,12 +702,26 @@ class _CompactReceiptTile extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 2),
-                  Text(
-                    meta,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: NxType.mono(12, color: nx.muted),
-                  ),
+                  if (receipt.isOwn)
+                    Row(children: [
+                      OwnReceiptTag(color: nx.text),
+                      if (ownMeta.isNotEmpty) ...[
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(ownMeta,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: NxType.mono(12, color: nx.muted)),
+                        ),
+                      ],
+                    ])
+                  else
+                    Text(
+                      meta,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: NxType.mono(12, color: nx.muted),
+                    ),
                 ],
               ),
             ),
@@ -716,6 +749,7 @@ class _CompactReceiptTile extends StatelessWidget {
         ),
       ),
     );
+    return receipt.isOwn ? MergeSemantics(child: tile) : tile;
   }
 
   static Color _tileColor(Nx nx, String category) {

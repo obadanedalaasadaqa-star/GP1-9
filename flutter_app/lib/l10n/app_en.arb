@@ -637,7 +637,7 @@
   "refresh": "Refresh",
   "couldNotLoadReceipts": "Could not load receipts",
   "noReceiptsInPeriod": "No receipts in this period",
-  "noReceiptsInPeriodHint": "Try another period, or visit a\nNexus-enabled store to collect receipts.",
+  "noReceiptsInPeriodHint": "Try another period, or add a receipt for spending outside Nexus stores.",
   "whereItWent": "WHERE IT WENT",
   "allCount": "All {n}",
   "@allCount": {
@@ -1252,5 +1252,176 @@
   "otherSlice": "Other",
   "@otherSlice": {
     "description": "Donut slice for small categories"
-  }
+  },
+  "categoryServices": "Services",
+  "categoryBills": "Bills",
+  "categoryOther": "Other",
+  "addReceipt": "Add receipt",
+  "addReceiptTitle": "Add a receipt",
+  "addReceiptSubtitle": "Spending from anywhere: a shop, a bill, a repair.",
+  "addTypeTitle": "Type it in",
+  "addTypeSub": "Amount only, or item by item.",
+  "addCameraTitle": "Scan with camera",
+  "addCameraSub": "Nexus reads it. You check it before saving.",
+  "addLibraryTitle": "Choose a photo",
+  "addLibrarySub": "Use a receipt photo you already have.",
+  "addScanNeedsVerify": "Verify your email to scan receipts.",
+  "addReceiptFooter": "Receipts you add are for your own tracking. Points come from Nexus stores.",
+  "addReceiptOffline": "You're offline. Connect to the internet to add a receipt.",
+  "scanReading": "Reading your receipt…",
+  "scanReadingSub": "This takes a few seconds.",
+  "scanStillReading": "Still reading. You can cancel and type it in instead.",
+  "scanTitleNotReceipt": "No receipt found",
+  "scanTitleFailed": "Scanning didn't work",
+  "scanTitleBusy": "Scanning is busy",
+  "scanTitleOff": "Scanning is off",
+  "scanTitleCap": "No scans left today",
+  "scanTitleRate": "Too many scans",
+  "scanTitleInFlight": "Already reading",
+  "scanTitleUnverified": "Verify your email first",
+  "scanTitleTooLarge": "Photo too large",
+  "scanTitleFormat": "Photo can't be read",
+  "scanTitleOffline": "No connection",
+  "scanTitleCamera": "Camera is off for Nexus",
+  "scanTitlePhotos": "Photos are off for Nexus",
+  "scanErrTooLarge": "This photo is too large. Try another photo.",
+  "scanErrFormat": "Nexus reads JPEG and PNG photos. Try another photo.",
+  "scanErrCamera": "Turn on the camera in Settings › Nexus, or type the receipt in.",
+  "scanErrPhotos": "Turn on photo access in Settings › Nexus, or type the receipt in.",
+  "scanErrFallback": "Could not read this photo right now. Try again or type it in.",
+  "scanTryAnotherPhoto": "Try another photo",
+  "scanTypeInstead": "Type it in instead",
+  "scanNoticeTitle": "Before you scan",
+  "scanNoticeBody": "Nexus sends the photo to Claude, an AI service made by Anthropic, to read the receipt. Nexus doesn't save the photo.",
+  "scanNoticeTip": "Receipts can show card numbers or names. Crop or cover them first if you'd rather keep them private.",
+  "ownTitleScan": "Check the receipt",
+  "ownTitleEdit": "Edit receipt",
+  "ownModeAmount": "Amount only",
+  "ownModeItems": "Itemised",
+  "ownLabelAmount": "AMOUNT",
+  "ownLabelItems": "ITEMS",
+  "ownLabelWhere": "WHERE YOU PAID",
+  "ownLabelDate": "DATE",
+  "ownLabelNote": "DESCRIPTION (OPTIONAL)",
+  "totalLabelPlain": "TOTAL",
+  "ownHintWhere": "Shop, company or person",
+  "ownHintItem": "Item name",
+  "ownHintNote": "What was it for?",
+  "ownLinesCount": "{n, plural, =1{1 line} other{{n} lines}}",
+  "@ownLinesCount": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "ownAddLine": "Add line",
+  "ownLinesLimit": "100 lines is the most one receipt can hold.",
+  "ownRemoveItem": "Remove item {n}",
+  "@ownRemoveItem": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "ownQtySemantics": "Quantity, item {n}",
+  "@ownQtySemantics": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "ownPriceSemantics": "Price each in JD, item {n}",
+  "@ownPriceSemantics": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "ownDateHelp": "When did you pay?",
+  "ownDateConfirm": "Use this date",
+  "ownDateSemantics": "Date, {date}. Change date",
+  "@ownDateSemantics": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "ownScanNotice": "Nexus read this from your photo. Check each field before you save.",
+  "scanWarnLinesDropped": "Some lines couldn't be read. Add anything that's missing.",
+  "scanWarnTotalMismatch": "The photo's total is {modelTotal} JD, but the lines add up to {total} JD. Check the prices.",
+  "@scanWarnTotalMismatch": {
+    "placeholders": {
+      "modelTotal": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "scanWarnNoDate": "No date found, so it's set to today.",
+  "scanWarnNoStore": "No shop name found. Add where you paid.",
+  "scansLeftToday": "{n, plural, =1{1 scan left today} other{{n} scans left today}}",
+  "@scansLeftToday": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "ownSaveReceipt": "Save receipt",
+  "ownAddedSnack": "{amount} JD at {store} added.",
+  "@ownAddedSnack": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "store": {
+        "type": "String"
+      }
+    }
+  },
+  "ownChangesSaved": "Changes saved.",
+  "receiptDeleted": "Receipt deleted.",
+  "ownDiscardAddTitle": "Discard this receipt?",
+  "ownDiscardAddBody": "It hasn't been saved.",
+  "ownDiscardEditTitle": "Discard your changes?",
+  "ownDiscardEditBody": "The receipt stays as it was.",
+  "ownKeepEditing": "Keep editing",
+  "ownDiscard": "Discard",
+  "ownErrWhereEmpty": "Add where you paid.",
+  "ownErrWhereLong": "Keep it to 60 characters.",
+  "ownErrCategory": "Pick a category.",
+  "ownErrNoteLong": "Keep it to 200 characters.",
+  "ownErrAmount": "Enter an amount between 0.001 and 10,000 JD.",
+  "ownErrDecimals": "Use up to 3 decimals.",
+  "ownErrItemName": "Name this item.",
+  "ownErrQty": "1 to 999.",
+  "ownErrPrice": "Enter a price.",
+  "ownErrTotal": "A receipt can total at most 10,000 JD.",
+  "ownSaveFailed": "Couldn't save the receipt. Try again.",
+  "ownDeleteFailed": "Couldn't delete the receipt. Try again.",
+  "ownTag": "Added by you",
+  "ownAmountOnly": "Amount only. No items added.",
+  "ownDescriptionLabel": "DESCRIPTION",
+  "ownDetailFooter": "You added this receipt. It counts in your spending and budgets. Points come from Nexus stores.",
+  "deleteReceiptTooltip": "Delete receipt",
+  "deleteReceiptTitle": "Delete this receipt?",
+  "deleteReceiptBody": "{amount} JD at {store} leaves your archive, Trends and budgets. This can't be undone.",
+  "@deleteReceiptBody": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "store": {
+        "type": "String"
+      }
+    }
+  },
+  "deleteAction": "Delete"
 }

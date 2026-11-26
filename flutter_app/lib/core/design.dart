@@ -319,6 +319,9 @@ IconData categoryIcon(String category) {
     case 'Pharmacy':    return Icons.medical_services_outlined;
     case 'Clothing':    return Icons.checkroom_outlined;
     case 'Electronics': return Icons.devices_other_outlined;
+    case 'Services':    return Icons.handyman_outlined;
+    case 'Bills':       return Icons.request_quote_outlined;
+    case 'Other':       return Icons.category_outlined;
     default:            return Icons.receipt_long_outlined;
   }
 }

@@ -41,6 +41,10 @@ class AppColors {
   static const tide3 = Color(0xFF364989);
   static const tide4 = Color(0xFFB2D3EB);
   static const tide5 = Color(0xFFCDDFEF);
+  // Phase 13: the three categories own receipts add (design 0.1).
+  static const tide6 = Color(0xFF8E8FDB); // Services, iris
+  static const tide7 = Color(0xFF5CC3D6); // Bills, aqua
+  static const tide8 = Color(0xFFA9AAB6); // Other, slate (same value as dotted, but data)
   static const pageAi      = tide4;
   static const pageBudgets = tide5;
   static const pageVerify  = tide2;
@@ -86,8 +90,25 @@ class CategoryColors {
     'Pharmacy':    AppColors.tide3,
     'Clothing':    AppColors.tide4,
     'Electronics': AppColors.tide5,
+    'Services':    AppColors.tide6,
+    'Bills':       AppColors.tide7,
+    'Other':       AppColors.tide8,
   };
 
   /// Colour for [category], muted for unknown ones.
   static Color of(String category) => map[category] ?? AppColors.textMuted;
+
+  /// Readable text on a [category] ground: white on the two dark blues
+  /// (Supermarket, Pharmacy), ink on the rest (design 0.2).
+  static Color onColor(String category) {
+    final c = of(category);
+    return c == AppColors.tide1 || c == AppColors.tide3 ? Colors.white : AppColors.ink;
+  }
 }
+
+/// Every category in the server's order (backend lib/categories.js); stores
+/// use the first five, receipts the user adds can use all eight.
+const allCategories = [
+  'Supermarket', 'Food', 'Pharmacy', 'Clothing', 'Electronics', 'Services', 'Bills', 'Other',
+];
+

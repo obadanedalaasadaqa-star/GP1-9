@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'ai_models.dart';
 import 'budget_models.dart';
@@ -64,6 +65,10 @@ class ApiException implements Exception {
   final int? waitSeconds;
   ApiException(this.message, {this.statusCode, this.fromServer = false, this.code,
       this.waitSeconds});
+
+  /// No answer at all: a timeout (`apiWaking`) or a connection error
+  /// (`apiUnreachable`). Not a server reply, and not the Face ID lock.
+  bool get isNoConnection => statusCode == null && !fromServer && this is! SessionLockedException;
   @override
   String toString() => message;
 }
@@ -615,6 +620,57 @@ class ApiClient {
       // No internet, DNS failure, connection reset, ...
       return _fromCache(from, to);
     }
+  }
+
+  // ── Own receipts (Phase 13) ────────────────────────────────────
+  /// One request with the usual connection rules: a timeout throws
+  /// `apiWaking`, any other connection error `apiUnreachable`. Neither the
+  /// body nor a photo ever goes into an exception (C2).
+  static Future<http.Response> _send(Future<http.Response> Function() call,
+      [Duration timeout = _kTimeout]) async {
+    try {
+      return await call().timeout(timeout, onTimeout: () => throw ApiException(_kWaking));
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException(_kUnreachable);
+    }
+  }
+
+  static Uri _ownUri([String? id]) =>
+      Uri.parse('${AppConfig.baseUrl}/user/receipts${id == null ? '' : '/${Uri.encodeComponent(id)}'}');
+
+  /// POST /user/receipts: a receipt the user adds himself. Returns it as saved.
+  static Future<Receipt> createOwnReceipt(Map<String, dynamic> json) async {
+    final headers = await _headers(auth: true);
+    final res = await _send(() => http.post(_ownUri(), headers: headers, body: jsonEncode(json)));
+    return Receipt.fromJson(_parse(res));
+  }
+
+  /// PATCH /user/receipts/:id: replaces the editable fields of an own receipt.
+  static Future<Receipt> updateOwnReceipt(String id, Map<String, dynamic> json) async {
+    final headers = await _headers(auth: true);
+    final res = await _send(() => http.patch(_ownUri(id), headers: headers, body: jsonEncode(json)));
+    return Receipt.fromJson(_parse(res));
+  }
+
+  /// DELETE /user/receipts/:id (204, no body).
+  static Future<void> deleteOwnReceipt(String id) async {
+    final headers = await _headers(auth: true);
+    final res = await _send(() => http.delete(_ownUri(id), headers: headers));
+    if (res.statusCode >= 400) _parse(res);
+  }
+
+  /// POST /ai/receipt-scan with the raw JPEG. Returns the server's
+  /// `{ draft, scansLeft }`. Errors carry the server's `code` (or only a
+  /// status for 413 / a code-less 415). Nothing here keeps the bytes.
+  static Future<Map<String, dynamic>> scanReceipt(Uint8List bytes) async {
+    final headers = {...await _headers(auth: true), 'Content-Type': 'image/jpeg'};
+    final res = await _send(
+      () => http.post(Uri.parse('${AppConfig.baseUrl}/ai/receipt-scan'), headers: headers, body: bytes),
+      _kInsightTimeout, // above the server's 30 s
+    );
+    return _parse(res);
   }
 
   static Future<ReceiptsResult> _fromCache(DateTime? from, DateTime? to) async {

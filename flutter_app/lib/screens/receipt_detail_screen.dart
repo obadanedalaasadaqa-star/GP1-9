@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../core/ai_chat_session.dart';
+import '../core/api_client.dart';
+import '../core/offline_cache.dart';
 import '../core/realtime_service.dart';
 import '../core/constants.dart';
 import '../core/design.dart';
@@ -9,11 +11,14 @@ import '../core/formatting.dart';
 import '../core/l10n.dart';
 import '../core/money.dart';
 import '../core/receipt_model.dart';
+import '../widgets/own_receipt_tag.dart';
 import 'ai_screen.dart';
+import 'own_receipt_form_screen.dart';
 
 /// Full receipt: store, date and time, every item with its price, and the total.
-/// Opened by tapping a receipt on Home or in the Archive.
-class ReceiptDetailScreen extends StatelessWidget {
+/// Opened by tapping a receipt on Home or in the Archive. Receipts the user
+/// added himself (Phase 13) can be edited and deleted here.
+class ReceiptDetailScreen extends StatefulWidget {
   final Receipt receipt;
   const ReceiptDetailScreen({super.key, required this.receipt});
 
@@ -50,14 +55,78 @@ class ReceiptDetailScreen extends StatelessWidget {
   }
 
   @override
+  State<ReceiptDetailScreen> createState() => _ReceiptDetailScreenState();
+}
+
+class _ReceiptDetailScreenState extends State<ReceiptDetailScreen> {
+  late Receipt receipt = widget.receipt;
+  bool _deleting = false;
+
+  static String formatUnitPrice(double v) => ReceiptDetailScreen.formatUnitPrice(v);
+
+  Future<void> _edit() async {
+    final saved = await OwnReceiptFormScreen.open(context, edit: receipt);
+    if (saved != null && mounted) setState(() => receipt = saved);
+  }
+
+  Future<void> _delete() async {
+    if (_deleting) return;
+    final nx = Nx.of(context);
+    final l = context.l10n;
+    // Clip the raw name first, then isolate it (design 15.1).
+    final body = l.deleteReceiptBody(formatJd(receipt.totalAmount), context.asSent(clipName(receipt.storeName)));
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l.deleteReceiptTitle),
+        content: Text(body, key: const ValueKey('delete-receipt-body')),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(l.cancel)),
+          TextButton(
+            key: const ValueKey('receipt-delete-confirm'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(l.deleteAction, style: NxType.body(14, color: nx.danger, weight: FontWeight.w700)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final realtime = context.read<RealtimeService?>();
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    final gen = OfflineCache.generation;
+    setState(() => _deleting = true);
+    try {
+      await ApiClient.deleteOwnReceipt(receipt.id);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() => _deleting = false);
+      // The server's words (404, 500) or the no-connection text; else ours.
+      final text = e.fromServer ? context.asSent(e.message) : e.isNoConnection ? e.message : l.ownDeleteFailed;
+      messenger.showSnackBar(SnackBar(content: Text(text)));
+      return;
+    }
+    try {
+      await OfflineCache.removeReceipt(receipt.id, generation: gen);
+    } catch (_) {
+      // Best effort: the next load replaces the cache anyway.
+    }
+    realtime?.bumpRefresh();
+    navigator.pop();
+    messenger.showSnackBar(SnackBar(content: Text(l.receiptDeleted)));
+  }
+
+  @override
   Widget build(BuildContext context) {
     final nx        = Nx.of(context);
     final l10n      = context.l10n;
     final fmt       = context.fmt;
     final arabic    = context.isArabic;
+    final own       = receipt.isOwn;
     final catColor  = CategoryColors.of(receipt.category);
-    final onPage    = catColor == AppColors.cobalt ? Colors.white : AppColors.ink;
+    final onPage    = CategoryColors.onColor(receipt.category);
     final lines     = receipt.lineItems;
+    final amountOnly = lines == null && receipt.items.isEmpty;
     final itemCount = lines == null
         ? receipt.items.length
         : lines.fold<int>(0, (s, l) => s + l.qty);
@@ -84,7 +153,25 @@ class ReceiptDetailScreen extends StatelessWidget {
                       style: NxType.mono(13, color: onPage,
                         weight: FontWeight.w500)),
                   ),
-                  const SizedBox(width: 44),
+                  if (own)
+                    Tooltip(
+                      message: l10n.deleteReceiptTooltip,
+                      child: Pressable(
+                        key: const ValueKey('receipt-delete'),
+                        onTap: _deleting ? null : _delete,
+                        child: Container(
+                          width: 44, height: 44,
+                          decoration: BoxDecoration(shape: BoxShape.circle,
+                            border: Border.all(color: onPage, width: 2)),
+                          child: _deleting
+                              ? Center(child: SizedBox(width: 18, height: 18,
+                                  child: CircularProgressIndicator(strokeWidth: 2.5, color: onPage)))
+                              : Icon(Icons.delete_outline_rounded, size: 22, color: onPage),
+                        ),
+                      ),
+                    )
+                  else
+                    const SizedBox(width: 44),
                 ],
               ),
             ),
@@ -134,19 +221,32 @@ class ReceiptDetailScreen extends StatelessWidget {
                                               key: const ValueKey('receipt-category-line'),
                                               style: NxType.mono(12, color: muted,
                                                 letterSpacing: 0.5)),
+                                            if (own) ...[
+                                              const SizedBox(height: 6),
+                                              const OwnReceiptTag(color: ink),
+                                            ],
                                           ],
                                         ),
                                       ),
                                     ],
                                   ),
                                   const SizedBox(height: 10),
-                                  Text(fmt.dateTime(receipt.date),
+                                  // Own receipts: no time of day (the user picked a day).
+                                  Text(own ? fmt.weekdayDate(receipt.date) : fmt.dateTime(receipt.date),
                                     style: NxType.mono(12, color: ink)),
                                   const SizedBox(height: 2),
                                   Text(l10n.receiptNumber(
                                       context.ltr(receipt.id.split('-').first.toUpperCase())),
                                     style: NxType.mono(12, color: muted,
                                       letterSpacing: 0.5)),
+                                  if (own && receipt.note != null) ...[
+                                    const SizedBox(height: 10),
+                                    Text(l10n.ownDescriptionLabel, style: NxType.label(muted)),
+                                    const SizedBox(height: 4),
+                                    Text(context.asSent(receipt.note!),
+                                      key: const ValueKey('receipt-note'),
+                                      style: NxType.body(13.5, color: ink, height: 1.4)),
+                                  ],
                                   const SizedBox(height: 14),
                                   const DashedRule(color: ink),
                                   const SizedBox(height: 14),
@@ -160,6 +260,9 @@ class ReceiptDetailScreen extends StatelessWidget {
                                             '${l10n.unitSuffix}',
                                         amount: '${formatJd(l.lineTotal)}${l10n.unitSuffix}',
                                       )
+                                  else if (own && receipt.items.isEmpty)
+                                    Text(l10n.ownAmountOnly,
+                                      style: NxType.mono(12.5, color: muted))
                                   else ...[
                                     if (receipt.items.isEmpty)
                                       Text(l10n.noItemsListed,
@@ -182,10 +285,14 @@ class ReceiptDetailScreen extends StatelessWidget {
                                   // ── Totals ─────────────────────────────
                                   Row(
                                     children: [
-                                      Text(l10n.totalLabel, style: NxType.label(muted)),
-                                      Text(l10n.itemsCount(itemCount),
-                                        style: NxType.mono(12, color: muted,
-                                          letterSpacing: 0)),
+                                      if (own && amountOnly)
+                                        Text(l10n.totalLabelPlain, style: NxType.label(muted))
+                                      else ...[
+                                        Text(l10n.totalLabel, style: NxType.label(muted)),
+                                        Text(l10n.itemsCount(itemCount),
+                                          style: NxType.mono(12, color: muted,
+                                            letterSpacing: 0)),
+                                      ],
                                     ],
                                   ),
                                   const SizedBox(height: 2),
@@ -214,16 +321,24 @@ class ReceiptDetailScreen extends StatelessWidget {
                                     ),
                                   ),
                                   const SizedBox(height: 16),
-                                  SizedBox(
-                                    height: 38,
-                                    child: CustomPaint(
-                                      painter: _BarcodePainter(receipt.id)),
-                                  ),
-                                  const SizedBox(height: 10),
-                                  Text(l10n.receiptFooter,
-                                    textAlign: TextAlign.center,
-                                    style: NxType.mono(12, color: muted,
-                                      letterSpacing: 3)),
+                                  if (own)
+                                    // The barcode and the till footer are about stores.
+                                    Text(l10n.ownDetailFooter,
+                                      key: const ValueKey('own-detail-footer'),
+                                      textAlign: TextAlign.center,
+                                      style: NxType.body(12.5, color: muted, height: 1.4))
+                                  else ...[
+                                    SizedBox(
+                                      height: 38,
+                                      child: CustomPaint(
+                                        painter: _BarcodePainter(receipt.id)),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Text(l10n.receiptFooter,
+                                      textAlign: TextAlign.center,
+                                      style: NxType.mono(12, color: muted,
+                                        letterSpacing: 3)),
+                                  ],
                                 ],
                               ),
                             ),
@@ -269,11 +384,19 @@ class ReceiptDetailScreen extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 10),
-                  OutlinedButton(
-                    onPressed: () => Navigator.of(context).maybePop(),
-                    style: NxButtonStyle.outline(nx, color: onPage),
-                    child: Text(l10n.done),
-                  ),
+                  if (own)
+                    OutlinedButton(
+                      key: const ValueKey('receipt-edit'),
+                      onPressed: _edit,
+                      style: NxButtonStyle.outline(nx, color: onPage),
+                      child: Text(l10n.edit),
+                    )
+                  else
+                    OutlinedButton(
+                      onPressed: () => Navigator.of(context).maybePop(),
+                      style: NxButtonStyle.outline(nx, color: onPage),
+                      child: Text(l10n.done),
+                    ),
                 ],
               ),
             ),

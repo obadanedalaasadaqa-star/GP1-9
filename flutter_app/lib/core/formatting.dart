@@ -113,12 +113,21 @@ class Fmt {
   String? pointsSemantics(int n) => isArabic ? pointsText(n) : null;
 }
 
-/// The five known categories in the current language; others as sent.
+/// The eight known categories in the current language; others as sent.
 String categoryLabel(AppLocalizations l, String key) => switch (key) {
       'Supermarket' => l.categorySupermarket,
       'Food' => l.categoryFood,
       'Pharmacy' => l.categoryPharmacy,
       'Clothing' => l.categoryClothing,
       'Electronics' => l.categoryElectronics,
+      'Services' => l.categoryServices,
+      'Bills' => l.categoryBills,
+      'Other' => l.categoryOther,
       _ => key,
     };
+
+/// A raw store name cut to [max] characters + "…" for a sentence (snackbar,
+/// dialog). Cut by grapheme, so no emoji or harakah is split. Clip first,
+/// then isolate: never clip an asSent string (its closing mark would go).
+String clipName(String s, [int max = 24]) =>
+    s.characters.length <= max ? s : '${s.characters.take(max)}…';

@@ -1,3 +1,6 @@
 /* Usage text only (Phase 14, design 6.4). The Home Screen name stays Latin. */
 "NSFaceIDUsageDescription" = "يستخدم Nexus خاصية Face ID لفتح الدخول المحفوظ على هذا الـ iPhone.";
 "CFBundleDisplayName" = "Nexus";
+/* Receipt scan (Phase 13). */
+"NSCameraUsageDescription" = "يستخدم Nexus الكاميرا لمسح إيصال لإضافته. لا يحفظ Nexus الصورة.";
+"NSPhotoLibraryUsageDescription" = "يقرأ Nexus صورة الإيصال المختارة لملء إيصال جديد. لا يحفظ Nexus الصورة.";
