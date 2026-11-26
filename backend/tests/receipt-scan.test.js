@@ -207,6 +207,21 @@ describe('POST /api/ai/receipt-scan', () => {
     expect(draft.warnings).toEqual(expect.arrayContaining(['lines_dropped']));
   }, SLOW);
 
+  test('S7b service and tax lines make the total match the printed total', async () => {
+    const u = await verified();
+    const items = [
+      { name: 'Burger', qty: 1, unitPrice: 12.5 }, { name: 'Fries', qty: 2, unitPrice: 3.125 },
+      { name: 'Cola', qty: 2, unitPrice: 2 }, { name: 'Salad', qty: 1, unitPrice: 8 },
+      { name: 'SERVICE', qty: 1, unitPrice: 1.54 }, { name: 'TAX 8 %', qty: 1, unitPrice: 2.58 },
+    ];
+    ai.next(() => json({ ...SCAN_DRAFT, items, total: 34.87 }));
+    const { draft } = (await scanReq(u)).body;
+    expect(draft.items).toHaveLength(6);
+    expect(draft.totalAmount).toBe(34.87);
+    expect(draft.modelTotal).toBe(34.87);
+    expect(draft.warnings).not.toContain('total_mismatch');
+  }, SLOW);
+
   test('S8 AI failures map to codes; tokens are recorded after a failed call', async () => {
     const u = await verified();
     ai.next(() => { throw Anthropic.APIError.generate(429, { error: { type: 'x', message: 'm' } }, 'm', new Headers()); });

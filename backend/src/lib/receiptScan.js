@@ -22,6 +22,9 @@ const SCAN_SYSTEM = [
     + 'the digits 0-9, even if the receipt prints Arabic-Indic digits. The date is YYYY-MM-DD, or "" if none is printed.',
   `Pick the category only from: ${ALL_CATEGORIES.join(', ')}.`,
   'qty is the whole number of units; unitPrice is the price of one unit; total is the printed total, or 0 if none.',
+  'Also return each service charge, tax or VAT, delivery or similar fee printed after the items as its own line '
+    + 'with qty 1 and unitPrice the printed charge amount, the name copied as printed (e.g. "SERVICE", "TAX 8 %"), '
+    + 'so the lines add up to the printed total. Never return a sub-total or the total itself as a line.',
   'Answer isReceipt: false when the image is not a receipt or bill.',
 ].join('\n');
 

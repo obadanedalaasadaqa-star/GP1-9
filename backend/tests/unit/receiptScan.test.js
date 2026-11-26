@@ -1,5 +1,5 @@
 // U7-U9 (Phase 13): the scan helpers.
-const { sniffImage, parseScanDraft, SCAN_SCHEMA } = require('../../src/lib/receiptScan');
+const { sniffImage, parseScanDraft, SCAN_SCHEMA, SCAN_SYSTEM } = require('../../src/lib/receiptScan');
 const { makeJpeg, makePng } = require('../images');
 
 const NOW = new Date('2026-11-20T10:00:00.000Z');
@@ -40,6 +40,10 @@ describe('U8 parseScanDraft', () => {
       expect(draft({ date }).warnings).toContain('no_date');
     }
     expect(draft({ storeName: '  ' }).warnings).toContain('no_store');
+  });
+  test('the prompt asks for service, tax and fees as lines, never sub-totals', () => {
+    expect(SCAN_SYSTEM).toMatch(/service charge, tax or VAT, delivery or similar fee printed after the items as its own line/);
+    expect(SCAN_SYSTEM).toMatch(/so the lines add up to the printed total\. Never return a sub-total or the total itself as a line\./);
   });
   test('an Arabic store name passes unchanged; no lines → amount', () => {
     expect(draft({ storeName: 'مخبز السلام' }).storeName).toBe('مخبز السلام');
