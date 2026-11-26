@@ -54,7 +54,9 @@ async function linkIdentity(provider, claims, user, { markVerified }) {
   }, { maxWait: 10_000, timeout: 15_000 });
 }
 
-async function createAccount(provider, claims) {
+// language: 'en' or 'ar' (the reqLang constant), stored on a NEW account
+// only; link and sign-in never change it (A6).
+async function createAccount(provider, claims, language = 'en') {
   const firstName = nameOrEmpty(claims.givenName) || 'Nexus';
   const lastName = nameOrEmpty(claims.familyName) || 'member';
   // A hash of random bytes nobody ever sees: no password can match it.
@@ -71,12 +73,13 @@ async function createAccount(provider, claims) {
       lastName,
       name: `${firstName} ${lastName}`,
       serialNumber: generateSerial(),
+      language: language === 'ar' ? 'ar' : 'en',
       identities: { create: { provider, subject: claims.subject, email: claims.email } },
     },
   });
 }
 
-async function applyRules(provider, claims, password) {
+async function applyRules(provider, claims, password, language) {
   // L0
   if (claims.emailVerified !== true) return { refuse: 'email_unverified' };
 
@@ -122,19 +125,19 @@ async function applyRules(provider, claims, password) {
   // L4. findUserByEmail finds nothing when two older rows differ only in
   // letter case; /register refuses such an address too (emailTaken).
   if (await emailTaken(claims.email)) return { refuse: 'email_taken' };
-  const user = await createAccount(provider, claims);
+  const user = await createAccount(provider, claims, language);
   return { user, created: true, linked: false };
 }
 
-async function findOrLinkOrCreate(provider, claims, { password } = {}) {
+async function findOrLinkOrCreate(provider, claims, { password, language } = {}) {
   try {
-    return await applyRules(provider, claims, password);
+    return await applyRules(provider, claims, password, language);
   } catch (err) {
     // Two first sign-ins at once (same subject or same email): the second
     // finds the first one's rows on the next pass (L1 or L2). After a reset
     // during the link, the next pass compares against the new hash.
     if (err?.code !== 'P2002' && !(err instanceof LinkStale)) throw err;
-    return applyRules(provider, claims, password);
+    return applyRules(provider, claims, password, language);
   }
 }
 

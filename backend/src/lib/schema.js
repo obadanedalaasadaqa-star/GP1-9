@@ -218,6 +218,28 @@ async function ensureSchema() {
   `);
   console.log('   DB: nexus_users passwordSet column ready');
 
+  // The language of the user's emails (Phase 14): 'en' or 'ar'. Every
+  // existing row gets 'en', what it gets today. The CHECK is added by name
+  // only when missing, so it never stacks up on restarts.
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE nexus_users
+      ADD COLUMN IF NOT EXISTS language TEXT NOT NULL DEFAULT 'en';
+  `);
+  await prisma.$executeRawUnsafe(`
+    DO $$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+         WHERE conname = 'nexus_users_language_check'
+           AND conrelid = 'nexus_users'::regclass
+      ) THEN
+        ALTER TABLE nexus_users
+          ADD CONSTRAINT nexus_users_language_check CHECK (language IN ('en', 'ar'));
+      END IF;
+    END $$;
+  `);
+  console.log('   DB: nexus_users language column ready');
+
   // Outside sign-in identities (Google now, Apple later): one row per user and
   // provider. subject is the provider's stable user id ("sub"); it and email
   // are personal data and are never returned or logged.

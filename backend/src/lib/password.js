@@ -19,4 +19,8 @@ function passwordError(password) {
   return `Password must contain ${list}.`;
 }
 
-module.exports = { passwordError };
+// The rule words, in order (lib/i18n/errorsAr.js builds every Arabic
+// "Password must contain …" from them).
+const RULE_TEXTS = Object.freeze(RULES.map((r) => r.text));
+
+module.exports = { passwordError, RULE_TEXTS };

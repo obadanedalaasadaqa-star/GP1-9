@@ -1,5 +1,6 @@
 // Spending reports: the period rules, the numbers (always computed by the
 // server), the facts sent to Claude and the checks on its text.
+const { localizePrompt } = require('./i18n/aiLang');
 const spendingQueries = require('./spendingQueries');
 const { shapeStats, round3 } = require('./stats');
 const { createMessage, AI_MODEL } = require('./ai');
@@ -230,10 +231,15 @@ function parseReport(response, facts) {
  * The AI text for the report facts: { headline, narrative, tips, model, usage }.
  * A parse/guard failure is an AiError carrying the usage of the paid call.
  */
-async function generateReportText(aiClient, facts) {
+/** The report prompt in [lang] ('en' is REPORT_SYSTEM, byte for byte). */
+function systemFor(lang = 'en') {
+  return localizePrompt(REPORT_SYSTEM, lang);
+}
+
+async function generateReportText(aiClient, facts, lang = 'en') {
   const res = await createMessage(aiClient, {
     max_tokens: 4000, // thinking counts against it
-    system: REPORT_SYSTEM,
+    system: systemFor(lang),
     messages: [{ role: 'user', content: JSON.stringify(facts) }],
     output_config: { effort: 'low', format: { type: 'json_schema', schema: REPORT_SCHEMA } },
   }, { timeout: 20000, maxRetries: 1 });
@@ -248,5 +254,5 @@ async function generateReportText(aiClient, facts) {
 
 module.exports = {
   MIN_RECEIPTS, ERR, resolvePeriod, buildReportNumbers, buildReportFacts,
-  REPORT_SYSTEM, REPORT_SCHEMA, parseReport, generateReportText,
+  REPORT_SYSTEM, REPORT_SCHEMA, parseReport, generateReportText, systemFor,
 };

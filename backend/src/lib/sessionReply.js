@@ -16,6 +16,7 @@ const SAFE_USER_SELECT = {
   weeklySummaryEmails: true,
   loginTwoFactor: true,
   passwordSet: true,
+  language: true,
 };
 
 // Only the SAFE_USER_SELECT fields of a full user row.

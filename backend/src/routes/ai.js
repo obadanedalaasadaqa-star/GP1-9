@@ -5,7 +5,10 @@ const mailer = require('../lib/mailer');
 const spendingQueries = require('../lib/spendingQueries');
 const { parseBounds, shapeStats } = require('../lib/stats');
 const { factsHash } = require('../lib/aiFormat');
-const { AI_MODEL, aiErrorResponse, generateInsight } = require('../lib/ai');
+const { AI_MODEL, aiErrorResponse, generateInsight, TEXTS } = require('../lib/ai');
+const { reqLang } = require('../lib/lang');
+const { localizeReportAi } = require('../lib/i18n/localizeErrors');
+const { NO_RECEIPTS_ANSWER_AR } = require('../lib/i18n/aiLang');
 const { MIN_RECEIPTS, buildFacts } = require('../lib/insight');
 const { answerQuestion } = require('../lib/aiChat');
 const { KINDS, takeQuota, recordTokens } = require('../lib/aiUsage');
@@ -30,6 +33,17 @@ const INSIGHT_CAP_TEXT = "You've reached today's limit of new insights. Try agai
 const VERIFY_INSIGHT_TEXT = 'Verify your email to get AI insights.';
 const VERIFY_CHAT_TEXT = 'Verify your email to use Ask AI.';
 const VERIFY_REPORT_TEXT = 'Verify your email to get the AI summary.';
+const REPORT_FAILED_TEXT = 'Could not write the AI summary this time.';
+const REPORT_NOT_SET_UP_TEXT = 'AI summary is not set up on this server.';
+// The seven distinct report ai.error texts (Phase 14, P1): GET /ai/report
+// translates exactly these through localizeReportAi in Arabic.
+const REPORT_AI_ERRORS = Object.freeze([...new Set([
+  REPORT_FAILED_TEXT,
+  TEXTS.report.failed, TEXTS.report.busy, TEXTS.report.slow,
+  REPORT_CAP_TEXT,
+  REPORT_NOT_SET_UP_TEXT,
+  VERIFY_REPORT_TEXT,
+])]);
 // Thrown inside the shared insight promise when the daily cap is reached.
 const INSIGHT_CAP = Symbol('insight cap');
 
@@ -90,13 +104,15 @@ module.exports = function aiRoutes(limiters, { getAiClient, caps: capOverrides }
       }
 
       const facts = buildFacts(periods, new Date());
-      // From the requested model, never from response.model.
-      const hash = factsHash(facts, AI_MODEL(), 'insight');
+      // From the requested model, never from response.model. The language is
+      // the reqLang constant (E3): 'ar-JO' and 'ar-EG' share one entry.
+      const lang = reqLang(req);
+      const hash = factsHash(facts, AI_MODEL(), 'insight', undefined, lang);
       const saved = await prisma.aiInsight.findUnique({ where: { userId: req.userId } });
       if (isFresh(saved, hash)) return res.json(insightReply(saved, true));
       if (!req.emailVerified) return res.status(403).json({ error: VERIFY_INSIGHT_TEXT });
 
-      res.locals.insight = { facts, hash };
+      res.locals.insight = { facts, hash, lang };
       next();
     } catch (err) {
       console.error('[ai/insight]', err);
@@ -108,7 +124,7 @@ module.exports = function aiRoutes(limiters, { getAiClient, caps: capOverrides }
     try {
       const client = getAiClient();
       if (!client) return res.status(503).json({ error: 'AI insights are not set up on this server.' });
-      const { facts, hash } = res.locals.insight;
+      const { facts, hash, lang } = res.locals.insight;
       const userId = req.userId;
       const key = `${userId}:${hash}`;
 
@@ -130,7 +146,7 @@ module.exports = function aiRoutes(limiters, { getAiClient, caps: capOverrides }
             const started = Date.now();
             let out;
             try {
-              out = await generateInsight(client, facts);
+              out = await generateInsight(client, facts, lang);
             } catch (err) {
               await recordTokens(userId, KINDS.insight, err?.usage); // never throws
               throw err;
@@ -186,7 +202,8 @@ module.exports = function aiRoutes(limiters, { getAiClient, caps: capOverrides }
       if (!getAiClient()) return res.status(503).json({ error: 'Ask AI is not set up on this server.' });
 
       if (await spendingQueries.countReceipts(req.userId) === 0) {
-        return res.json({ answer: NO_RECEIPTS_ANSWER, toolsUsed: [], remainingToday: null, chart: null });
+        const answer = reqLang(req) === 'ar' ? NO_RECEIPTS_ANSWER_AR : NO_RECEIPTS_ANSWER;
+        return res.json({ answer, toolsUsed: [], remainingToday: null, chart: null });
       }
       if (!req.emailVerified) return res.status(403).json({ error: VERIFY_CHAT_TEXT });
       res.locals.chat = { question, history, tz };
@@ -212,7 +229,9 @@ module.exports = function aiRoutes(limiters, { getAiClient, caps: capOverrides }
       let result = null;
       let failure = null;
       try {
-        result = await answerQuestion(client, { userId: req.userId, tz, history, question, now: new Date() });
+        result = await answerQuestion(client, {
+          userId: req.userId, tz, history, question, now: new Date(), lang: reqLang(req),
+        });
       } catch (err) {
         failure = err;
       }
@@ -256,7 +275,7 @@ module.exports = function aiRoutes(limiters, { getAiClient, caps: capOverrides }
     const mapped = aiErrorResponse(err, 'report');
     if (!mapped) {
       console.error('[ai/report]', err);
-      return { status: 'unavailable', error: 'Could not write the AI summary this time.' };
+      return { status: 'unavailable', error: REPORT_FAILED_TEXT };
     }
     console.log(`[ai/report] failed reason=${mapped.reason}`);
     return { status: 'unavailable', error: mapped.error };
@@ -284,7 +303,7 @@ module.exports = function aiRoutes(limiters, { getAiClient, caps: capOverrides }
 
   // The AI part of a report, shared by parallel identical requests. Only the
   // request that starts it takes a daily slot. Never a detached "finally" chain on p.
-  function reportAi(client, userId, r, facts, hash) {
+  function reportAi(client, userId, r, facts, hash, lang = 'en') {
     const key = `${userId}:${r.rangeKey}:${hash}`;
     let p = reportInFlight.get(key);
     if (p) return p;
@@ -298,7 +317,7 @@ module.exports = function aiRoutes(limiters, { getAiClient, caps: capOverrides }
         let usage = null;
         try {
           const started = Date.now();
-          const out = await generateReportText(client, facts);
+          const out = await generateReportText(client, facts, lang);
           usage = out.usage;
           console.log(`[ai/report] generated user=${userId} period=${r.period} model=${out.model} ` +
             `in=${out.usage.input} out=${out.usage.output} ${Date.now() - started}ms`);
@@ -322,10 +341,11 @@ module.exports = function aiRoutes(limiters, { getAiClient, caps: capOverrides }
   // newAi false only a fresh saved AI text is used and Claude is never
   // called (the email path: fast, and no second paid call). verified false:
   // no new AI text either (a saved one is still shown).
-  async function buildReport(userId, r, tz, { newAi = true, verified = true } = {}) {
+  // lang: the request language (reqLang), which picks the cached text (E3).
+  async function buildReport(userId, r, tz, { newAi = true, verified = true, lang = 'en' } = {}) {
     const numbers = await buildReportNumbers(userId, r, tz);
     const facts = buildReportFacts(numbers, { soFar: r.soFar, tz });
-    const hash = factsHash(facts, AI_MODEL(), 'report');
+    const hash = factsHash(facts, AI_MODEL(), 'report', undefined, lang);
     let ai;
     if (numbers.totals.receipts < REPORT_MIN_RECEIPTS) {
       ai = { status: 'not_enough_data', receiptCount: numbers.totals.receipts, minReceipts: REPORT_MIN_RECEIPTS };
@@ -333,10 +353,10 @@ module.exports = function aiRoutes(limiters, { getAiClient, caps: capOverrides }
       const saved = await prisma.aiReport.findUnique({ where: { userId_rangeKey: { userId, rangeKey: r.rangeKey } } });
       const client = getAiClient();
       if (isFresh(saved, hash)) ai = reportReady(saved, true);
-      else if (!client) ai = { status: 'unavailable', error: 'AI summary is not set up on this server.' };
+      else if (!client) ai = { status: 'unavailable', error: REPORT_NOT_SET_UP_TEXT };
       else if (!newAi) ai = { status: 'unavailable', error: 'AI summary is not available right now.' };
       else if (!verified) ai = { status: 'unavailable', error: VERIFY_REPORT_TEXT };
-      else ai = await reportAi(client, userId, r, facts, hash);
+      else ai = await reportAi(client, userId, r, facts, hash, lang);
     }
     return { ...numbers, ai };
   }
@@ -356,7 +376,11 @@ module.exports = function aiRoutes(limiters, { getAiClient, caps: capOverrides }
     try {
       const parsed = reportParams(req.query);
       if (parsed.error) return res.status(400).json({ error: parsed.error });
-      res.json(await buildReport(req.userId, parsed.r, parsed.tz, { verified: req.emailVerified === true }));
+      const lang = reqLang(req);
+      const report = await buildReport(req.userId, parsed.r, parsed.tz, { verified: req.emailVerified === true, lang });
+      // P1: the nested ai.error in Arabic, as a new object; the shared
+      // in-flight result is never changed. English is byte-identical.
+      res.json({ ...report, ai: localizeReportAi(report.ai, lang) });
     } catch (err) {
       console.error('[ai/report]', err);
       res.status(500).json({ error: 'Failed to build report.' });
@@ -396,9 +420,12 @@ module.exports = function aiRoutes(limiters, { getAiClient, caps: capOverrides }
       }
       const { user, r, tz } = res.locals.email;
       // Reuses the AI text the user saw in the app; never a new Claude call.
-      const report = await buildReport(req.userId, r, tz, { newAi: false });
+      // The one D1 exception (Q-S2): the request language, for the hash lookup
+      // and the template; it only ever goes to the requester's own address.
+      const lang = reqLang(req);
+      const report = await buildReport(req.userId, r, tz, { newAi: false, lang });
       try {
-        await mailer.sendReportEmail(user.email, user.firstName, report, tz);
+        await mailer.sendReportEmail(user.email, user.firstName, report, tz, lang);
       } catch (err) {
         console.error('[mail] report email failed:', err.message);
         return res.status(502).json({ error: 'Could not send the email. Try again later.' });
@@ -417,3 +444,5 @@ module.exports = function aiRoutes(limiters, { getAiClient, caps: capOverrides }
 };
 
 module.exports.DEFAULT_AI_CAPS = DEFAULT_AI_CAPS;
+module.exports.REPORT_AI_ERRORS = REPORT_AI_ERRORS;
+module.exports.NO_RECEIPTS_ANSWER = NO_RECEIPTS_ANSWER;

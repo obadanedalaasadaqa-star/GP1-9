@@ -30,7 +30,7 @@ function checkBudgetAfterReceipt(receipt) {
 async function runCheck({ id, userId, category, createdAt }) {
   const rows = await prisma.$queryRaw`
     SELECT b."monthlyLimit", u."tzOffsetMinutes", u."budgetAlertEmails", u."emailVerified",
-           u.email, u."firstName"
+           u.email, u."firstName", u.language
       FROM nexus_budgets b
       JOIN nexus_users u ON u.id = b."userId"
      WHERE b."userId" = ${userId} AND b.category = ${category}
@@ -85,7 +85,7 @@ async function runCheck({ id, userId, category, createdAt }) {
 
   if (user.budgetAlertEmails && user.emailVerified) {
     try {
-      await mailer.sendBudgetAlertEmail(user.email, user.firstName, payload);
+      await mailer.sendBudgetAlertEmail(user.email, user.firstName, payload, user.language);
       await prisma.$executeRaw`
         UPDATE nexus_budget_alerts SET emailed = true
          WHERE "userId" = ${userId} AND category = ${category} AND month = ${w.month} AND level = ${level}

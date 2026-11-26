@@ -5,6 +5,7 @@ const { AiError, addUsage, numbersOk } = require('./aiFormat');
 const { CHAT_TOOLS, ToolInputError, runTool } = require('./aiTools');
 const { todayLocal, longDate } = require('./aiDates');
 const { buildChart } = require('./aiChart');
+const { localizePrompt, REFUSAL_TEXT_AR } = require('./i18n/aiLang');
 
 const MAX_CALLS = 6;           // model calls per question, including one repair
 const MAX_TOOL_RUNS = 10;      // tool executions per question, across all calls
@@ -31,6 +32,11 @@ const CHAT_SYSTEM = [
   '- Reply in plain English, at most 120 words, with no markdown and no emoji. Use digits 0-9 only.',
 ].join('\n');
 
+/** The chat prompt in [lang] ('en' is CHAT_SYSTEM, byte for byte). */
+function systemFor(lang = 'en') {
+  return localizePrompt(CHAT_SYSTEM, lang);
+}
+
 // "Today is Wednesday, 11 November 2026 (2026-11-11) in the user's time zone."
 function todayLine(now, tz) {
   return `Today is ${longDate(todayLocal(now, tz))} in the user's time zone.`;
@@ -43,11 +49,11 @@ function todayLine(now, tz) {
  * Throws AiError or an SDK error; every thrown error carries `usage` (the
  * tokens already paid) and `calls`.
  */
-async function answerQuestion(aiClient, { userId, tz, history, question, now = new Date(), queries },
+async function answerQuestion(aiClient, { userId, tz, history, question, now = new Date(), queries, lang = 'en' },
   { nowMs = Date.now } = {}) {
   const started = nowMs();
   const system = [
-    { type: 'text', text: CHAT_SYSTEM, cache_control: { type: 'ephemeral' } },
+    { type: 'text', text: systemFor(lang), cache_control: { type: 'ephemeral' } },
     { type: 'text', text: todayLine(now, tz) },
   ];
   const messages = [
@@ -74,7 +80,10 @@ async function answerQuestion(aiClient, { userId, tz, history, question, now = n
       }, { timeout: Math.min(20000, left), maxRetries: 0 });
       addUsage(usage, res.usage);
 
-      if (res.stop_reason === 'refusal') return { answer: REFUSAL_TEXT, toolsUsed, usage, calls, chart: null, refused: true };
+      if (res.stop_reason === 'refusal') {
+        const answer = lang === 'ar' ? REFUSAL_TEXT_AR : REFUSAL_TEXT;
+        return { answer, toolsUsed, usage, calls, chart: null, refused: true };
+      }
       if (res.stop_reason === 'max_tokens') throw new AiError('max_tokens');
       messages.push({ role: 'assistant', content: res.content }); // full content, thinking blocks unchanged
 
@@ -110,7 +119,7 @@ async function answerQuestion(aiClient, { userId, tz, history, question, now = n
       if (numbersOk(answer, sources, { smallMax: 31, years: true })) {
         let chart = null;
         try {
-          chart = buildChart(runs);
+          chart = buildChart(runs, lang);
         } catch (err) { // the chart is optional; never lose a paid answer over it
           console.error('[ai/chat] chart', err && err.message);
         }
@@ -131,5 +140,5 @@ async function answerQuestion(aiClient, { userId, tz, history, question, now = n
 
 module.exports = {
   MAX_CALLS, MAX_TOOL_RUNS, DEADLINE_MS, MAX_ANSWER, CHAT_EFFORT, TOO_MANY_LOOKUPS,
-  REFUSAL_TEXT, REPAIR_TEXT, CHAT_SYSTEM, todayLine, answerQuestion,
+  REFUSAL_TEXT, REPAIR_TEXT, CHAT_SYSTEM, todayLine, answerQuestion, systemFor,
 };

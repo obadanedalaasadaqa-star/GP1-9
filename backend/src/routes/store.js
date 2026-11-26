@@ -33,7 +33,7 @@ module.exports = function storeRoutes(limiters) {
         WITH u AS (
           UPDATE nexus_users SET "loyaltyPoints" = "loyaltyPoints" + ${pointsEarned}::int, "updatedAt" = NOW()
            WHERE "serialNumber" = ${parsed.serial}
-           RETURNING id, "firstName", email, "emailVerified", "loyaltyPoints"
+           RETURNING id, "firstName", email, "emailVerified", "loyaltyPoints", language
         ), r AS (
           INSERT INTO nexus_receipts ("userId", "storeId", "storeName", category, "totalAmount", items, "lineItems", "pointsEarned")
           SELECT u.id, ${store.id}, ${store.name}, ${store.category}, ${parsed.totalAmount}::float8,
@@ -42,7 +42,8 @@ module.exports = function storeRoutes(limiters) {
           RETURNING *
         )
         SELECT r.*, u."firstName" AS "customerFirstName", u.email AS "customerEmail",
-               u."emailVerified" AS "customerEmailVerified", u."loyaltyPoints" AS "customerLoyaltyPoints"
+               u."emailVerified" AS "customerEmailVerified", u."loyaltyPoints" AS "customerLoyaltyPoints",
+               u.language AS "customerLanguage"
           FROM u JOIN r ON r."userId" = u.id`;
       row = rows[0];
     } catch (err) {
@@ -69,6 +70,7 @@ module.exports = function storeRoutes(limiters) {
       firstName: row.customerFirstName,
       email: row.customerEmail,
       emailVerified: row.customerEmailVerified,
+      language: row.customerLanguage, // for the email only (A5)
     };
 
     // The receipt is saved: from here on nothing may turn it into an error
@@ -100,7 +102,7 @@ module.exports = function storeRoutes(limiters) {
           totalAmount: receipt.totalAmount,
           pointsEarned: receipt.pointsEarned,
           createdAt: receipt.createdAt,
-        }))
+        }, user.language))
         .catch((err) => console.error('[store/receipts] email copy failed', err.message));
     }
 

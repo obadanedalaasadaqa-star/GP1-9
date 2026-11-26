@@ -36,7 +36,7 @@ async function runWeeklySummaries({ now = new Date(), userIds, force = false, li
     ? Prisma.sql`AND id = ANY(${userIds})`
     : Prisma.sql`AND email NOT LIKE ${'%@nexus.test'}`;
   const users = await prisma.$queryRaw`
-    SELECT id, email, "firstName", "tzOffsetMinutes", "weeklySummarySentWeek"
+    SELECT id, email, "firstName", "tzOffsetMinutes", "weeklySummarySentWeek", language
       FROM nexus_users
      WHERE "weeklySummaryEmails" AND "emailVerified" ${scope}
      ORDER BY "weeklySummarySentWeek" ASC NULLS FIRST, id
@@ -75,8 +75,8 @@ async function runWeeklySummaries({ now = new Date(), userIds, force = false, li
       }
       const m = monthWindow(now, tz);
       const budgets = await budgetQueries.budgetStatuses(user.id, m.fromUtc, m.toUtc);
-      const summary = buildWeeklySummary({ week, current, previous, budgets, month: m.label });
-      await mailer.sendWeeklySummaryEmail(user.email, user.firstName, summary);
+      const summary = buildWeeklySummary({ week, current, previous, budgets, month: m.label, monthKey: m.month });
+      await mailer.sendWeeklySummaryEmail(user.email, user.firstName, summary, user.language);
       result.sent++;
     } catch (err) {
       // Give the week back, so the next check retries.

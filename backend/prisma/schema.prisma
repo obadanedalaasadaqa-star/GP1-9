@@ -35,6 +35,8 @@ model User {
   tokenVersion          Int     @default(0)
   // false for accounts created by Google until a password is set (Forgot password).
   passwordSet           Boolean @default(true)
+  // 'en' or 'ar' (CHECK in schema.js): the language of this user's emails.
+  language              String  @default("en")
 
   receipts          Receipt[]
   verificationCodes VerificationCode[]

@@ -2,6 +2,22 @@ const nodemailer = require('nodemailer');
 const { escapeHtml } = require('./html');
 const { formatAmount } = require('./aiFormat');
 const { localDateOf } = require('./aiDates');
+const { stripBidi } = require('./bidi');
+const emailText = require('./i18n/emailText');
+
+// Every send… function takes the recipient's language as a last, optional
+// argument ('en' by default). The caller passes the STORED user.language
+// (D1), never the request header; only the report email uses the request
+// language (Q-S2). English output is byte-identical to before for any input
+// without bidi controls; values from users, stores and the AI are stripped of
+// them in both languages (D3).
+const isAr = (lang) => lang === 'ar';
+
+// Dev mode (no mail provider): one log line. Arabic adds its subject, so a
+// manual check can see the language without sending anything.
+function devLog(line, lang, built) {
+  console.log(isAr(lang) && built ? `${line} [ar] ${built.subject}` : line);
+}
 
 // Email providers, picked on every send (so tests can change the env):
 //   1. Brevo HTTPS API (BREVO_API_KEY + MAIL_FROM). Works on Render.
@@ -90,7 +106,13 @@ function card(body) {
       </div>`;
 }
 
-async function sendVerificationEmail(to, firstName, code) {
+async function sendVerificationEmail(to, firstName, code, lang = 'en') {
+  if (isAr(lang)) {
+    const built = emailText.ar.verification({ firstName, code });
+    if (!isMailConfigured()) return devLog(`[mail:dev] Verification code for ${to}: ${code}`, lang, built);
+    return sendMail({ to, toName: stripBidi(firstName), ...built });
+  }
+  firstName = stripBidi(firstName);
   if (!isMailConfigured()) {
     console.log(`[mail:dev] Verification code for ${to}: ${code}`);
     return;
@@ -115,7 +137,13 @@ async function sendVerificationEmail(to, firstName, code) {
 
 // Two-step sign-in code (routes/auth.js /login/send-code). Same fields as the
 // verification email; every dynamic value is escaped.
-async function sendLoginCodeEmail(to, firstName, code) {
+async function sendLoginCodeEmail(to, firstName, code, lang = 'en') {
+  if (isAr(lang)) {
+    const built = emailText.ar.loginCode({ firstName, code });
+    if (!isMailConfigured()) return devLog(`[mail:dev] Sign-in code for ${to}: ${code}`, lang, built);
+    return sendMail({ to, toName: stripBidi(firstName), ...built });
+  }
+  firstName = stripBidi(firstName);
   if (!isMailConfigured()) {
     console.log(`[mail:dev] Sign-in code for ${to}: ${code}`);
     return;
@@ -140,7 +168,13 @@ async function sendLoginCodeEmail(to, firstName, code) {
 
 // Password reset code (routes/auth.js /forgot-password). Always sent to the
 // stored address. The subject holds only the code, never the name.
-async function sendPasswordResetEmail(to, firstName, code) {
+async function sendPasswordResetEmail(to, firstName, code, lang = 'en') {
+  if (isAr(lang)) {
+    const built = emailText.ar.passwordReset({ firstName, code });
+    if (!isMailConfigured()) return devLog(`[mail:dev] Password reset code for ${to}: ${code}`, lang, built);
+    return sendMail({ to, toName: stripBidi(firstName), ...built });
+  }
+  firstName = stripBidi(firstName);
   if (!isMailConfigured()) {
     console.log(`[mail:dev] Password reset code for ${to}: ${code}`);
     return;
@@ -166,7 +200,13 @@ async function sendPasswordResetEmail(to, firstName, code) {
 
 // Notice after a successful reset (routes/auth.js /reset-password). No code
 // and no link, so it is safe even if someone else reads it.
-async function sendPasswordChangedEmail(to, firstName) {
+async function sendPasswordChangedEmail(to, firstName, lang = 'en') {
+  if (isAr(lang)) {
+    const built = emailText.ar.passwordChanged({ firstName });
+    if (!isMailConfigured()) return devLog(`[mail:dev] Password changed notice for ${to}`, lang, built);
+    return sendMail({ to, toName: stripBidi(firstName), ...built });
+  }
+  firstName = stripBidi(firstName);
   if (!isMailConfigured()) {
     console.log(`[mail:dev] Password changed notice for ${to}`);
     return;
@@ -192,7 +232,13 @@ async function sendPasswordChangedEmail(to, firstName) {
 // existing account). Sent to the account's stored address, never the
 // provider's. No code, no link. The advice names Forgot password because only
 // a reset removes the link.
-async function sendProviderLinkedEmail(to, firstName, providerLabel) {
+async function sendProviderLinkedEmail(to, firstName, providerLabel, lang = 'en') {
+  if (isAr(lang)) {
+    const built = emailText.ar.providerLinked({ firstName, providerLabel });
+    if (!isMailConfigured()) return devLog(`[mail:dev] ${providerLabel} connected notice for ${to}`, lang, built);
+    return sendMail({ to, toName: stripBidi(firstName), ...built });
+  }
+  firstName = stripBidi(firstName);
   if (!isMailConfigured()) {
     console.log(`[mail:dev] ${providerLabel} connected notice for ${to}`);
     return;
@@ -215,7 +261,19 @@ async function sendProviderLinkedEmail(to, firstName, providerLabel) {
 }
 
 // Copy of a receipt a store sent. items are the saved strings ("Milk x2").
-async function sendReceiptEmail(to, firstName, { storeName, items, totalAmount, pointsEarned, createdAt }) {
+async function sendReceiptEmail(to, firstName, receipt, lang = 'en') {
+  if (isAr(lang)) {
+    const built = emailText.ar.receipt({ firstName, ...receipt });
+    if (!isMailConfigured()) {
+      return devLog(`[mail:dev] Receipt copy for ${to}: ${stripBidi(receipt.storeName)}, ` +
+        `${Number(receipt.totalAmount).toFixed(2)} JD, +${receipt.pointsEarned} pts`, lang, built);
+    }
+    return sendMail({ to, toName: stripBidi(firstName), ...built });
+  }
+  firstName = stripBidi(firstName);
+  const { totalAmount, pointsEarned, createdAt } = receipt;
+  const storeName = stripBidi(receipt.storeName);
+  const items = (receipt.items ?? []).map((item) => stripBidi(String(item)));
   const total = `${Number(totalAmount).toFixed(2)} JD`;
   if (!isMailConfigured()) {
     console.log(`[mail:dev] Receipt copy for ${to}: ${storeName}, ${total}, +${pointsEarned} pts`);
@@ -256,9 +314,36 @@ function reportChange(c) {
   return c.changePercent > 0 ? `+${c.changePercent}%` : `${c.changePercent}%`;
 }
 
+// A copy of [report] with the store names, categories and AI text stripped of
+// bidi controls (D3). The input is never changed (it can be shared).
+function stripReport(report) {
+  const ai = report.ai?.status === 'ready'
+    ? { ...report.ai, headline: stripBidi(report.ai.headline), narrative: stripBidi(report.ai.narrative),
+      tips: (report.ai.tips ?? []).map(stripBidi) }
+    : report.ai;
+  return {
+    ...report,
+    ai,
+    byCategory: report.byCategory.map((c) => ({ ...c, category: stripBidi(c.category) })),
+    topStores: report.topStores.map((x) => ({ ...x, storeName: stripBidi(x.storeName) })),
+    biggestReceipts: report.biggestReceipts.map((b) => ({
+      ...b, storeName: stripBidi(b.storeName), category: stripBidi(b.category) })),
+  };
+}
+
 // Spending report (routes/ai.js buildReport). Every dynamic string is escaped.
 // tz: the user's offset in minutes, so receipt dates are their local dates.
-async function sendReportEmail(to, firstName, report, tz = 0) {
+async function sendReportEmail(to, firstName, report, tz = 0, lang = 'en') {
+  if (isAr(lang)) {
+    const built = emailText.ar.report({ firstName, report, tz });
+    if (!isMailConfigured()) {
+      return devLog(`[mail:dev] Report for ${to}: ${report.range.label}, ${formatAmount(report.totals.total)} JD, ` +
+        `AI ${report.ai?.status ?? 'none'}`, lang, built);
+    }
+    return sendMail({ to, toName: stripBidi(firstName), ...built });
+  }
+  firstName = stripBidi(firstName);
+  report = stripReport(report);
   const { range, previous, totals, comparison, ai } = report;
   const jd = (n) => `${formatAmount(n)} JD`;
   const aiReady = ai?.status === 'ready';
@@ -329,8 +414,18 @@ async function sendReportEmail(to, firstName, report, tz = 0) {
 const BUDGET_FOOTER = 'Change your budgets or turn these emails off in Nexus → Profile → Budgets & alerts.';
 
 // Budget alert at 80% or 100% (lib/budgetAlerts.js). Every dynamic value is escaped.
-async function sendBudgetAlertEmail(to, firstName, alert) {
-  const { category, level, percent, spent, limit, remaining, overBy, monthLabel } = alert;
+async function sendBudgetAlertEmail(to, firstName, alert, lang = 'en') {
+  if (isAr(lang)) {
+    const built = emailText.ar.budgetAlert({ firstName, alert });
+    if (!isMailConfigured()) {
+      return devLog(`[mail:dev] Budget alert for ${to}: ${stripBidi(alert.category)} ${alert.level}% ` +
+        `(${formatAmount(alert.spent)} / ${formatAmount(alert.limit)} JD)`, lang, built);
+    }
+    return sendMail({ to, toName: stripBidi(firstName), ...built });
+  }
+  firstName = stripBidi(firstName);
+  const { level, percent, spent, limit, remaining, overBy, monthLabel } = alert;
+  const category = stripBidi(alert.category);
   const jd = (n) => `${formatAmount(n)} JD`;
   if (!isMailConfigured()) {
     console.log(`[mail:dev] Budget alert for ${to}: ${category} ${level}% (${formatAmount(spent)} / ${formatAmount(limit)} JD)`);
@@ -368,7 +463,21 @@ const weeklyChange = (p) => (p === null ? '—' : p > 0 ? `+${p}%` : `${p}%`);
 
 // Weekly summary (lib/weeklyJob.js): numbers only, no AI text. Every dynamic
 // value is escaped.
-async function sendWeeklySummaryEmail(to, firstName, summary) {
+async function sendWeeklySummaryEmail(to, firstName, summary, lang = 'en') {
+  if (isAr(lang)) {
+    const built = emailText.ar.weeklySummary({ firstName, summary });
+    if (!isMailConfigured()) {
+      return devLog(`[mail:dev] Weekly summary for ${to}: ${summary.label}, ${formatAmount(summary.total)} JD`, lang, built);
+    }
+    return sendMail({ to, toName: stripBidi(firstName), ...built });
+  }
+  firstName = stripBidi(firstName);
+  summary = {
+    ...summary,
+    topCategories: summary.topCategories.map((c) => ({ ...c, category: stripBidi(c.category) })),
+    topStore: summary.topStore ? { ...summary.topStore, storeName: stripBidi(summary.topStore.storeName) } : summary.topStore,
+    budgets: summary.budgets.map((b) => ({ ...b, category: stripBidi(b.category) })),
+  };
   const jd = (n) => `${formatAmount(n)} JD`;
   if (!isMailConfigured()) {
     console.log(`[mail:dev] Weekly summary for ${to}: ${summary.label}, ${formatAmount(summary.total)} JD`);

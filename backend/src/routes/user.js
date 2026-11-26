@@ -12,6 +12,7 @@ const { parseBounds, shapeStats } = require('../lib/stats');
 const { queryStats } = require('../lib/spendingQueries');
 const { parseTz } = require('../lib/aiDates');
 const { latestWeek } = require('../lib/weeklySummary');
+const { normalizeLang } = require('../lib/lang');
 
 const SAFE_SELECT = {
   id: true,
@@ -27,6 +28,7 @@ const SAFE_SELECT = {
   weeklySummaryEmails: true,
   loginTwoFactor: true,
   passwordSet: true,
+  language: true,
 };
 
 const NOTIFICATION_KEYS = ['budgetAlertEmails', 'weeklySummaryEmails', 'tzOffsetMinutes'];
@@ -420,6 +422,28 @@ module.exports = function userRoutes(limiters) {
     } catch (err) {
       if (err.code === 'P2025') return res.status(404).json({ error: 'User not found.' });
       console.error('[user/notifications]', err);
+      res.status(500).json({ error: 'Failed to save settings.' });
+    }
+  });
+
+  // PATCH /api/user/language { language: 'en' | 'ar' }
+  // The language of this user's emails (Phase 14). Changes only `language`:
+  // no token bump, no email (A3).
+  router.patch('/language', limiters.budgets, async (req, res) => {
+    const body = req.body;
+    const isPlain = body !== null && typeof body === 'object' && !Array.isArray(body);
+    const language = isPlain ? normalizeLang(body.language) : null;
+    if (!language) return res.status(400).json({ error: 'Pick English or Arabic.' });
+    try {
+      const user = await prisma.user.update({
+        where: { id: req.userId },
+        data: { language },
+        select: SAFE_SELECT,
+      });
+      res.json({ user });
+    } catch (err) {
+      if (err.code === 'P2025') return res.status(404).json({ error: 'User not found.' });
+      console.error('[user/language]', err.code ?? 'error');
       res.status(500).json({ error: 'Failed to save settings.' });
     }
   });

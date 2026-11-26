@@ -14,6 +14,7 @@ const { getAiClient: realGetAiClient } = require('./lib/ai');
 const { verifyIdToken } = require('./lib/idToken');
 const { makeKeyStore } = require('./lib/jwks');
 const { PROVIDERS } = require('./lib/oauthProviders');
+const { localizeErrors, LOCALIZED_MOUNTS } = require('./lib/i18n/localizeErrors');
 
 // Google's signing keys, shared by every app in this process (one fetch per
 // cache lifetime, and at most one refetch a minute for unknown key ids).
@@ -61,6 +62,10 @@ function createApp({
   // IP addresses), so TRUST_PROXY can be set from the Render logs.
   if (proxyCheck) app.use(proxyCheckMiddleware(trust));
   app.use(cors({ origin: '*' }));
+  // Arabic error texts (Phase 14) on these mounts only, never /api/store. The
+  // array uses Express's own mount matching (any letter case). Before
+  // express.json, so the error handler's replies on these paths are covered.
+  app.use(LOCALIZED_MOUNTS, localizeErrors);
   app.use(express.json());
 
   app.use('/api/auth', authRoutes(limiters, {
@@ -68,6 +73,8 @@ function createApp({
   }));
   app.use('/api/user', userRoutes(limiters));
   if (testRoutes === true) app.use('/api/receipts', receiptRoutes());
+  // Test-only: reaches the 500 handler without a token (localize-errors test).
+  if (testRoutes === true) app.get('/api/ai/__test-error', (_req, _res, next) => next(new Error('test')));
   app.use('/api/store', storeRoutes(limiters));
   app.use('/api/ai', aiRoutes(limiters, { getAiClient, caps: aiCaps }));
   app.use('/api/budgets', budgetRoutes(limiters));

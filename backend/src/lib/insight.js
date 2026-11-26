@@ -1,5 +1,6 @@
 // The AI spending insight: facts sent to Claude, the prompt, and the checks
 // on the answer. Pure, no DB and no SDK.
+const { localizePrompt } = require('./i18n/aiLang');
 const { formatAmount, formatChange, cleanLabel, AiError, responseText } = require('./aiFormat');
 
 const MIN_RECEIPTS = 3;
@@ -75,6 +76,11 @@ const INSIGHT_SYSTEM = [
   'Rules: use only numbers that appear in the data, written exactly as given, with "JD" after amounts. Do not calculate new numbers, sums or savings. If monthSoFar is true, say "so far this month". Plain text in English. No greetings, no names, no markdown, no emoji, and do not mention being an AI. Use digits 0-9 only.',
 ].join('\n');
 
+/** The insight prompt in [lang] ('en' is INSIGHT_SYSTEM, byte for byte). */
+function systemFor(lang = 'en') {
+  return localizePrompt(INSIGHT_SYSTEM, lang);
+}
+
 const INSIGHT_SCHEMA = {
   type: 'object',
   properties: {
@@ -112,5 +118,5 @@ function parseInsight(response) {
 
 module.exports = {
   MIN_RECEIPTS, MAX_SUMMARY, MAX_TIP, monthLabel, buildFacts,
-  INSIGHT_SYSTEM, INSIGHT_SCHEMA, parseInsight,
+  INSIGHT_SYSTEM, INSIGHT_SCHEMA, parseInsight, systemFor,
 };

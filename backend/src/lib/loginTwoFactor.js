@@ -47,7 +47,7 @@ async function sendLoginCode(user, { ignoreWait } = {}) {
   const { sendLoginCodeEmail } = require('./mailer');
   try {
     const result = await issueCode(user.id, 'login', { ignoreWait });
-    if (result.code) await sendLoginCodeEmail(user.email, user.firstName, result.code);
+    if (result.code) await sendLoginCodeEmail(user.email, user.firstName, result.code, user.language);
     return result;
   } catch (err) {
     console.error('[login/send-code]', err);

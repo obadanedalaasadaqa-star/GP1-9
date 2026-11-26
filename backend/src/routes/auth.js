@@ -19,6 +19,7 @@ const { audiences } = require('../lib/oauthProviders');
 const { TOKEN_RE, MAX_TOKEN } = require('../lib/idToken');
 const { JwksUnavailable } = require('../lib/jwks');
 const { findOrLinkOrCreate } = require('../lib/oauthAccounts');
+const { reqLang } = require('../lib/lang');
 const {
   RESET_TYPE, DEFAULT_FLOOR_MS, FORGOT_SENT, RESET_FAILED,
   looseEmailError, codeError, isResetEligible, padTo, errTag,
@@ -90,6 +91,8 @@ module.exports = function authRoutes(limiters, { resetFloorMs = DEFAULT_FLOOR_MS
           email, password: hashed, serialNumber,
           firstName, lastName,
           name: `${firstName} ${lastName}`,
+          // The app's language at sign-up; its emails follow it (D1).
+          language: reqLang(req),
         },
         select: SAFE_USER_SELECT,
       });
@@ -204,7 +207,7 @@ module.exports = function authRoutes(limiters, { resetFloorMs = DEFAULT_FLOOR_MS
           const r = await issueCode(user.id, RESET_TYPE, { email: user.email });
           if (r.code) {
             // The stored address, never the typed one.
-            sendPasswordResetEmail(user.email, user.firstName, r.code)
+            sendPasswordResetEmail(user.email, user.firstName, r.code, user.language)
               .catch((err) => console.error('[forgot-password] send failed', user.id, errTag(err)));
           }
         }
@@ -261,7 +264,7 @@ module.exports = function authRoutes(limiters, { resetFloorMs = DEFAULT_FLOOR_MS
       disconnectUser(user.id);
 
       // Q6: tell the inbox owner (no code, no link). Fire and forget.
-      sendPasswordChangedEmail(updated.email, updated.firstName)
+      sendPasswordChangedEmail(updated.email, updated.firstName, updated.language)
         .catch((err) => console.error('[reset-password] notice failed', user.id, errTag(err)));
 
       // Q1 (b): a 2FA user still needs the sign-in code. The challenge is
@@ -315,7 +318,7 @@ module.exports = function authRoutes(limiters, { resetFloorMs = DEFAULT_FLOOR_MS
 
     // 4. Which account, then the same answer as /login.
     try {
-      const result = await findOrLinkOrCreate('google', claims, { password });
+      const result = await findOrLinkOrCreate('google', claims, { password, language: reqLang(req) });
       if (result.refuse) {
         googleLog(`refused:${result.refuse}`);
         switch (result.refuse) {
@@ -339,7 +342,7 @@ module.exports = function authRoutes(limiters, { resetFloorMs = DEFAULT_FLOOR_MS
       const { user, created, linked } = result;
       if (linked) {
         // The stored address and name from the DB, never Google's.
-        sendProviderLinkedEmail(user.email, user.firstName, 'Google')
+        sendProviderLinkedEmail(user.email, user.firstName, 'Google', user.language)
           .catch((err) => console.error('[auth/google] notice failed', user.id, errTag(err)));
       }
       const body = sessionOrChallenge(user);

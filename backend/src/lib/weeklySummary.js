@@ -31,7 +31,7 @@ function latestWeek(now, tz) {
  * budget statuses; month: their label ('November 2026').
  * changePercent is null when the week before had no spending.
  */
-function buildWeeklySummary({ week, current, previous, budgets = [], month }) {
+function buildWeeklySummary({ week, current, previous, budgets = [], month, monthKey }) {
   const difference = round3(current.total - previous.total);
   return {
     label: week.label,
@@ -47,6 +47,8 @@ function buildWeeklySummary({ week, current, previous, budgets = [], month }) {
     topStore: current.topStore,
     budgets,
     month,
+    // 'YYYY-MM' (Phase 14, additive): the Arabic email builds its own label.
+    monthKey,
   };
 }
 

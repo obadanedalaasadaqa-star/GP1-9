@@ -1,7 +1,7 @@
 // Claude API access for the AI features. The only file that imports the SDK.
 const Anthropic = require('@anthropic-ai/sdk');
 const { AiError, addUsage, numbersOk } = require('./aiFormat');
-const { INSIGHT_SYSTEM, INSIGHT_SCHEMA, parseInsight } = require('./insight');
+const { INSIGHT_SCHEMA, parseInsight, systemFor: insightSystem } = require('./insight');
 
 const DEFAULT_MODEL = 'claude-haiku-5-5';
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
@@ -104,10 +104,10 @@ function aiErrorResponse(err, feature) {
  * Summary + tip for the insight facts. Returns { summary, tip, model, usage }
  * or throws (AiError with the tokens paid, or an SDK error).
  */
-async function generateInsight(aiClient, facts) {
+async function generateInsight(aiClient, facts, lang = 'en') {
   const res = await createMessage(aiClient, {
     max_tokens: 3000, // thinking counts against it
-    system: INSIGHT_SYSTEM,
+    system: insightSystem(lang),
     messages: [{ role: 'user', content: JSON.stringify(facts) }],
     output_config: { effort: 'low', format: { type: 'json_schema', schema: INSIGHT_SCHEMA } },
   }, { timeout: 15000, maxRetries: 1 });
@@ -124,5 +124,5 @@ async function generateInsight(aiClient, facts) {
 
 module.exports = {
   Anthropic, DEFAULT_MODEL, FALLBACK_BETA, AI_MODEL, useFallbacks, getAiClient,
-  createMessage, AiError, aiErrorResponse, generateInsight,
+  createMessage, AiError, aiErrorResponse, generateInsight, TEXTS,
 };

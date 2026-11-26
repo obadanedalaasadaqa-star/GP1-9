@@ -149,7 +149,7 @@ async function sendEmailCode(user, opts) {
   const { sendVerificationEmail } = require('./mailer');
   try {
     const result = await issueCode(user.id, 'email', { ...opts, email: user.email });
-    if (result.code) await sendVerificationEmail(user.email, user.firstName, result.code);
+    if (result.code) await sendVerificationEmail(user.email, user.firstName, result.code, user.language);
     return result;
   } catch (err) {
     console.error('[verification/send]', err);
