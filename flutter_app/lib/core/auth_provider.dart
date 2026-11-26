@@ -9,6 +9,7 @@ import 'l10n.dart';
 import 'locale_provider.dart';
 import 'login_challenge.dart';
 import 'offline_cache.dart';
+import 'report_pdf_file.dart';
 import 'secure_store.dart';
 import 'token_store.dart';
 import 'user_model.dart';
@@ -605,6 +606,8 @@ class AuthProvider extends ChangeNotifier {
     if (_google.available) unawaited(_google.signOut().catchError((Object _) {}));
     await ApiClient.clearToken();
     await OfflineCache.clear();
+    // A report PDF left behind by a share sheet the app was killed in.
+    unawaited(ReportPdfFile.sweep());
     _user = null;
     _offline = false;
     _startupError = null;

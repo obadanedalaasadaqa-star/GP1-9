@@ -1,31 +1,35 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/ai_models.dart';
 import '../core/api_client.dart';
 import '../core/auth_provider.dart';
-import '../core/comparison_labels.dart';
 import '../core/constants.dart';
 import '../core/design.dart';
-import '../core/formatting.dart';
 import '../core/l10n.dart';
-import '../core/money.dart';
+import '../core/report_pdf_file.dart';
+import '../core/token_store.dart';
 import '../screens/verify_email_screen.dart';
-import 'charts/bar_list.dart';
-import 'charts/column_chart.dart';
-import 'charts/compare_bars.dart';
-import 'charts/count_up_text.dart';
-import 'charts/donut_chart.dart';
 import 'offline_banner.dart';
+import 'report_pdf.dart';
+import 'report_sections.dart';
 
 /// The Report tab: a spending report for 1, 3, 6 or 12 months or chosen
 /// dates. Every number comes from the server and is printed with formatJd;
 /// the AI only adds the summary. The charts and the counting total are drawn
 /// from the same JSON and animate once per period (reduce motion: at once).
-/// Can be emailed to the verified address.
+/// Can be emailed to the verified address (with the PDF attached) and
+/// downloaded as a PDF through the share sheet.
 class ReportView extends StatefulWidget {
   const ReportView({super.key});
 
   static const maxDays = 731;
+
+  /// Makes the report PDF (swapped in widget tests, where nothing can be
+  /// rasterised).
+  @visibleForTesting
+  static ReportPdfMaker makePdf = ReportPdf.build;
 
   @override
   State<ReportView> createState() => _ReportViewState();
@@ -38,8 +42,11 @@ class _ReportViewState extends State<ReportView> with AutomaticKeepAliveClientMi
   String? _error;
   bool _offline = false;
   DateTime? _savedAt;
-  bool _emailing = false;
+  // The one job running: making the PDF to share, or emailing (the PDF is
+  // made first). Both buttons are off while either runs.
+  _Job? _job;
   int _requestId = 0;
+  final _downloadKey = GlobalKey();
 
   @override
   bool get wantKeepAlive => true;
@@ -106,25 +113,71 @@ class _ReportViewState extends State<ReportView> with AutomaticKeepAliveClientMi
   }
 
   Future<void> _email() async {
-    setState(() => _emailing = true);
+    final report = _report;
+    final request = _request;
+    setState(() => _job = _Job.email);
     final messenger = ScaffoldMessenger.of(context);
     // The app's own "sent" text (Q-S1): the server's message is not shown.
-    final email = context.read<AuthProvider>().user?.email ?? '';
-    final sent = context.l10n.reportSentTo(context.ltr(email));
+    final email = context.ltr(context.read<AuthProvider>().user?.email ?? '');
+    final l = context.l10n;
+    // Read before the PDF is made: if the session changes meanwhile, the
+    // email is not sent (another account's address must never get it).
+    final generation = TokenStore.generation;
     try {
-      await ApiClient.emailReport(_request);
-      messenger.showSnackBar(SnackBar(content: Text(sent)));
+      // The PDF of the report on screen; no new AI call. If it can't be made
+      // (or is over the server's cap), the email still goes, without it.
+      String? pdf;
+      if (report != null) {
+        try {
+          final bytes = await ReportView.makePdf(context, report,
+              cacheKey: request.cacheKey, maxBytes: ReportPdf.maxEmailBytes);
+          if (bytes != null) pdf = base64Encode(bytes);
+        } catch (_) {}
+      }
+      if (!mounted) return;
+      bool sent;
+      try {
+        sent = await ApiClient.emailReport(request, pdf: pdf, sessionGeneration: generation);
+      } on ApiException catch (e) {
+        // The server refused the PDF (400 unreadable, 413 too large): the
+        // report still goes, once, without it. The same session guard holds.
+        if (pdf == null || (e.statusCode != 400 && e.statusCode != 413)) rethrow;
+        pdf = null;
+        sent = await ApiClient.emailReport(request, sessionGeneration: generation);
+      }
+      if (!sent) return;
+      messenger.showSnackBar(SnackBar(content: Text(pdf != null ? l.reportSentTo(email) : l.reportSentNoPdf(email))));
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(e.toString())));
     } finally {
-      if (mounted) setState(() => _emailing = false);
+      if (mounted) setState(() => _job = null);
+    }
+  }
+
+  Future<void> _downloadPdf() async {
+    final report = _report;
+    if (report == null) return;
+    setState(() => _job = _Job.pdf);
+    final messenger = ScaffoldMessenger.of(context);
+    final failed = context.l10n.reportPdfFailed;
+    final box = _downloadKey.currentContext?.findRenderObject() as RenderBox?;
+    final origin = box == null ? null : box.localToGlobal(Offset.zero) & box.size;
+    try {
+      final bytes = await ReportView.makePdf(context, report, cacheKey: _request.cacheKey);
+      if (bytes == null || !mounted) return;
+      // A cancelled sheet is not an error: no message.
+      await ReportPdfFile.share(bytes, ReportPdfFile.fileName(report.range), origin: origin);
+    } catch (_) {
+      messenger.showSnackBar(SnackBar(content: Text(failed)));
+    } finally {
+      if (mounted) setState(() => _job = null);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final c = _C(Nx.of(context).dark);
+    final c = ReportColors(Nx.of(context).dark);
     final report = _report;
 
     return RefreshIndicator(
@@ -174,7 +227,7 @@ class _ReportViewState extends State<ReportView> with AutomaticKeepAliveClientMi
     );
   }
 
-  Widget _errorBox(_C c) => Padding(
+  Widget _errorBox(ReportColors c) => Padding(
     padding: const EdgeInsets.only(top: 24),
     child: Column(children: [
       Text(context.l10n.reportLoadFailed, style: NxType.body(14, weight: FontWeight.w400, color: c.primary)),
@@ -191,238 +244,57 @@ class _ReportViewState extends State<ReportView> with AutomaticKeepAliveClientMi
     ]),
   );
 
-  List<Widget> _content(SpendingReport r, _C c) {
+  List<Widget> _content(SpendingReport r, ReportColors c) {
     final user = context.watch<AuthProvider>().user;
     final l = context.l10n;
-    final fmt = context.fmt;
-    final arabic = context.isArabic;
+    final nx = Nx.of(context);
     final verified = user?.emailVerified ?? false;
-    final empty = r.totals.receipts == 0;
-    final diff = r.comparison.difference;
+    final busy = _job != null;
 
     return [
       if (_offline) ...[
         OfflineBanner(savedAt: _savedAt, what: 'report'),
         const SizedBox(height: 12),
       ],
-      // 1. Range
-      Text(reportRangeLabel(r.range, l),
-        style: NxType.display(26, color: c.primary, letterSpacing: -0.8)),
-      const SizedBox(height: 2),
-      // On the pink page the grey caption was 3.3:1; ink reads at 9:1.
-      Text(reportComparedWith(r.range, r.previous, l), style: NxType.body(13, weight: FontWeight.w600, color: c.dark ? c.muted : AppColors.ink)),
-      const SizedBox(height: 16),
-
-      // 2. AI summary
-      _card(c, child: _aiSummary(r.ai, c)),
-      const SizedBox(height: 16),
-
-      if (empty)
-        _card(c, child: Text(l.reportNoReceipts,
-          style: NxType.body(14, weight: FontWeight.w400, color: c.primary)))
-      else ...[
-        // 3. Totals (counts up once)
-        _card(c, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          CountUpText(r.totals.total, key: ValueKey('total-${_request.cacheKey}'),
-            style: NxType.display(40, color: c.primary, letterSpacing: -1.5)),
-          const SizedBox(height: 6),
-          Text(l.reportTotalsLine(l.receiptsCount(r.totals.receipts),
-              '${formatJd(r.totals.average)}${l.unitSuffix}'),
-            style: NxType.body(13, weight: FontWeight.w400, color: c.muted)),
-        ])),
-        const SizedBox(height: 16),
-
-        // 4. Comparison: two bars, the exact numbers stay as rows below
-        _card(c, key: const ValueKey('report-compare'), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          _title(l.reportThisVsBefore, c),
-          CompareBars(
-            key: ValueKey('compare-${_request.cacheKey}'),
-            aLabel: l.reportThisPeriod, aValue: r.totals.total,
-            bLabel: l.reportBefore, bValue: r.comparison.previousTotal,
-            showValues: false, showChange: false,
-          ),
-          const SizedBox(height: 12),
-          _row(l.reportPreviousTotal, '${formatJd(r.comparison.previousTotal)}${l.unitSuffix}', c),
-          _row(l.reportDifference,
-            '${context.ltr('${diff > 0 ? '+' : diff < 0 ? '−' : ''}${formatJd(diff.abs())}')}${l.unitSuffix}', c),
-          _row(l.reportChange, context.ltr(r.comparison.changeLabelFor(l)), c),
-        ])),
-        const SizedBox(height: 16),
-
-        // 5. Categories: donut + one legend row per category
-        _card(c, key: const ValueKey('report-donut'), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          _title(l.byCategory, c),
-          Center(
-            child: DonutChart(
-              key: ValueKey('donut-${_request.cacheKey}'),
-              slices: [
-                for (final cat in r.byCategory)
-                  DonutSlice(categoryLabel(l, cat.category), cat.total, CategoryColors.of(cat.category)),
-              ],
-              center: Text(
-                l.categoriesCount(r.byCategory.length),
-                style: NxType.body(12, weight: FontWeight.w600, color: c.muted)),
-            ),
-          ),
-          const SizedBox(height: 16),
-          for (final cat in r.byCategory) ...[
-            Row(children: [
-              Container(width: 10, height: 10,
-                decoration: BoxDecoration(color: CategoryColors.of(cat.category), shape: BoxShape.circle)),
-              const SizedBox(width: 10),
-              Expanded(child: Text(context.asSent(categoryLabel(l, cat.category)), style: NxType.body(13.5, weight: FontWeight.w400, color: c.primary))),
-              Text('${formatJd(cat.total)}${l.unitSuffix}', style: NxType.body(13.5, weight: FontWeight.w400, color: c.primary)),
-              const SizedBox(width: 10),
-              SizedBox(width: 40, child: Text('${cat.sharePercent}%', textAlign: TextAlign.end,
-                style: NxType.body(12.5, weight: FontWeight.w400, color: c.muted))),
-            ]),
-            Padding(
-              padding: const EdgeInsetsDirectional.only(start: 20, top: 2, bottom: 10),
-              child: Text(l.receiptsCount(cat.receipts),
-                style: NxType.body(11.5, weight: FontWeight.w400, color: c.muted)),
-            ),
-          ],
-        ])),
-        const SizedBox(height: 16),
-
-        // 6. Months: columns (the month in progress in gold), then the rows
-        _card(c, key: const ValueKey('report-months'), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          _title(l.byMonth, c),
-          ColumnChart(
-            key: ValueKey('months-${_request.cacheKey}'),
-            items: [
-              for (final m in r.byMonth)
-                ColumnItem(fmt.monthKeyShort(m.month), m.total, formatJd(m.total, decimals: 0), highlight: m.partial),
-            ],
-          ),
-          const SizedBox(height: 14),
-          for (final m in r.byMonth)
-            _row('${arabic ? fmt.monthKeyYear(m.month) : m.label}${m.partial ? l.soFarSuffix : ''}',
-              '${formatJd(m.total)}${l.unitSuffix}', c),
-        ])),
-        const SizedBox(height: 16),
-
-        // 7. Stores (bars) and biggest receipts
-        _card(c, key: const ValueKey('report-stores'), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          _title(l.topStores, c),
-          BarList(
-            key: ValueKey('stores-${_request.cacheKey}'),
-            items: [
-              for (final s in r.topStores) BarItem(s.storeName, s.total, '${formatJd(s.total)}${l.unitSuffix}'),
-            ],
-          ),
-          const SizedBox(height: 12),
-          _title(l.biggestReceipts, c),
-          for (final b in r.biggestReceipts)
-            _row('${fmt.dayMonth(b.date)} · ${context.asSent(b.storeName)} · '
-                '${context.asSent(categoryLabel(l, b.category))}',
-              '${formatJd(b.total)}${l.unitSuffix}', c),
-        ])),
+      // 1-7: range, AI summary, then the number cards (report_sections.dart)
+      for (final (i, kind) in reportSectionKinds(r).indexed) ...[
+        if (i > 0) const SizedBox(height: 16),
+        ReportSection(report: r, kind: kind, cacheKey: _request.cacheKey),
       ],
-      const SizedBox(height: 20),
+      const SizedBox(height: 22),
 
-      // 8. Email
+      // 8. Email (the one filled button), then Download PDF (outlined). The
+      // PDF uses the report on screen, so it works offline too.
       SizedBox(
         width: double.infinity,
-        child: OutlinedButton.icon(
-          onPressed: _offline || _emailing
+        child: ElevatedButton.icon(
+          onPressed: _offline || busy
               ? null
               : verified ? _email : () => VerifyEmailScreen.open(context),
-          icon: _emailing
-              ? const SizedBox(width: 16, height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+          icon: _job == _Job.email
+              ? SizedBox(width: 16, height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: nx.onButton))
               : const Icon(Icons.mail_outline_rounded),
           label: Text(verified ? l.emailMeReport : l.verifyToGetReports),
-          style: OutlinedButton.styleFrom(
-            backgroundColor: c.dark ? AppColors.lime : AppColors.ink,
-            foregroundColor: c.dark ? AppColors.ink : Colors.white,
-            disabledBackgroundColor: (c.dark ? AppColors.lime : AppColors.ink)
-                .withValues(alpha: 0.4),
-            side: BorderSide.none,
-            minimumSize: const Size(0, 54),
-            textStyle: NxType.body(15, weight: FontWeight.w700),
-            shape: const StadiumBorder(),
-          ),
+          style: NxButtonStyle.solid(nx),
+        ),
+      ),
+      const SizedBox(height: 10),
+      SizedBox(
+        key: _downloadKey,
+        width: double.infinity,
+        child: OutlinedButton.icon(
+          onPressed: busy ? null : _downloadPdf,
+          icon: _job == _Job.pdf
+              ? SizedBox(width: 16, height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: nx.text))
+              : const Icon(Icons.download_rounded, size: 20),
+          label: Text(_job == _Job.pdf ? l.makingReportPdf : l.downloadReportPdf),
+          style: NxButtonStyle.outline(nx),
         ),
       ),
     ];
   }
-
-  Widget _aiSummary(ReportAi ai, _C c) {
-    final l = context.l10n;
-    final header = Text(l.aiSummary, style: NxType.mono(12, color: c.muted, weight: FontWeight.w500));
-    final Widget body = switch (ai.status) {
-      ReportAiStatus.ready => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(ai.headline, style: NxType.display(19, color: c.primary,
-            weight: FontWeight.w700, height: 1.25, letterSpacing: -0.3)),
-          const SizedBox(height: 8),
-          Text(ai.narrative, style: NxType.body(13.5, weight: FontWeight.w400, color: c.primary, height: 1.5)),
-          const SizedBox(height: 10),
-          for (final tip in ai.tips)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Container(
-                  margin: const EdgeInsets.only(top: 1),
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: c.dark ? AppColors.lime : AppColors.ink,
-                    borderRadius: BorderRadius.circular(5)),
-                  child: Text(l.tip, style: NxType.mono(12,
-                    color: c.dark ? AppColors.ink : Colors.white,
-                    weight: FontWeight.w500, letterSpacing: 1)),
-                ),
-                const SizedBox(width: 8),
-                Expanded(child: Text(tip, style: NxType.body(13, weight: FontWeight.w400, color: c.primary, height: 1.45))),
-              ]),
-            ),
-          const SizedBox(height: 4),
-          Text(l.aiGeneratedNumbersByNexus,
-            style: NxType.body(11.5, weight: FontWeight.w400, color: c.muted)),
-        ]),
-      ReportAiStatus.notEnoughData => Text(
-          l.reportAiAfter(ai.minReceipts),
-          style: NxType.body(13.5, weight: FontWeight.w400, color: c.muted)),
-      ReportAiStatus.unavailable => Text(context.asSent(ai.error ?? l.aiSummaryUnavailable),
-          style: NxType.body(13.5, weight: FontWeight.w400, color: c.muted)),
-    };
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [header, const SizedBox(height: 12), body]);
-  }
-
-  Widget _card(_C c, {Key? key, required Widget child}) => Container(
-    key: key,
-    width: double.infinity,
-    padding: const EdgeInsetsDirectional.fromSTEB(20, 18, 20, 16),
-    decoration: BoxDecoration(
-      color: c.surface,
-      borderRadius: BorderRadius.circular(18),
-      border: c.dark ? null : Border.all(color: c.border, width: 2),
-    ),
-    child: child,
-  );
-
-  Widget _title(String text, _C c) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: Text(text, style: NxType.display(18, color: c.primary, weight: FontWeight.w700, letterSpacing: -0.3)),
-  );
-
-  Widget _row(String label, String value, _C c) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
-    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Expanded(child: Text(label, style: NxType.body(13.5, weight: FontWeight.w400, color: c.primary))),
-      const SizedBox(width: 12),
-      Text(value, style: NxType.mono(13, weight: FontWeight.w500, color: c.primary)),
-    ]),
-  );
 }
 
-class _C {
-  final bool dark;
-  final Color surface, border, primary, muted;
-  _C(bool isDark)
-      : dark = isDark,
-        surface = isDark ? AppColors.surface : Colors.white,
-        border = isDark ? AppColors.border : AppColors.ink,
-        primary = isDark ? AppColors.textPrimary : AppColors.textPrimaryLight,
-        muted = isDark ? AppColors.textMuted : AppColors.textMutedLight;
-}
+enum _Job { pdf, email }

@@ -28,14 +28,17 @@ class ColumnItem {
 /// island (design 3.4). In Arabic (from the locale, not `Directionality`)
 /// every cell is at least [minArabicCell] wide; when they don't fit, the
 /// chart scrolls and opens on the newest month (design 4.10, fix #15).
+/// [fitAll] (the PDF, which can't scroll): never scroll; every column gets
+/// an equal share of the width and the labels shrink to fit.
 class ColumnChart extends StatelessWidget {
   static const columnWidth = 28.0;
   static const chartHeight = 110.0;
   static const minArabicCell = 44.0;
 
   final List<ColumnItem> items;
+  final bool fitAll;
 
-  const ColumnChart({super.key, required this.items});
+  const ColumnChart({super.key, required this.items, this.fitAll = false});
 
   @override
   Widget build(BuildContext context) {
@@ -108,7 +111,9 @@ class ColumnChart extends StatelessWidget {
 
     final arabic = context.isArabic;
     final Widget chart;
-    if (!arabic) {
+    if (fitAll) {
+      chart = LayoutBuilder(builder: (context, c) => content(c.maxWidth));
+    } else if (!arabic) {
       chart = scrolls
           ? SingleChildScrollView(
               scrollDirection: Axis.horizontal,

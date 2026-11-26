@@ -50,6 +50,11 @@ class TokenStore {
   static int _generation = 0;
   static Future<void>? _loading;
 
+  /// Goes up on every new session and sign-out. A job that must stay with
+  /// one account (the report email with its PDF) reads it before it starts
+  /// and compares it again just before it sends.
+  static int get generation => _generation;
+
   /// Id of the user who turned Face ID on for this phone (kept on sign-out).
   static String? get bioUser => _bioUser;
 

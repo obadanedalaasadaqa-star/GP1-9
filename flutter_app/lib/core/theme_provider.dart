@@ -13,6 +13,11 @@ class ThemeProvider extends ChangeNotifier {
     _load();
   }
 
+  /// A theme that is never loaded or saved (the report PDF is always light).
+  ThemeProvider.fixed({required bool dark}) {
+    _isDark = dark;
+  }
+
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
     _isDark = prefs.getBool(_key) ?? true;

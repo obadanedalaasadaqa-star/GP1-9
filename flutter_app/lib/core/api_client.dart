@@ -799,15 +799,24 @@ class ApiClient {
 
   /// Email the report to the verified address. The app shows its own
   /// "sent" text (Q-S1), so the server's `message` is not used.
-  static Future<void> emailReport(ReportRequest r, {Duration timeout = emailReportTimeout}) async {
+  /// [pdf]: the report PDF as base64, attached by the server; never logged
+  /// or cached. [sessionGeneration]: [TokenStore.generation] read before the
+  /// PDF was made. If the session changed since (sign-out, another account),
+  /// nothing is sent and this returns false, so one user's spending is never
+  /// mailed to another user's address.
+  static Future<bool> emailReport(ReportRequest r,
+      {String? pdf, int? sessionGeneration, Duration timeout = emailReportTimeout}) async {
     final query = r.toQuery(DateTime.now().timeZoneOffset.inMinutes);
+    final headers = await _headers(auth: true);
+    if (sessionGeneration != null && sessionGeneration != TokenStore.generation) return false;
     final res = await http
         .post(
           Uri.parse('${AppConfig.baseUrl}/ai/report/email'),
-          headers: await _headers(auth: true),
+          headers: headers,
           body: jsonEncode({
             ...query,
             'tzOffsetMinutes': int.parse(query['tzOffsetMinutes']!),
+            'pdf': ?pdf,
           }),
         )
         .timeout(
@@ -815,5 +824,6 @@ class ApiClient {
           onTimeout: () => throw ApiException(_kEmailSlow),
         );
     _parse(res);
+    return true;
   }
 }

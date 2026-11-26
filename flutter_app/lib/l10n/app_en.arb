@@ -753,6 +753,36 @@
   "biggestReceipts": "Biggest receipts",
   "emailMeReport": "Email me this report",
   "verifyToGetReports": "Verify your email to get reports by email",
+  "downloadReportPdf": "Download PDF",
+  "makingReportPdf": "Making PDF…",
+  "reportPdfFailed": "Couldn't make the PDF. Try again.",
+  "reportSentNoPdf": "Report sent to {email}, without the PDF.",
+  "@reportSentNoPdf": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
+  "pdfMadeOn": "Made {date}",
+  "@pdfMadeOn": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "pdfPageOf": "Page {page} of {total}",
+  "@pdfPageOf": {
+    "placeholders": {
+      "page": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "aiSummary": "AI summary",
   "aiGeneratedNumbersByNexus": "AI-generated · numbers calculated by Nexus",
   "reportAiAfter": "The AI summary appears after {min} receipts in this period.",

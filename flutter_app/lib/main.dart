@@ -16,6 +16,7 @@ import 'core/l10n.dart';
 import 'core/locale_provider.dart';
 import 'core/realtime_service.dart';
 import 'core/receipt_event.dart';
+import 'core/report_pdf_file.dart';
 import 'core/theme_provider.dart';
 import 'screens/auth_screen.dart';
 import 'screens/budgets_screen.dart';
@@ -44,6 +45,8 @@ void main() {
   LocaleProvider.useWesternDigits();
   // A language switch tells the server too (best effort, F4).
   LocaleProvider.syncToServer = ApiClient.setLanguage;
+  // A report PDF left behind if the app was killed with the share sheet open.
+  unawaited(ReportPdfFile.sweep());
   runApp(buildNexusRoot(
       auth: auth, theme: ThemeProvider(), appLock: appLock,
       locale: LocaleProvider()));
