@@ -64,7 +64,10 @@ function defaultChat(req) {
 
 function defaultHandler(req) {
   if (req.tools) return defaultChat(req);
-  if (req.system === INSIGHT_SYSTEM) return defaultInsight(req);
+  // The Arabic prompt (Phase 14) keeps the English first line.
+  if (typeof req.system === 'string' && req.system.split('\n')[0] === INSIGHT_SYSTEM.split('\n')[0]) {
+    return defaultInsight(req);
+  }
   return defaultReport(req);
 }
 

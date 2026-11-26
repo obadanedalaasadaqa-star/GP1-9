@@ -169,3 +169,54 @@ describe('AiError and responseText', () => {
     expect(responseText({ content: [] })).toBe('');
   });
 });
+
+// Phase 14 (E1): Arabic currency units are amount units too.
+describe('numbersOk with Arabic units (E1)', () => {
+  const facts = ['{"total":"45.20"}'];
+  const opts = { smallMax: 31, years: true };
+  test.each([
+    ['يمكنك توفير 10 د.أ.', false],
+    ['أنفقت 25 دينار', false],
+    ['زاد 7٪', false],
+    ['أنفقت 45.20 د.أ', true],
+    ['12٫50', false],
+    ['12٬500', false],
+  ])('%p → %p', (text, ok) => {
+    expect(numbersOk(text, facts, opts)).toBe(ok);
+  });
+});
+
+// Security review finding 1: spelling variants are normalised before the
+// unit match (plain alef, tatweel, harakat), and the missing words added.
+describe('numbersOk with Arabic spelling variants', () => {
+  const facts = ['{"total":"45.20"}'];
+  const opts = { smallMax: 31, years: true };
+  test.each([
+    ['يمكنك توفير 10 د.ا', false],
+    ['زاد 7 في المائة', false],
+    ['زاد 7 بالمية', false],
+    ['10 قرش', false],
+    ['10 قروش', false],
+    ['10 دينـار', false],
+    ['2050 د.ا', false],
+    ['وفّر 10 دينارًا', false],
+    ['أنفقت 45.20 د.ا', true],
+    ['أنفقت 45.20 دينـارًا', true],
+    ['في 3 متاجر خلال 7 أيام', true],
+  ])('%p → %p', (text, ok) => {
+    expect(numbersOk(text, facts, opts)).toBe(ok);
+  });
+
+  test('insight/report settings (smallMax 12) also block «وفّر 10 د.ا»', () => {
+    expect(numbersOk('وفّر 10 د.ا', facts)).toBe(false);
+  });
+});
+
+describe('factsHash with a language (E3)', () => {
+  test('en is the old hash; ar differs', () => {
+    const f = { total: '287.99' };
+    const h = factsHash(f, 'm', 'insight');
+    expect(factsHash(f, 'm', 'insight', undefined, 'en')).toBe(h);
+    expect(factsHash(f, 'm', 'insight', undefined, 'ar')).not.toBe(h);
+  });
+});

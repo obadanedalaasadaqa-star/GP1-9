@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:nexus_app/core/chat_chart.dart';
 import 'package:nexus_app/core/constants.dart';
+import 'package:nexus_app/core/l10n.dart';
 import 'package:nexus_app/core/theme_provider.dart';
 import 'package:nexus_app/widgets/charts/bar_list.dart';
 import 'package:nexus_app/widgets/charts/chat_chart_view.dart';
@@ -188,8 +189,8 @@ void main() {
     expect(find.text('60.00 JD'), findsOneWidget);
     expect(find.text('70.00 JD'), findsOneWidget);
     expect(find.text('−14%'), findsOneWidget);
-    expect(compareChangeText('new'), 'New');
-    expect(compareChangeText('+12%'), '+12%');
+    expect(compareChangeText(AppStrings.current, 'new'), 'New');
+    expect(compareChangeText(AppStrings.current, '+12%'), '+12%');
   });
 
   testWidgets('ChatChartView: 25 columns in an 80% bubble on a 375 px screen do not overflow', (tester) async {

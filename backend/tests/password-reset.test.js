@@ -347,7 +347,7 @@ describe('reset-password', () => {
 
     expect((await reset(` ${u.email.toUpperCase()}`, code)).status).toBe(200);
     const notices = mailer.sentPasswordChanged.slice(before);
-    expect(notices).toEqual([{ to: u.email, firstName: 'Test' }]);
+    expect(notices).toEqual([{ to: u.email, firstName: 'Test', lang: 'en' }]); // Phase 14: stored language
     expect(JSON.stringify(notices)).not.toContain(code);
   }, SLOW);
 

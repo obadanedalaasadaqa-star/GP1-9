@@ -316,7 +316,7 @@ describe('linking to an existing account', () => {
     const start = linkedCount();
     const claims = gClaims({ email: u.email, hd: 'nexus.test' });
     expect((await google(claims)).status).toBe(200);
-    expect(mailer.sentLinked.slice(start)).toEqual([{ to: u.email, firstName: 'Test', providerLabel: 'Google' }]);
+    expect(mailer.sentLinked.slice(start)).toEqual([{ to: u.email, firstName: 'Test', providerLabel: 'Google', lang: 'en' }]); // Phase 14: stored language
     expect((await google(claims)).status).toBe(200); // L1
     await googleUser(); // L4
     expect(linkedCount()).toBe(start + 1);

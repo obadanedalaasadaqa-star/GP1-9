@@ -72,13 +72,13 @@ void main() {
     );
   });
 
-  test('emailReport returns the message; 403 rethrown with the server text', () async {
+  // Phase 14 (Q-S1): emailReport returns void; the app shows its own text.
+  test('emailReport completes; 403 rethrown with the server text', () async {
     late Map<String, dynamic> body;
-    final msg = await withHttp((req) async {
+    await withHttp((req) async {
       body = jsonDecode(req.body) as Map<String, dynamic>;
       return http.Response(jsonEncode({'message': 'Report sent to u1@nexus.test.'}), 200);
     }, () => ApiClient.emailReport(oneMonth));
-    expect(msg, 'Report sent to u1@nexus.test.');
     expect(body['period'], '1m');
     expect(body['tzOffsetMinutes'], isA<int>());
 
@@ -102,6 +102,7 @@ void main() {
       withHttp(slow, () => ApiClient.emailReport(oneMonth, timeout: const Duration(milliseconds: 50))),
       throwsA(isA<ApiException>().having((e) => e.message, 'message', contains('Check your inbox'))),
     );
-    expect(await withHttp(slow, () => ApiClient.emailReport(oneMonth)), 'Report sent.');
+    // The slow (but in time) call completes without throwing.
+    await withHttp(slow, () => ApiClient.emailReport(oneMonth));
   });
 }

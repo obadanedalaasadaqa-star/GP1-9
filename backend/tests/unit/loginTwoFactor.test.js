@@ -92,7 +92,8 @@ describe('sendLoginCode', () => {
     const result = await sendLoginCode(USER);
     expect(result).toEqual({ code: '123456' });
     expect(verification.issueCode).toHaveBeenCalledWith('user-1', 'login', { ignoreWait: undefined });
-    expect(mailer.sendLoginCodeEmail).toHaveBeenCalledWith('a@example.com', 'Sara', '123456');
+    // Phase 14: the stored language goes along (undefined here = English).
+    expect(mailer.sendLoginCodeEmail).toHaveBeenCalledWith('a@example.com', 'Sara', '123456', undefined);
   });
 
   test('returns { error } when the mailer throws', async () => {

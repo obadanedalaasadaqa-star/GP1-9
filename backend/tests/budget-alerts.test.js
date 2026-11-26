@@ -249,3 +249,16 @@ test('A-12 the mailer throws: the alert still arrives and the error is logged', 
   expect(errors).toHaveBeenCalledWith(`[budget/alert] email failed user=${u.user.id}`, 'smtp down');
   expect((await alertRows(u))[0].emailed).toBe(false);
 }, SLOW);
+
+// Phase 14 (T-B9): the alert email follows the stored language; the socket
+// payload is unchanged (the app writes its own text from `month`).
+test('A-L an ar user gets the alert email in ar; the live payload keeps month and monthLabel', async () => {
+  const u = await verifiedWithBudget(10);
+  await prisma.user.update({ where: { id: u.user.id }, data: { language: 'ar' } });
+  await buy(u, 12);
+  const [mail] = emailsTo(u);
+  expect(mail.lang).toBe('ar');
+  const [live] = u.live.alerts();
+  expect(live.month).toMatch(/^\d{4}-\d{2}$/);
+  expect(typeof live.monthLabel).toBe('string');
+}, SLOW);

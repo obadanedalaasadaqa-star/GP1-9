@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nexus_app/core/auth_provider.dart';
 import 'package:nexus_app/core/google_auth_service.dart';
+import 'package:nexus_app/core/locale_provider.dart';
 import 'package:nexus_app/core/token_store.dart';
 
 import 'support/fake_biometric_service.dart';
@@ -20,6 +21,10 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
     TokenStore.resetForTest(store: MemorySecureStore(), biometrics: FakeBiometricService());
     createGoogleAuthService = () => FakeGoogleAuthService();
     AuthProvider.clock = DateTime.now;
+    // Phase 14: every test starts in English, whatever ran before it.
+    LocaleProvider.currentCode = 'en';
+    LocaleProvider.ready = Future.value();
+    LocaleProvider.syncToServer = null;
   });
   await testMain();
 }

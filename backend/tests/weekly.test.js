@@ -105,3 +105,17 @@ test('W-8 with a batch of 1, the next run takes the user still behind', async ()
   expect(mailsTo(a)).toHaveLength(1);
   expect(mailsTo(b)).toHaveLength(1);
 }, SLOW);
+
+// Phase 14 (T-B9): the stored language picks the email language, and the
+// summary carries the machine month for the Arabic label.
+test('W-9 an ar user gets the weekly email in ar with monthKey; en is unchanged', async () => {
+  const ar = await weeklyUser();
+  await prisma.user.update({ where: { id: ar.id }, data: { language: 'ar' } });
+  const en = await weeklyUser();
+  expect(await run([ar, en])).toEqual({ sent: 2, skipped: 0, failed: 0 });
+  const local = new Date(NOW.getTime() + 180 * 60000);
+  const month = `${local.getUTCFullYear()}-${String(local.getUTCMonth() + 1).padStart(2, '0')}`;
+  expect(mailsTo(ar)[0].lang).toBe('ar');
+  expect(mailsTo(ar)[0].summary.monthKey).toBe(month);
+  expect(mailsTo(en)[0].lang).toBe('en');
+}, SLOW);
