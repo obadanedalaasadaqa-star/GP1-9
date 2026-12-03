@@ -1,0 +1,122 @@
+// Phase 16, T6: catalogue items (paging and search are in pos-catalogue.test.js).
+jest.mock('../src/lib/mailer', () => require('./mailerMock'));
+
+const request = require('supertest');
+const prisma = require('../src/lib/prisma');
+const { makeApp, cleanup } = require('./helpers');
+const P = require('./posHelpers');
+
+jest.setTimeout(90_000);
+let app, owner;
+const post = (o, body) => request(app).post('/api/pos/items').set(P.bearer(o.token)).send(body);
+const patch = (o, id, body) => request(app).patch(`/api/pos/items/${id}`).set(P.bearer(o.token)).send(body);
+
+beforeAll(async () => {
+  app = makeApp();
+  owner = await P.ownerReady(app);
+});
+afterAll(async () => {
+  await P.cleanupPos();
+  await cleanup();
+});
+
+test('create, edit, archive; GET /items/:id still returns the archived item', async () => {
+  const created = await post(owner, { name: 'Almarai milk 1L', category: 'Dairy', priceFils: 1250, barcode: ' 6281007031153 ' });
+  expect(created.status).toBe(201);
+  const { item } = created.body;
+  expect(item).toMatchObject({
+    kind: 'product', name: 'Almarai milk 1L', category: 'Dairy', priceFils: 1250, taxRateBp: null,
+    barcode: '6281007031153', trackStock: true, serialTracked: false, stockMilli: 0, active: true,
+  });
+  const edited = await patch(owner, item.id, { priceFils: 1300, taxRateBp: 800, category: '' });
+  expect(edited.status).toBe(200);
+  expect(edited.body.item).toMatchObject({ priceFils: 1300, taxRateBp: 800, category: null });
+  const archived = await patch(owner, item.id, { active: false });
+  expect(archived.body.item.active).toBe(false);
+  const got = await request(app).get(`/api/pos/items/${item.id}`).set(P.bearer(owner.token));
+  expect(got.status).toBe(200);
+  expect(got.body.item.active).toBe(false);
+});
+
+test.each([
+  ['a float price', { name: 'A', priceFils: 12.5 }],
+  ['a string price', { name: 'A', priceFils: '1250' }],
+  ['a negative price', { name: 'A', priceFils: -1 }],
+  ['a price over 100,000 JD', { name: 'A', priceFils: 100_000_001 }],
+  ['no name', { priceFils: 1 }],
+  ['an 81-char name', { name: 'x'.repeat(81), priceFils: 1 }],
+  ['a barcode with a space', { name: 'A', priceFils: 1, barcode: '12 34' }],
+  ['a tax over 100%', { name: 'A', priceFils: 1, taxRateBp: 10001 }],
+  ['kind menu_item', { name: 'A', priceFils: 1, kind: 'menu_item' }],
+])('400 for %s', async (_label, body) => {
+  const res = await post(owner, body);
+  expect(res.status).toBe(400);
+});
+
+test('menu_item gives the "not available yet" text', async () => {
+  const res = await post(owner, { name: 'A', priceFils: 1, kind: 'menu_item' });
+  expect(res.body.error).toBe("This item type isn't available yet.");
+});
+
+test('the same barcode twice in one business → 409; in another business → 201', async () => {
+  expect((await post(owner, { name: 'A', priceFils: 1, barcode: 'DUP-1' })).status).toBe(201);
+  const again = await post(owner, { name: 'B', priceFils: 1, barcode: 'DUP-1' });
+  expect(again.status).toBe(409);
+  expect(again.body.error).toBe('This barcode is already used by another item.');
+  const other = await P.ownerReady(app);
+  expect((await post(other, { name: 'A', priceFils: 1, barcode: 'DUP-1' })).status).toBe(201);
+  const b = await P.addItem(app, owner, { barcode: 'DUP-2' });
+  const clash = await patch(owner, b.id, { barcode: 'DUP-1' });
+  expect(clash.status).toBe(409);
+});
+
+test('changing trackStock or serialTracked with stock → 409; with 0 → 200', async () => {
+  const item = await P.addItem(app, owner);
+  await request(app).post(`/api/pos/items/${item.id}/stock`).set(P.bearer(owner.token)).send({ kind: 'restock', qty: 3 });
+  const res = await patch(owner, item.id, { trackStock: false });
+  expect(res.status).toBe(409);
+  expect(res.body.error).toBe('Stock tracking can only change when stock is 0.');
+  expect((await patch(owner, item.id, { serialTracked: true })).status).toBe(409);
+  const empty = await P.addItem(app, owner);
+  const ok = await patch(owner, empty.id, { serialTracked: true });
+  expect(ok.status).toBe(200);
+  expect(ok.body.item).toMatchObject({ serialTracked: true, trackStock: true });
+  const off = await patch(owner, empty.id, { trackStock: false });
+  expect(off.body.item).toMatchObject({ serialTracked: false, trackStock: false });
+});
+
+test('a cashier gets 403 on create and edit', async () => {
+  const cashier = await P.addCashier(app, owner);
+  const item = await P.addItem(app, owner);
+  expect((await post(cashier, { name: 'A', priceFils: 1 })).status).toBe(403);
+  expect((await patch(cashier, item.id, { name: 'B' })).status).toBe(403);
+});
+
+test('item cap (posCaps.items 2): pending → 409 and no row; active → 201 (D11)', async () => {
+  const capped = makeApp({ posCaps: { items: 2 } });
+  const o = await P.ownerReady(capped);
+  await P.addItem(capped, o);
+  await P.addItem(capped, o);
+  const third = await request(capped).post('/api/pos/items').set(P.bearer(o.token)).send({ name: 'C', priceFils: 1 });
+  expect(third.status).toBe(409);
+  expect(third.body.error).toBe('A business can have up to 5,000 items.');
+  expect(await prisma.catalogItem.count({ where: { businessId: o.business.id } })).toBe(2);
+  await P.setStatus(o.business.id, 'active');
+  const after = await request(capped).post('/api/pos/items').set(P.bearer(o.token)).send({ name: 'C', priceFils: 1 });
+  expect(after.status).toBe(201);
+});
+
+test('PATCH /business sets and clears specialty, renames the store and checks tax', async () => {
+  const set = await request(app).patch('/api/pos/business').set(P.bearer(owner.token))
+    .send({ name: 'Fresh Mart 2', specialty: 'Car repair', taxRateBp: 800, pricesIncludeTax: false });
+  expect(set.status).toBe(200);
+  expect(set.body.business).toMatchObject({ name: 'Fresh Mart 2', specialty: 'Car repair', taxRateBp: 800, pricesIncludeTax: false });
+  const row = await prisma.business.findUnique({ where: { id: owner.business.id }, include: { store: true } });
+  expect(row.store.name).toBe('Fresh Mart 2');
+  const cleared = await request(app).patch('/api/pos/business').set(P.bearer(owner.token)).send({ specialty: '' });
+  expect(cleared.body.business.specialty).toBeNull();
+  const nulled = await request(app).patch('/api/pos/business').set(P.bearer(owner.token)).send({ specialty: null });
+  expect(nulled.status).toBe(200);
+  expect((await request(app).patch('/api/pos/business').set(P.bearer(owner.token)).send({ taxRateBp: 10001 })).status).toBe(400);
+  expect((await request(app).patch('/api/pos/business').set(P.bearer(owner.token)).send({})).status).toBe(400);
+});

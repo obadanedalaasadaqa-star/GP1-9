@@ -299,6 +299,197 @@ async function ensureSchema() {
     CREATE INDEX IF NOT EXISTS nexus_users_email_lower_idx ON nexus_users (lower(email));
   `);
   console.log('   DB: nexus_users lower(email) index ready');
+
+  await ensurePosSchema();
+}
+
+// Nexus POS (Phase 16). New tables only; nothing above changes. Units: money
+// in integer fils, quantities in thousandths (qtyMilli), tax in basis points.
+async function ensurePosSchema() {
+  // The Nexus team. keyHash = SHA-256 of the admin key (scripts/create-admin.js).
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS nexus_platform_admins (
+      id          TEXT        PRIMARY KEY DEFAULT gen_random_uuid()::text,
+      name        TEXT        NOT NULL,
+      "keyHash"   TEXT        NOT NULL UNIQUE,
+      "createdAt" TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+
+  // A business on the POS. storeId links it to the nexus_stores row that
+  // brands its receipts (Phase 17). code is the random sign-in business code.
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS nexus_businesses (
+      id                 TEXT        PRIMARY KEY DEFAULT gen_random_uuid()::text,
+      code               TEXT        NOT NULL,
+      name               TEXT        NOT NULL,
+      type               TEXT        NOT NULL CHECK (type IN ('retail', 'restaurant', 'services')),
+      category           TEXT        NOT NULL,
+      specialty          TEXT,
+      status             TEXT        NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'active', 'suspended')),
+      "storeId"          TEXT        NOT NULL UNIQUE REFERENCES nexus_stores(id) ON DELETE RESTRICT,
+      "taxRateBp"        INTEGER     NOT NULL DEFAULT 1600 CHECK ("taxRateBp" BETWEEN 0 AND 10000),
+      "pricesIncludeTax" BOOLEAN     NOT NULL DEFAULT true,
+      "statusChangedAt"  TIMESTAMPTZ,
+      "statusChangedBy"  TEXT        REFERENCES nexus_platform_admins(id) ON DELETE SET NULL,
+      "createdAt"        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      "updatedAt"        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT nexus_businesses_code_key UNIQUE (code)
+    );
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS nexus_businesses_status_created_idx
+      ON nexus_businesses (status, "createdAt" DESC);
+  `);
+
+  // Owners and cashiers. username is unique per business; only owners have an
+  // email (not unique: one person may own several businesses).
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS nexus_business_staff (
+      id              TEXT        PRIMARY KEY DEFAULT gen_random_uuid()::text,
+      "businessId"    TEXT        NOT NULL REFERENCES nexus_businesses(id) ON DELETE CASCADE,
+      role            TEXT        NOT NULL CHECK (role IN ('owner', 'cashier')),
+      username        TEXT        NOT NULL,
+      email           TEXT,
+      password        TEXT        NOT NULL,
+      "firstName"     TEXT        NOT NULL,
+      "lastName"      TEXT        NOT NULL,
+      language        TEXT        NOT NULL DEFAULT 'en' CHECK (language IN ('en', 'ar')),
+      "emailVerified" BOOLEAN     NOT NULL DEFAULT false,
+      active          BOOLEAN     NOT NULL DEFAULT true,
+      "tokenVersion"  INTEGER     NOT NULL DEFAULT 0,
+      "createdAt"     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      "updatedAt"     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT nexus_business_staff_username_key UNIQUE ("businessId", username),
+      CONSTRAINT nexus_business_staff_id_business_key UNIQUE (id, "businessId"),
+      CONSTRAINT nexus_business_staff_email_role_check CHECK ((role = 'owner') = (email IS NOT NULL))
+    );
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE UNIQUE INDEX IF NOT EXISTS nexus_business_staff_one_owner_key
+      ON nexus_business_staff ("businessId") WHERE role = 'owner';
+  `);
+
+  // Owner email codes: the same shape as nexus_verification_codes, keyed by staff.
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS nexus_staff_codes (
+      id           TEXT        PRIMARY KEY DEFAULT gen_random_uuid()::text,
+      "staffId"    TEXT        NOT NULL REFERENCES nexus_business_staff(id) ON DELETE CASCADE,
+      type         TEXT        NOT NULL,
+      "codeHash"   TEXT        NOT NULL,
+      "expiresAt"  TIMESTAMPTZ NOT NULL,
+      attempts     INTEGER     NOT NULL DEFAULT 0,
+      "lastSentAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      email        TEXT,
+      UNIQUE ("staffId", type)
+    );
+  `);
+
+  // The catalogue. stockMilli is the cached sum of the item's ledger rows and
+  // is only written in the same statement as a ledger row.
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS nexus_catalog_items (
+      id              TEXT        PRIMARY KEY DEFAULT gen_random_uuid()::text,
+      "businessId"    TEXT        NOT NULL REFERENCES nexus_businesses(id) ON DELETE CASCADE,
+      kind            TEXT        NOT NULL DEFAULT 'product' CHECK (kind IN ('product', 'menu_item', 'service')),
+      name            TEXT        NOT NULL,
+      category        TEXT,
+      "priceFils"     INTEGER     NOT NULL CHECK ("priceFils" BETWEEN 0 AND 100000000),
+      "taxRateBp"     INTEGER     CHECK ("taxRateBp" BETWEEN 0 AND 10000),
+      barcode         TEXT,
+      "trackStock"    BOOLEAN     NOT NULL DEFAULT true,
+      "serialTracked" BOOLEAN     NOT NULL DEFAULT false,
+      "stockMilli"    INTEGER     NOT NULL DEFAULT 0,
+      active          BOOLEAN     NOT NULL DEFAULT true,
+      "createdAt"     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      "updatedAt"     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT nexus_catalog_items_id_business_key UNIQUE (id, "businessId"),
+      CONSTRAINT nexus_catalog_items_serial_check CHECK (NOT "serialTracked" OR ("trackStock" AND kind = 'product'))
+    );
+  `);
+  // A barcode is unique within a business (and serves the exact lookup).
+  await prisma.$executeRawUnsafe(`
+    CREATE UNIQUE INDEX IF NOT EXISTS nexus_catalog_items_barcode_key
+      ON nexus_catalog_items ("businessId", barcode) WHERE barcode IS NOT NULL;
+  `);
+  // Keyset paging of GET /api/pos/items: ORDER BY name, id per business and archive flag.
+  await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS nexus_catalog_items_page_idx
+      ON nexus_catalog_items ("businessId", active, name, id);
+  `);
+  // Catalogue search (ILIKE '%q%'). Without pg_trgm search still works, only slower.
+  try {
+    await prisma.$executeRawUnsafe('CREATE EXTENSION IF NOT EXISTS pg_trgm');
+    await prisma.$executeRawUnsafe(`
+      CREATE INDEX IF NOT EXISTS nexus_catalog_items_name_trgm_idx
+        ON nexus_catalog_items USING gin (name gin_trgm_ops);
+    `);
+    await prisma.$executeRawUnsafe(`
+      CREATE INDEX IF NOT EXISTS nexus_catalog_items_category_trgm_idx
+        ON nexus_catalog_items USING gin (category gin_trgm_ops);
+    `);
+  } catch {
+    console.log('   DB: pg_trgm not available, catalogue search runs without trigram indexes');
+  }
+
+  // Serial numbers of serial-tracked items, unique per business in any status.
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS nexus_item_serials (
+      id           TEXT        PRIMARY KEY DEFAULT gen_random_uuid()::text,
+      "businessId" TEXT        NOT NULL,
+      "itemId"     TEXT        NOT NULL,
+      serial       TEXT        NOT NULL,
+      status       TEXT        NOT NULL DEFAULT 'in_stock' CHECK (status IN ('in_stock', 'sold', 'removed')),
+      "createdAt"  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      "updatedAt"  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT nexus_item_serials_item_fkey FOREIGN KEY ("itemId", "businessId")
+        REFERENCES nexus_catalog_items (id, "businessId") ON DELETE CASCADE,
+      CONSTRAINT nexus_item_serials_serial_key UNIQUE ("businessId", serial),
+      CONSTRAINT nexus_item_serials_id_business_key UNIQUE (id, "businessId")
+    );
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS nexus_item_serials_item_status_idx ON nexus_item_serials ("itemId", status);
+  `);
+
+  // The append-only stock ledger. Composite FKs keep every row inside one business.
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS nexus_stock_movements (
+      id           TEXT        PRIMARY KEY DEFAULT gen_random_uuid()::text,
+      "businessId" TEXT        NOT NULL,
+      "itemId"     TEXT        NOT NULL,
+      kind         TEXT        NOT NULL CHECK (kind IN ('restock', 'adjustment', 'sale', 'refund', 'recipe_use')),
+      "qtyMilli"   INTEGER     NOT NULL CHECK ("qtyMilli" <> 0),
+      "serialId"   TEXT,
+      "staffId"    TEXT        NOT NULL,
+      note         TEXT        CHECK (note IS NULL OR char_length(note) <= 200),
+      "createdAt"  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT nexus_stock_movements_item_fkey FOREIGN KEY ("itemId", "businessId")
+        REFERENCES nexus_catalog_items (id, "businessId") ON DELETE CASCADE,
+      CONSTRAINT nexus_stock_movements_serial_fkey FOREIGN KEY ("serialId", "businessId")
+        REFERENCES nexus_item_serials (id, "businessId") ON DELETE CASCADE,
+      CONSTRAINT nexus_stock_movements_staff_fkey FOREIGN KEY ("staffId", "businessId")
+        REFERENCES nexus_business_staff (id, "businessId") ON DELETE CASCADE
+    );
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS nexus_stock_movements_item_created_idx
+      ON nexus_stock_movements ("itemId", "createdAt" DESC);
+  `);
+  // Ledger rows are never changed (DELETE only through the business cascade).
+  await prisma.$executeRawUnsafe(`
+    CREATE OR REPLACE FUNCTION nexus_stock_movements_no_update() RETURNS trigger
+      LANGUAGE plpgsql AS $$
+    BEGIN
+      RAISE EXCEPTION 'nexus_stock_movements is append-only';
+    END $$;
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE OR REPLACE TRIGGER nexus_stock_movements_no_update
+      BEFORE UPDATE ON nexus_stock_movements
+      FOR EACH ROW EXECUTE FUNCTION nexus_stock_movements_no_update();
+  `);
+  console.log('   DB: POS tables ready');
 }
 
 module.exports = { ensureSchema };

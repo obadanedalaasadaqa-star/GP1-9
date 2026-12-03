@@ -82,3 +82,49 @@ describe('session version (tv)', () => {
     expect(() => signSession('u', v)).toThrow();
   });
 });
+
+// Phase 16 (T1, S1): POS staff sessions never stand in for customer tokens.
+describe('POS staff sessions', () => {
+  const { signStaffSession, verifyStaffSession } = require('../../src/lib/token');
+  const STAFF = { id: 'staff-1', businessId: 'biz-1', tokenVersion: 2 };
+  const staffKey = () => crypto.createHmac('sha256', SECRET).update('nexus-pos-staff').digest('hex');
+  const claims = { sid: 'staff-1', bid: 'biz-1', sv: 0, purpose: 'pos-staff' };
+
+  test('round trip returns staffId, businessId and sv, valid for 12 hours', () => {
+    const token = signStaffSession(STAFF);
+    expect(verifyStaffSession(token)).toEqual({ staffId: 'staff-1', businessId: 'biz-1', sv: 2 });
+    const { exp, iat } = jwt.decode(token);
+    expect(exp - iat).toBe(12 * 3600);
+  });
+
+  test.each([
+    ['a customer session', () => signSession('user-1', 0)],
+    ['a 2FA challenge', () => signChallenge(USER)],
+    ['staff claims signed with plain JWT_SECRET', () => jwt.sign(claims, SECRET)],
+    ['staff claims signed with the challenge key', () => jwt.sign(claims, challengeKey())],
+    ['a wrong purpose', () => jwt.sign({ ...claims, purpose: 'login-2fa' }, staffKey())],
+    ['no purpose', () => jwt.sign({ sid: 'staff-1', bid: 'biz-1', sv: 0 }, staffKey())],
+    ['a missing bid', () => jwt.sign({ sid: 'staff-1', sv: 0, purpose: 'pos-staff' }, staffKey())],
+    ['a non-string bid', () => jwt.sign({ ...claims, bid: 7 }, staffKey())],
+    ['an empty sid', () => jwt.sign({ ...claims, sid: '' }, staffKey())],
+    ['a negative sv', () => jwt.sign({ ...claims, sv: -1 }, staffKey())],
+    ['a non-integer sv', () => jwt.sign({ ...claims, sv: 1.5 }, staffKey())],
+    ['a string sv', () => jwt.sign({ ...claims, sv: '0' }, staffKey())],
+    ['an expired token', () => jwt.sign({ ...claims, exp: past() }, staffKey())],
+    ['alg none', () => jwt.sign(claims, null, { algorithm: 'none' })],
+    ['an HS384 token', () => jwt.sign(claims, staffKey(), { algorithm: 'HS384' })],
+    ['garbage', () => 'not-a-jwt'],
+  ])('verifyStaffSession gives null for %s', (_label, make) => {
+    expect(verifyStaffSession(make())).toBeNull();
+  });
+
+  test('a staff token is never a session or a challenge', () => {
+    const token = signStaffSession(STAFF);
+    expect(verifySession(token)).toBeNull();
+    expect(verifyChallenge(token)).toBeNull();
+  });
+
+  test.each([[undefined], [-1], ['0'], [1.5]])('signStaffSession with version %p throws', (v) => {
+    expect(() => signStaffSession({ ...STAFF, tokenVersion: v })).toThrow();
+  });
+});

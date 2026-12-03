@@ -11,4 +11,13 @@ function hashStoreKey(key) {
   return crypto.createHash('sha256').update(String(key)).digest('hex');
 }
 
-module.exports = { generateStoreKey, hashStoreKey };
+// POS business codes (Phase 16, S24): 6 random characters with no look-alikes
+// (no 0/O, 1/I/L, U). An identifier for sign-in, not a secret.
+const BUSINESS_CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTVWXYZ';
+function generateBusinessCode() {
+  let code = '';
+  for (let i = 0; i < 6; i++) code += BUSINESS_CODE_ALPHABET[crypto.randomInt(BUSINESS_CODE_ALPHABET.length)];
+  return code;
+}
+
+module.exports = { generateStoreKey, hashStoreKey, generateBusinessCode, BUSINESS_CODE_ALPHABET };

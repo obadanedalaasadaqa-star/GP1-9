@@ -4,7 +4,7 @@
 const { EXACT, PATTERNS } = require('./errorsAr');
 const { reqLang, varyOnLanguage } = require('../lang');
 
-const LOCALIZED_MOUNTS = Object.freeze(['/api/auth', '/api/user', '/api/ai', '/api/budgets']);
+const LOCALIZED_MOUNTS = Object.freeze(['/api/auth', '/api/user', '/api/ai', '/api/budgets', '/api/pos', '/api/admin']);
 
 /**
  * The Arabic of an English error text (B1). Pure: the text is its only input.

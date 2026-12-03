@@ -100,6 +100,31 @@ const DEFAULT_LIMITS = {
   // app picks its screen by code.
   aiScan:        { windowMs: 10 * MIN, limit: 10, byUser: true, code: 'rate',
                    error: 'Too many scans. Wait a few minutes and try again.' },
+  // Nexus POS (Phase 16). posLogin counts failures per IP only: a per-account
+  // limit would let anyone at the till lock a cashier out (S27).
+  posRegister:      { windowMs: 60 * MIN, limit: 10, byUser: false,
+                      error: 'Too many accounts created from this network. Try again later.' },
+  // Owner emails aren't unique, so this caps code mails to one address (S24).
+  posRegisterEmail: { windowMs: 24 * 60 * MIN, limit: 3, byEmail: true,
+                      error: 'Too many sign-ups with this email. Try again tomorrow.' },
+  posLogin:         { windowMs: 15 * MIN, limit: 10, byUser: false, skipSuccessfulRequests: true,
+                      error: 'Too many login attempts. Try again in a few minutes.' },
+  posSendCode:      { windowMs: 60 * MIN, limit: 5, byStaff: true,
+                      error: 'Too many code requests. Try again later.' },
+  posVerifyCode:    { windowMs: 15 * MIN, limit: 10, byStaff: true,
+                      error: 'Too many attempts. Try again later.' },
+  // Every POST/PATCH under /api/pos after posAuth. Sized for a busy till.
+  posWrite:         { windowMs: 1 * MIN, limit: 120, byStaff: true,
+                      error: 'Too many changes. Try again in a minute.' },
+  // Pending businesses only (S10a): an approved business is never capped here.
+  // shortcut: in memory, resets on restart, move to a DB counter if abuse shows up.
+  posWriteDay:      { windowMs: 24 * 60 * MIN, limit: 2000, byBusiness: true,
+                      skip: (req) => req.business?.status !== 'pending',
+                      error: "This business has reached today's limit of changes. It lifts once Nexus approves the business." },
+  // /api/admin: only wrong or missing admin keys (401) count, like storeAuth.
+  adminKey:         { windowMs: 15 * MIN, limit: 20, byUser: false, skipSuccessfulRequests: true,
+                      requestWasSuccessful: (_req, res) => res.statusCode !== 401,
+                      error: 'Too many wrong admin keys. Try again in a few minutes.' },
 };
 
 const passThrough = (_req, _res, next) => next();
@@ -112,8 +137,8 @@ function emailKey(req) {
 }
 
 function buildLimiter(name, {
-  windowMs, limit, byUser = false, byStore = false, byEmail = false,
-  skipSuccessfulRequests = false, skipFailedRequests = false, requestWasSuccessful, error, code,
+  windowMs, limit, byUser = false, byStore = false, byEmail = false, byStaff = false, byBusiness = false,
+  skipSuccessfulRequests = false, skipFailedRequests = false, requestWasSuccessful, skip, error, code,
 }) {
   return rateLimit({
     windowMs,
@@ -121,6 +146,7 @@ function buildLimiter(name, {
     skipSuccessfulRequests,
     skipFailedRequests,
     ...(requestWasSuccessful && { requestWasSuccessful }),
+    ...(skip && { skip }),
     standardHeaders: 'draft-7',
     legacyHeaders: false,
     // By IP: IPv6 grouped by /64 (lib/ipKey.js), so one phone can't rotate
@@ -128,12 +154,14 @@ function buildLimiter(name, {
     keyGenerator: byUser ? (req) => `user:${req.userId}`
       : byEmail ? emailKey
       : byStore ? (req) => `store:${req.store.id}`
+      : byStaff ? (req) => `staff:${req.staff.id}`
+      : byBusiness ? (req) => `business:${req.staff.businessId}`
       : (req) => `ip:${ipKey(req.ip)}`,
     // Always JSON { error } (plus { code } when the limiter has one).
     // The log never holds the body or the key (no email, code or password).
     handler: (req, res) => {
       console.log(`[rate-limit] ${name} blocked ip=${req.ip} user=${req.userId ?? '-'}` +
-        (req.store ? ` store=${req.store.id}` : ''));
+        (req.store ? ` store=${req.store.id}` : '') + (req.staff ? ` staff=${req.staff.id}` : ''));
       res.status(429).json(code ? { error, code } : { error });
     },
   });
@@ -144,7 +172,10 @@ function buildLimiter(name, {
  * loginVerifyCode, security, passwordCheck, storeAuth, storeReceipts, aiInsight, aiChat,
  * aiReport, aiReportEmail, forgotPasswordIp, forgotPasswordEmail,
  * forgotPasswordEmailDay, resetPasswordIp, resetPasswordEmail, budgets,
- * oauth, receiptsRead, statsRead, ownReceipts, ownReceiptsIp, aiScan } middlewares.
+ * oauth, receiptsRead, statsRead, ownReceipts, ownReceiptsIp, aiScan,
+ * posRegister, posRegisterEmail, posLogin, posSendCode, posVerifyCode, posWrite,
+ * posWriteDay, adminKey } middlewares. byStaff/byBusiness limiters run after
+ * posAuth (middleware/posAuth.js), which sets req.staff and req.business.
  * overrides: false = no limits (tests), or e.g. { login: { limit: 3 } }
  * to change windowMs/limit per limiter.
  */

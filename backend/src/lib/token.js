@@ -9,6 +9,9 @@ const jwt = require('jsonwebtoken');
 //   - Sign-in challenges (two-step sign-in): { sub, purpose, pwd }, signed
 //     with a key derived from JWT_SECRET, 10 minutes. Because the keys differ,
 //     a challenge can never pass as a session, and the other way round.
+//   - POS staff sessions (Phase 16): { sid, bid, sv, purpose }, signed with
+//     another derived key, 12 hours. sv is the staff row's tokenVersion.
+//     Neither customer kind passes as a staff token, nor the other way round.
 
 const CHALLENGE_TTL_SECONDS = 600;
 const CHALLENGE_PURPOSE = 'login-2fa';
@@ -72,7 +75,37 @@ function verifyChallenge(token) {
   }
 }
 
+const STAFF_PURPOSE = 'pos-staff';
+const nonEmpty = (v) => typeof v === 'string' && v.length > 0;
+
+// The POS staff key, derived like challengeKey(). No new secret env var.
+function staffKey() {
+  return crypto.createHmac('sha256', process.env.JWT_SECRET).update('nexus-pos-staff').digest('hex');
+}
+
+// staff: { id, businessId, tokenVersion }.
+function signStaffSession(staff) {
+  if (!isVersion(staff.tokenVersion)) throw new Error('signStaffSession needs the staff tokenVersion');
+  return jwt.sign(
+    { sid: staff.id, bid: staff.businessId, sv: staff.tokenVersion, purpose: STAFF_PURPOSE },
+    staffKey(),
+    { algorithm: 'HS256', expiresIn: '12h' },
+  );
+}
+
+// { staffId, businessId, sv } for a valid staff token, otherwise null. Never
+// throws, never reads the DB (middleware/posAuth.js checks the row).
+function verifyStaffSession(token) {
+  try {
+    const d = jwt.verify(token, staffKey(), { algorithms: ['HS256'] });
+    if (d?.purpose !== STAFF_PURPOSE || !nonEmpty(d.sid) || !nonEmpty(d.bid) || !isVersion(d.sv)) return null;
+    return { staffId: d.sid, businessId: d.bid, sv: d.sv };
+  } catch {
+    return null;
+  }
+}
+
 module.exports = {
   hasUserId, signSession, verifySession, signChallenge, verifyChallenge, passwordTag,
-  CHALLENGE_TTL_SECONDS,
+  signStaffSession, verifyStaffSession, CHALLENGE_TTL_SECONDS,
 };

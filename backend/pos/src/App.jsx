@@ -1,0 +1,84 @@
+import { useEffect, useState } from 'react';
+import { api, onApi, read, store, TOKEN_KEY } from './api.js';
+import { setLang } from './i18n/index.js';
+import { navigate, usePath } from './nav.jsx';
+import { ErrorCard, LoadingCard, ToastProvider } from './ui.jsx';
+import { SignIn, SignUp, Verify } from './screens/Auth.jsx';
+import { Shell } from './screens/Shell.jsx';
+import { Catalogue } from './screens/Catalogue.jsx';
+import { Item } from './screens/Item.jsx';
+import { Staff } from './screens/Staff.jsx';
+import { Settings } from './screens/Settings.jsx';
+import { Admin } from './screens/Admin.jsx';
+
+const PUBLIC = new Set(['/pos/login', '/pos/signup']);
+
+export default function App() {
+  const path = usePath();
+  const [, rerender] = useState(0);
+  // undefined = not loaded yet, null = no session.
+  const [session, setSession] = useState(undefined);
+  const [loadError, setLoadError] = useState(null);
+
+  const changeLang = (l) => {
+    setLang(l);
+    rerender((n) => n + 1);
+  };
+
+  const signedIn = ({ token, staff, business }) => {
+    if (token) store(localStorage, TOKEN_KEY, token);
+    setSession({ staff, business });
+    navigate(staff.role === 'owner' && !staff.emailVerified ? '/pos/verify' : '/pos', true);
+  };
+
+  useEffect(() => {
+    onApi({
+      suspended: () => setSession((s) => s && { ...s, business: { ...s.business, status: 'suspended' } }),
+      unverified: () => navigate('/pos/verify', true),
+    });
+  }, []);
+
+  const needsSession = !PUBLIC.has(path) && path !== '/pos/admin';
+  const loadMe = () => {
+    setLoadError(null);
+    api('/api/pos/me').then(setSession, setLoadError);
+  };
+  useEffect(() => {
+    if (!needsSession || session) return;
+    if (!read(localStorage, TOKEN_KEY)) navigate('/pos/login', true);
+    else loadMe();
+  }, [needsSession, session]);
+
+  const owner = session?.staff.role === 'owner';
+  const verifying = owner && !session.staff.emailVerified;
+  let redirect = null;
+  if (session && needsSession) {
+    if (verifying && path !== '/pos/verify') redirect = '/pos/verify';
+    else if (!verifying && path === '/pos/verify') redirect = '/pos';
+  }
+  useEffect(() => {
+    if (redirect) navigate(redirect, true);
+  }, [redirect]);
+
+  let page;
+  if (path === '/pos/admin') page = <Admin onLang={changeLang} />;
+  else if (path === '/pos/login') page = <SignIn onSignedIn={signedIn} onLang={changeLang} />;
+  else if (path === '/pos/signup') page = <SignUp onSignedIn={signedIn} onLang={changeLang} />;
+  else if (loadError) page = <main className="nx-main"><ErrorCard error={loadError} onRetry={loadMe} /></main>;
+  else if (!session || redirect) page = <main className="nx-main"><LoadingCard /></main>;
+  else if (verifying) {
+    page = <Verify session={session} onVerified={(staff) => setSession({ ...session, staff })} onLang={changeLang} />;
+  } else {
+    const itemId = /^\/pos\/items\/([^/]+)$/.exec(path)?.[1];
+    let body;
+    let active = 'catalogue';
+    if (itemId) body = <Item key={itemId} id={itemId} session={session} />;
+    else if (owner && path === '/pos/staff') { active = 'staff'; body = <Staff session={session} />; }
+    else if (owner && path === '/pos/settings') {
+      active = 'settings';
+      body = <Settings session={session} onSaved={(business) => setSession({ ...session, business })} />;
+    } else body = <Catalogue session={session} />;
+    page = <Shell session={session} active={active} onLang={changeLang}>{body}</Shell>;
+  }
+  return <ToastProvider>{page}</ToastProvider>;
+}

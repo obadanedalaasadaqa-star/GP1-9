@@ -78,6 +78,8 @@ model Store {
   createdAt  DateTime @default(now())
 
   receipts Receipt[]
+  // Phase 16: the POS business this store row brands receipts for (if any).
+  business Business?
 
   @@map("nexus_stores")
 }
@@ -207,4 +209,146 @@ model AuthIdentity {
   @@unique([provider, subject], map: "nexus_auth_identities_provider_subject_key")
   @@unique([userId, provider], map: "nexus_auth_identities_user_provider_key")
   @@map("nexus_auth_identities")
+}
+
+// ---- Nexus POS (Phase 16). Tables, CHECKs, partial indexes, composite FKs
+// and the ledger trigger are created in src/lib/schema.js; the models below
+// only mirror the columns. Money in fils, quantities in thousandths.
+
+// The Nexus team. keyHash = SHA-256 of the admin key (never stored in plain).
+model PlatformAdmin {
+  id        String   @id @default(uuid())
+  name      String
+  keyHash   String   @unique
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("nexus_platform_admins")
+}
+
+model Business {
+  id               String    @id @default(uuid())
+  // The 6-character sign-in code (unique, nexus_businesses_code_key)
+  code             String    @unique(map: "nexus_businesses_code_key")
+  name             String
+  // 'retail' | 'restaurant' | 'services' (CHECK)
+  type             String
+  // Main receipt category (lib/categories.js BUSINESS_CATEGORIES)
+  category         String
+  specialty        String?
+  // 'pending' | 'active' | 'suspended' (CHECK)
+  status           String    @default("pending")
+  storeId          String    @unique
+  taxRateBp        Int       @default(1600)
+  pricesIncludeTax Boolean   @default(true)
+  statusChangedAt  DateTime? @db.Timestamptz(6)
+  statusChangedBy  String?
+  createdAt        DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime  @default(now()) @db.Timestamptz(6)
+
+  store Store           @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  staff BusinessStaff[]
+  items CatalogItem[]
+
+  @@map("nexus_businesses")
+}
+
+// Owners and cashiers. Unique ("businessId", username); email only for owners
+// (CHECK nexus_business_staff_email_role_check, not unique); one owner per
+// business (partial unique index). Never returned: password, tokenVersion.
+model BusinessStaff {
+  id            String   @id @default(uuid())
+  businessId    String
+  // 'owner' | 'cashier'
+  role          String
+  username      String
+  email         String?
+  password      String
+  firstName     String
+  lastName      String
+  language      String   @default("en")
+  emailVerified Boolean  @default(false)
+  active        Boolean  @default(true)
+  tokenVersion  Int      @default(0)
+  createdAt     DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime @default(now()) @db.Timestamptz(6)
+
+  business Business    @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  codes    StaffCode[]
+
+  @@unique([businessId, username], map: "nexus_business_staff_username_key")
+  @@map("nexus_business_staff")
+}
+
+// Owner email codes (same rules as VerificationCode, lib/verification.js { staff: true }).
+model StaffCode {
+  id         String   @id @default(uuid())
+  staffId    String
+  type       String
+  codeHash   String
+  expiresAt  DateTime @db.Timestamptz(6)
+  attempts   Int      @default(0)
+  lastSentAt DateTime @default(now()) @db.Timestamptz(6)
+  email      String?
+
+  staff BusinessStaff @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@unique([staffId, type])
+  @@map("nexus_staff_codes")
+}
+
+// Barcode unique per business (partial index nexus_catalog_items_barcode_key);
+// paging index ("businessId", active, name, id); trigram indexes on name and category.
+model CatalogItem {
+  id            String   @id @default(uuid())
+  businessId    String
+  // 'product' | 'menu_item' | 'service' (only 'product' in Phase 16)
+  kind          String   @default("product")
+  name          String
+  category      String?
+  priceFils     Int
+  // NULL = the business default
+  taxRateBp     Int?
+  barcode       String?
+  trackStock    Boolean  @default(true)
+  serialTracked Boolean  @default(false)
+  // Cached sum of the item's ledger rows (thousandths of a unit)
+  stockMilli    Int      @default(0)
+  active        Boolean  @default(true)
+  createdAt     DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime @default(now()) @db.Timestamptz(6)
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@map("nexus_catalog_items")
+}
+
+// Append-only ledger (BEFORE UPDATE trigger). Composite FKs (itemId, businessId),
+// (serialId, businessId) and (staffId, businessId) live in SQL only.
+model StockMovement {
+  id         String   @id @default(uuid())
+  businessId String
+  itemId     String
+  // 'restock' | 'adjustment' | 'sale' | 'refund' | 'recipe_use'
+  kind       String
+  qtyMilli   Int
+  serialId   String?
+  staffId    String
+  note       String?
+  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("nexus_stock_movements")
+}
+
+// Unique ("businessId", serial) in any status; composite FK to the item in SQL.
+model ItemSerial {
+  id         String   @id @default(uuid())
+  businessId String
+  itemId     String
+  serial     String
+  // 'in_stock' | 'sold' | 'removed'
+  status     String   @default("in_stock")
+  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt  DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("nexus_item_serials")
 }

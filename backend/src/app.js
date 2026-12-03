@@ -10,6 +10,8 @@ const aiRoutes       = require('./routes/ai');
 const budgetRoutes   = require('./routes/budgets');
 const ownReceiptRoutes  = require('./routes/ownReceipts');
 const receiptScanRoutes = require('./routes/receiptScan');
+const posRoutes      = require('./routes/pos');
+const adminRoutes    = require('./routes/admin');
 const { makeScanGuard } = require('./lib/scanGuard');
 const { makeLimiters } = require('./lib/rateLimit');
 const { proxyCheckMiddleware } = require('./lib/proxyCheck');
@@ -27,6 +29,31 @@ const googleKeys = makeKeyStore({ url: PROVIDERS.google.jwksUrl });
 const DEFAULT_ID_TOKEN_VERIFIERS = {
   google: (idToken) => verifyIdToken(idToken, 'google', { getKey: googleKeys.getKey }),
 };
+
+// Nexus POS web app (Phase 16, S17 + S23). Every /pos response, including the
+// SPA fallback and the "not built" 503, carries these; /api/* gets none.
+const POS_CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+  + "font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; "
+  + "frame-ancestors 'none'; require-trusted-types-for 'script'";
+const DEFAULT_POS_DIR = path.join(__dirname, '..', 'public', 'pos');
+
+function posHeaders(_req, res, next) {
+  res.set({
+    'Content-Security-Policy': POS_CSP,
+    'X-Frame-Options': 'DENY',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+  });
+  next();
+}
+
+// index.html and boot.js are never cached (they name the hashed assets);
+// Vite's hashed files under assets/ can be cached for a year.
+function posCacheHeaders(res, filePath) {
+  const base = path.basename(filePath);
+  if (base === 'index.html' || base === 'boot.js') res.set('Cache-Control', 'no-cache');
+  else if (filePath.includes(`${path.sep}assets${path.sep}`)) res.set('Cache-Control', 'public, max-age=31536000, immutable');
+}
 
 // "trust proxy" from TRUST_PROXY (default 1 = one proxy hop, e.g. Render).
 // A number string becomes a number; anything else (e.g. "loopback") is passed as is.
@@ -56,10 +83,13 @@ function trustProxySetting() {
  * ownReceiptCaps: overrides of the own-receipt caps (routes/ownReceipts.js
  * DEFAULT_OWN_RECEIPT_CAPS: perDay, total, unverifiedTotal).
  * maxScansInFlight: receipt scans running at once, server-wide (default 3).
+ * posCaps: overrides of the pending-only POS caps (routes/pos.js
+ * DEFAULT_POS_CAPS: staff, items, serials); tests only.
+ * posDir: the built POS web app (default backend/public/pos); tests only.
  */
 function createApp({
   rateLimit, aiClient, aiCaps, resetFloorMs, proxyCheck = false, testRoutes = false, idTokenVerifiers,
-  ownReceiptCaps, maxScansInFlight = 3,
+  ownReceiptCaps, maxScansInFlight = 3, posCaps, posDir = DEFAULT_POS_DIR,
 } = {}) {
   const app = express();
   const limiters = makeLimiters(rateLimit);
@@ -100,6 +130,9 @@ function createApp({
   app.use('/api/ai/receipt-scan', receiptScanRoutes(limiters, { getAiClient, caps: aiCaps, scanGuard }));
   app.use('/api/ai', aiRoutes(limiters, { getAiClient, caps: aiCaps }));
   app.use('/api/budgets', budgetRoutes(limiters));
+  // Nexus POS (Phase 16): staff API, the Nexus team's admin API.
+  app.use('/api/pos', posRoutes(limiters, { caps: posCaps }));
+  app.use('/api/admin', adminRoutes(limiters));
 
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok', service: 'nexus-backend', version: '1.0.0' });
@@ -111,6 +144,17 @@ function createApp({
     res.sendFile(require.resolve('jsqr/dist/jsQR.js'));
   });
   app.use('/store', express.static(path.join(__dirname, '..', 'public', 'store')));
+
+  // Nexus POS web app (built by npm run build:pos). Any path without a file
+  // extension gets index.html, so deep links like /pos/items/<id> load the app.
+  app.use('/pos', posHeaders, express.static(posDir, { redirect: false, index: false, setHeaders: posCacheHeaders }));
+  app.get(['/pos', '/pos/*splat'], (req, res, next) => {
+    if (path.extname(req.path)) return next();
+    res.set('Cache-Control', 'no-cache');
+    res.sendFile(path.join(posDir, 'index.html'), (err) => {
+      if (err && !res.headersSent) res.status(503).type('text').send('POS not built. Run npm run build:pos.');
+    });
+  });
 
   // Global error handler
   app.use((err, _req, res, _next) => {
@@ -137,4 +181,4 @@ function createApp({
   return app;
 }
 
-module.exports = { createApp };
+module.exports = { createApp, POS_CSP };
