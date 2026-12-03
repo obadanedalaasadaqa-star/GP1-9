@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -10,6 +11,7 @@ import 'package:nexus_app/core/user_model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/auth_fixtures.dart';
+import 'support/l10n_harness.dart';
 
 Future<T> withHttp<T>(Future<http.Response> Function(http.Request) handler,
         Future<T> Function() body) =>
@@ -32,6 +34,15 @@ void main() {
     final session = result as LoginSession;
     expect(session.token, 'jwt');
     expect(session.user.loginTwoFactor, isFalse);
+  });
+
+  test('a connection error throws apiUnreachable, never the raw exception (every call shares _send)', () async {
+    await expectLater(
+        withHttp((_) async => throw const SocketException('down'),
+            () => ApiClient.login(email: 'a@nexus.test', password: 'pw')),
+        throwsA(isA<ApiException>()
+            .having((e) => e.message, 'message', enStrings.apiUnreachable)
+            .having((e) => e.isNoConnection, 'isNoConnection', isTrue)));
   });
 
   test('a challenge body gives a LoginChallenge with the typed email', () async {

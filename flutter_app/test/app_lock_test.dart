@@ -433,6 +433,12 @@ void main() {
 
     final before = requests.length;
     await expectLater(run(() => ApiClient.getMe()), throwsA(isA<SessionLockedException>()));
+    // A write, a read and a call with its own timeout: the lock wins before _send.
+    await expectLater(run(() => ApiClient.changePassword(currentPassword: 'a', newPassword: 'b')),
+        throwsA(isA<SessionLockedException>()));
+    await expectLater(run(() => ApiClient.getStats([DateTime(2026), DateTime(2026, 2)])),
+        throwsA(isA<SessionLockedException>()));
+    await expectLater(run(() => ApiClient.askAi('hi', const [])), throwsA(isA<SessionLockedException>()));
     expect(requests.length, before);
     expect(requests.where((r) => r.headers['Authorization'] == null && !r.url.path.contains('/auth/')), isEmpty);
   });
@@ -485,6 +491,12 @@ void main() {
     expect(overlay, findsOneWidget);
     final before = requests.length;
     await expectLater(run(() => ApiClient.getMe()), throwsA(isA<SessionLockedException>()));
+    // A write, a read and a call with its own timeout: the lock wins before _send.
+    await expectLater(run(() => ApiClient.changePassword(currentPassword: 'a', newPassword: 'b')),
+        throwsA(isA<SessionLockedException>()));
+    await expectLater(run(() => ApiClient.getStats([DateTime(2026), DateTime(2026, 2)])),
+        throwsA(isA<SessionLockedException>()));
+    await expectLater(run(() => ApiClient.askAi('hi', const [])), throwsA(isA<SessionLockedException>()));
     expect(requests.length, before);
 
     // "Not found": there is no protected item any more.

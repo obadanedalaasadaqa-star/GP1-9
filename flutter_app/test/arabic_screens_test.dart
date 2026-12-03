@@ -21,6 +21,7 @@ import 'package:nexus_app/core/theme_provider.dart';
 import 'package:nexus_app/core/user_model.dart';
 import 'package:nexus_app/l10n/app_localizations.dart';
 import 'package:nexus_app/main.dart';
+import 'package:nexus_app/widgets/qr_sheet.dart';
 import 'package:nexus_app/screens/ai_screen.dart';
 import 'package:nexus_app/screens/archive_screen.dart';
 import 'package:nexus_app/screens/auth_screen.dart';

@@ -125,6 +125,21 @@ class ApiClient {
     return h;
   }
 
+  /// Every request goes through here: a timeout throws [onTimeout] (default
+  /// `apiWaking`), any other connection error `apiUnreachable`. Read the
+  /// headers before calling it, so a locked app throws first (S9). Neither
+  /// the body, the headers nor a photo ever goes into an exception (C2).
+  static Future<http.Response> _send(Future<http.Response> Function() call,
+      {Duration timeout = _kTimeout, ApiException? onTimeout}) async {
+    try {
+      return await call().timeout(timeout, onTimeout: () => throw onTimeout ?? ApiException(_kWaking));
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw ApiException(_kUnreachable);
+    }
+  }
+
   static Map<String, dynamic> _parse(http.Response res) {
     Map<String, dynamic> body;
     try {
@@ -158,21 +173,17 @@ class ApiClient {
     required String email,
     required String password,
   }) async {
-    final res = await http
-        .post(
+    final headers = await _headers();
+    final res = await _send(() => http.post(
           Uri.parse('${AppConfig.baseUrl}/auth/register'),
-          headers: await _headers(),
+          headers: headers,
           body: jsonEncode({
             'firstName': firstName,
             'lastName': lastName,
             'email': email,
             'password': password,
           }),
-        )
-        .timeout(
-          _kTimeout,
-          onTimeout: () => throw ApiException(_kWaking),
-        );
+        ));
     final data = _parse(res);
     return (
       token: data['token'] as String,
@@ -186,16 +197,12 @@ class ApiClient {
     required String email,
     required String password,
   }) async {
-    final res = await http
-        .post(
+    final headers = await _headers();
+    final res = await _send(() => http.post(
           Uri.parse('${AppConfig.baseUrl}/auth/login'),
-          headers: await _headers(),
+          headers: headers,
           body: jsonEncode({'email': email, 'password': password}),
-        )
-        .timeout(
-          _kTimeout,
-          onTimeout: () => throw ApiException(_kWaking),
-        );
+        ));
     return _loginResult(_parse(res), email);
   }
 
@@ -276,55 +283,33 @@ class ApiClient {
     }
   }
 
-  /// POST with no session (forgot / reset password). A timeout or a
-  /// connection error becomes an [ApiException] with a readable message.
+  /// POST with no session (forgot / reset password, Google), so no
+  /// Authorization header.
   static Future<http.Response> _signedOutPost(String path, Map<String, dynamic> body) async {
-    try {
-      return await http
-          .post(
-            Uri.parse('${AppConfig.baseUrl}$path'),
-            headers: await _headers(),
-            body: jsonEncode(body),
-          )
-          .timeout(
-            _kTimeout,
-            onTimeout: () => throw ApiException(_kWaking),
-          );
-    } on ApiException {
-      rethrow;
-    } catch (_) {
-      throw ApiException(_kUnreachable);
-    }
+    final headers = await _headers();
+    return _send(() => http.post(Uri.parse('${AppConfig.baseUrl}$path'), headers: headers, body: jsonEncode(body)));
   }
 
   /// Email a sign-in code for [challengeToken] (no session yet, so no
   /// Authorization header). Throws ApiException 429 within a minute of the last one.
   static Future<void> sendLoginCode(String challengeToken) async {
-    final res = await http
-        .post(
+    final headers = await _headers();
+    final res = await _send(() => http.post(
           Uri.parse('${AppConfig.baseUrl}/auth/login/send-code'),
-          headers: await _headers(),
+          headers: headers,
           body: jsonEncode({'challengeToken': challengeToken}),
-        )
-        .timeout(
-          _kTimeout,
-          onTimeout: () => throw ApiException(_kWaking),
-        );
+        ));
     _parse(res);
   }
 
   /// Trade the sign-in code for the normal session.
   static Future<({String token, User user})> verifyLogin(String challengeToken, String code) async {
-    final res = await http
-        .post(
+    final headers = await _headers();
+    final res = await _send(() => http.post(
           Uri.parse('${AppConfig.baseUrl}/auth/login/verify'),
-          headers: await _headers(),
+          headers: headers,
           body: jsonEncode({'challengeToken': challengeToken, 'code': code}),
-        )
-        .timeout(
-          _kTimeout,
-          onTimeout: () => throw ApiException(_kWaking),
-        );
+        ));
     final data = _parse(res);
     return (
       token: data['token'] as String,
@@ -335,15 +320,9 @@ class ApiClient {
   // ── User ───────────────────────────────────────────────────────
   /// [timeout] is longer for the startup call, while a sleeping server wakes up.
   static Future<User> getMe({Duration timeout = _kTimeout}) async {
-    final res = await http
-        .get(
-          Uri.parse('${AppConfig.baseUrl}/user/me'),
-          headers: await _headers(auth: true),
-        )
-        .timeout(
-          timeout,
-          onTimeout: () => throw ApiException(_kWaking),
-        );
+    final headers = await _headers(auth: true);
+    final res = await _send(() => http.get(Uri.parse('${AppConfig.baseUrl}/user/me'), headers: headers),
+        timeout: timeout);
     return User.fromJson(_parse(res));
   }
 
@@ -354,10 +333,10 @@ class ApiClient {
     String? currentPassword,
   }) async {
     final before = await getToken();
-    final res = await http
-        .patch(
+    final headers = await _headers(auth: true);
+    final res = await _send(() => http.patch(
           Uri.parse('${AppConfig.baseUrl}/user/me'),
-          headers: await _headers(auth: true),
+          headers: headers,
           body: jsonEncode({
             'firstName': firstName,
             'lastName': lastName,
@@ -365,40 +344,28 @@ class ApiClient {
             if (currentPassword != null && currentPassword.isNotEmpty)
               'currentPassword': currentPassword,
           }),
-        )
-        .timeout(
-          _kTimeout,
-          onTimeout: () => throw ApiException(_kWaking),
-        );
+        ));
     return User.fromJson(await _keepNewToken(_parse(res), before));
   }
 
   /// Ask the backend to email a new verification code.
   /// Throws ApiException (statusCode 429) if one was sent under a minute ago.
   static Future<void> sendEmailCode() async {
-    final res = await http
-        .post(
+    final headers = await _headers(auth: true);
+    final res = await _send(() => http.post(
           Uri.parse('${AppConfig.baseUrl}/user/email/send-code'),
-          headers: await _headers(auth: true),
-        )
-        .timeout(
-          _kTimeout,
-          onTimeout: () => throw ApiException(_kWaking),
-        );
+          headers: headers,
+        ));
     _parse(res);
   }
 
   static Future<User> verifyEmail(String code) async {
-    final res = await http
-        .post(
+    final headers = await _headers(auth: true);
+    final res = await _send(() => http.post(
           Uri.parse('${AppConfig.baseUrl}/user/email/verify'),
-          headers: await _headers(auth: true),
+          headers: headers,
           body: jsonEncode({'code': code}),
-        )
-        .timeout(
-          _kTimeout,
-          onTimeout: () => throw ApiException(_kWaking),
-        );
+        ));
     return User.fromJson(_parse(res));
   }
 
@@ -407,19 +374,15 @@ class ApiClient {
     required String newPassword,
   }) async {
     final before = await getToken();
-    final res = await http
-        .patch(
+    final headers = await _headers(auth: true);
+    final res = await _send(() => http.patch(
           Uri.parse('${AppConfig.baseUrl}/user/password'),
-          headers: await _headers(auth: true),
+          headers: headers,
           body: jsonEncode({
             'currentPassword': currentPassword,
             'newPassword': newPassword,
           }),
-        )
-        .timeout(
-          _kTimeout,
-          onTimeout: () => throw ApiException(_kWaking),
-        );
+        ));
     await _keepNewToken(_parse(res), before);
   }
 
@@ -427,34 +390,26 @@ class ApiClient {
   /// [currentPassword]).
   static Future<User> setLoginTwoFactor(bool on, {String? currentPassword}) async {
     final before = await getToken();
-    final res = await http
-        .patch(
+    final headers = await _headers(auth: true);
+    final res = await _send(() => http.patch(
           Uri.parse('${AppConfig.baseUrl}/user/security'),
-          headers: await _headers(auth: true),
+          headers: headers,
           body: jsonEncode({
             'loginTwoFactor': on,
             'currentPassword': ?currentPassword,
           }),
-        )
-        .timeout(
-          _kTimeout,
-          onTimeout: () => throw ApiException(_kWaking),
-        );
+        ));
     return User.fromJson(await _keepNewToken(_parse(res), before));
   }
 
   /// Sign out on every device, this one included (the server ends every
   /// session). The caller then logs out locally.
   static Future<void> logoutAll() async {
-    final res = await http
-        .post(
+    final headers = await _headers(auth: true);
+    final res = await _send(() => http.post(
           Uri.parse('${AppConfig.baseUrl}/user/logout-all'),
-          headers: await _headers(auth: true),
-        )
-        .timeout(
-          _kTimeout,
-          onTimeout: () => throw ApiException(_kWaking),
-        );
+          headers: headers,
+        ));
     _parse(res);
   }
 
@@ -464,32 +419,27 @@ class ApiClient {
     final lang = LocaleProvider.normalize(code);
     if (lang == null || TokenStore.isLocked) return;
     if (await getToken() == null) return;
-    final res = await http
-        .patch(
+    final headers = await _headers(auth: true);
+    final res = await _send(() => http.patch(
           Uri.parse('${AppConfig.baseUrl}/user/language'),
-          headers: await _headers(auth: true),
+          headers: headers,
           body: jsonEncode({'language': lang}),
-        )
-        .timeout(_kTimeout, onTimeout: () => throw ApiException(_kWaking));
+        ));
     _parse(res);
   }
 
   /// Email settings. Always sends the phone's time zone too.
   static Future<User> updateNotifications({bool? budgetAlertEmails, bool? weeklySummaryEmails}) async {
-    final res = await http
-        .patch(
+    final headers = await _headers(auth: true);
+    final res = await _send(() => http.patch(
           Uri.parse('${AppConfig.baseUrl}/user/notifications'),
-          headers: await _headers(auth: true),
+          headers: headers,
           body: jsonEncode({
             'budgetAlertEmails': ?budgetAlertEmails,
             'weeklySummaryEmails': ?weeklySummaryEmails,
             'tzOffsetMinutes': tzOffsetMinutes,
           }),
-        )
-        .timeout(
-          _kTimeout,
-          onTimeout: () => throw ApiException(_kWaking),
-        );
+        ));
     return User.fromJson(_parse(res));
   }
 
@@ -499,12 +449,8 @@ class ApiClient {
     final uri = Uri.parse('${AppConfig.baseUrl}/budgets').replace(
       queryParameters: {'tzOffsetMinutes': '$tzOffsetMinutes'},
     );
-    final res = await http
-        .get(uri, headers: await _headers(auth: true))
-        .timeout(
-          _kTimeout,
-          onTimeout: () => throw ApiException(_kWaking),
-        );
+    final headers = await _headers(auth: true);
+    final res = await _send(() => http.get(uri, headers: headers));
     return BudgetList.fromJson(_parse(res));
   }
 
@@ -512,23 +458,10 @@ class ApiClient {
   /// saved list when the server can't be reached. A real answer from our
   /// server (401, 400, ...) is still thrown, never hidden by the cache.
   static Future<BudgetsResult> loadBudgets() async {
-    final gen = OfflineCache.generation;
-    try {
-      final list = await getBudgets();
-      await _saveBudgetsQuietly(list, generation: gen);
-      return (list: list, offline: false, savedAt: null);
-    } on ApiException catch (e) {
-      if (e.fromServer) rethrow;
-      return _budgetsFromCache();
-    } catch (_) {
-      return _budgetsFromCache();
-    }
-  }
-
-  static Future<BudgetsResult> _budgetsFromCache() async {
-    final cached = await OfflineCache.loadBudgets();
-    if (cached == null) throw ApiException(_kUnreachable);
-    return (list: cached, offline: true, savedAt: await OfflineCache.budgetsSavedAt());
+    final r = await _loadOrCache(getBudgets,
+        (list, gen) => OfflineCache.saveBudgets(list, generation: gen),
+        OfflineCache.loadBudgets, OfflineCache.budgetsSavedAt);
+    return (list: r.value, offline: r.offline, savedAt: r.savedAt);
   }
 
   // [generation]: captured before the request (see OfflineCache.generation).
@@ -543,16 +476,12 @@ class ApiClient {
   /// Create or change the budget of [category]. Returns the fresh list.
   static Future<BudgetList> saveBudget(String category, double limit) async {
     final gen = OfflineCache.generation;
-    final res = await http
-        .put(
+    final headers = await _headers(auth: true);
+    final res = await _send(() => http.put(
           Uri.parse('${AppConfig.baseUrl}/budgets'),
-          headers: await _headers(auth: true),
+          headers: headers,
           body: jsonEncode({'category': category, 'limit': limit, 'tzOffsetMinutes': tzOffsetMinutes}),
-        )
-        .timeout(
-          _kTimeout,
-          onTimeout: () => throw ApiException(_kWaking),
-        );
+        ));
     final list = BudgetList.fromJson(_parse(res));
     await _saveBudgetsQuietly(list, generation: gen);
     return list;
@@ -564,12 +493,8 @@ class ApiClient {
     final uri = Uri.parse('${AppConfig.baseUrl}/budgets/${Uri.encodeComponent(category)}').replace(
       queryParameters: {'tzOffsetMinutes': '$tzOffsetMinutes'},
     );
-    final res = await http
-        .delete(uri, headers: await _headers(auth: true))
-        .timeout(
-          _kTimeout,
-          onTimeout: () => throw ApiException(_kWaking),
-        );
+    final headers = await _headers(auth: true);
+    final res = await _send(() => http.delete(uri, headers: headers));
     final list = BudgetList.fromJson(_parse(res));
     await _saveBudgetsQuietly(list, generation: gen);
     return list;
@@ -584,15 +509,8 @@ class ApiClient {
         if (to != null) 'to': to.toUtc().toIso8601String(),
       },
     );
-    final res = await http
-        .get(
-          uri,
-          headers: await _headers(auth: true),
-        )
-        .timeout(
-          _kTimeout,
-          onTimeout: () => throw ApiException(_kWaking),
-        );
+    final headers = await _headers(auth: true);
+    final res = await _send(() => http.get(uri, headers: headers));
     if (res.statusCode >= 400) _parse(res); // throws ApiException with the server's error
     final list = jsonDecode(res.body) as List<dynamic>;
     return list
@@ -604,38 +522,41 @@ class ApiClient {
   /// the saved copies when the server can't be reached. A real answer from
   /// our server (401, 400, ...) is still thrown, never hidden by the cache.
   static Future<ReceiptsResult> loadReceipts({DateTime? from, DateTime? to}) async {
+    final r = await _loadOrCache(() => getReceipts(from: from, to: to),
+        (receipts, gen) => OfflineCache.saveReceipts(receipts, from: from, to: to, generation: gen),
+        () => OfflineCache.loadReceipts(from: from, to: to), OfflineCache.savedAt);
+    return (receipts: r.value, offline: r.offline, savedAt: r.savedAt);
+  }
+
+  /// A fetch that saves what it gets on the phone (best effort), and falls
+  /// back to the saved copy when the server can't be reached. A real answer
+  /// from our server (401, 400, ...) is still thrown, never hidden by the
+  /// cache. No saved copy: `apiUnreachable`.
+  static Future<({T value, bool offline, DateTime? savedAt})> _loadOrCache<T>(
+      Future<T> Function() fetch,
+      Future<void> Function(T value, int generation) save,
+      Future<T?> Function() cached,
+      Future<DateTime?> Function() savedAt) async {
     final gen = OfflineCache.generation; // before the request: see OfflineCache.generation
     try {
-      final receipts = await getReceipts(from: from, to: to);
+      final value = await fetch();
       try {
-        await OfflineCache.saveReceipts(receipts, from: from, to: to, generation: gen);
+        await save(value, gen);
       } catch (_) {
-        // Saving is best effort: the fresh list is still shown.
+        // Saving is best effort: the fresh data is still shown.
       }
-      return (receipts: receipts, offline: false, savedAt: null);
+      return (value: value, offline: false, savedAt: null);
     } on ApiException catch (e) {
       if (e.fromServer) rethrow;
-      return _fromCache(from, to);
     } catch (_) {
-      // No internet, DNS failure, connection reset, ...
-      return _fromCache(from, to);
+      // A reply that isn't the expected JSON, ...
     }
+    final saved = await cached();
+    if (saved == null) throw ApiException(_kUnreachable);
+    return (value: saved, offline: true, savedAt: await savedAt());
   }
 
   // ── Own receipts (Phase 13) ────────────────────────────────────
-  /// One request with the usual connection rules: a timeout throws
-  /// `apiWaking`, any other connection error `apiUnreachable`. Neither the
-  /// body nor a photo ever goes into an exception (C2).
-  static Future<http.Response> _send(Future<http.Response> Function() call,
-      [Duration timeout = _kTimeout]) async {
-    try {
-      return await call().timeout(timeout, onTimeout: () => throw ApiException(_kWaking));
-    } on ApiException {
-      rethrow;
-    } catch (_) {
-      throw ApiException(_kUnreachable);
-    }
-  }
 
   static Uri _ownUri([String? id]) =>
       Uri.parse('${AppConfig.baseUrl}/user/receipts${id == null ? '' : '/${Uri.encodeComponent(id)}'}');
@@ -668,15 +589,9 @@ class ApiClient {
     final headers = {...await _headers(auth: true), 'Content-Type': 'image/jpeg'};
     final res = await _send(
       () => http.post(Uri.parse('${AppConfig.baseUrl}/ai/receipt-scan'), headers: headers, body: bytes),
-      _kInsightTimeout, // above the server's 30 s
+      timeout: _kInsightTimeout, // above the server's 30 s
     );
     return _parse(res);
-  }
-
-  static Future<ReceiptsResult> _fromCache(DateTime? from, DateTime? to) async {
-    final cached = await OfflineCache.loadReceipts(from: from, to: to);
-    if (cached == null) throw ApiException(_kUnreachable);
-    return (receipts: cached, offline: true, savedAt: await OfflineCache.savedAt());
   }
 
   // ── Stats (Trends) ─────────────────────────────────────────────
@@ -688,15 +603,8 @@ class ApiClient {
         'bounds': bounds.map((b) => b.toUtc().toIso8601String()).join(','),
       },
     );
-    final res = await http
-        .get(
-          uri,
-          headers: await _headers(auth: true),
-        )
-        .timeout(
-          _kTimeout,
-          onTimeout: () => throw ApiException(_kWaking),
-        );
+    final headers = await _headers(auth: true);
+    final res = await _send(() => http.get(uri, headers: headers));
     return SpendingStats.fromJson(_parse(res));
   }
 
@@ -704,28 +612,10 @@ class ApiClient {
   /// saved stats when the server can't be reached. A real answer from our
   /// server (401, 400, ...) is still thrown, never hidden by the cache.
   static Future<StatsResult> loadStats(List<DateTime> bounds) async {
-    final gen = OfflineCache.generation;
-    try {
-      final stats = await getStats(bounds);
-      try {
-        await OfflineCache.saveStats(stats, generation: gen);
-      } catch (_) {
-        // Saving is best effort: the fresh stats are still shown.
-      }
-      return (stats: stats, offline: false, savedAt: null);
-    } on ApiException catch (e) {
-      if (e.fromServer) rethrow;
-      return _statsFromCache();
-    } catch (_) {
-      // No internet, DNS failure, connection reset, ...
-      return _statsFromCache();
-    }
-  }
-
-  static Future<StatsResult> _statsFromCache() async {
-    final cached = await OfflineCache.loadStats();
-    if (cached == null) throw ApiException(_kUnreachable);
-    return (stats: cached, offline: true, savedAt: await OfflineCache.statsSavedAt());
+    final r = await _loadOrCache(() => getStats(bounds),
+        (stats, gen) => OfflineCache.saveStats(stats, generation: gen),
+        OfflineCache.loadStats, OfflineCache.statsSavedAt);
+    return (stats: r.value, offline: r.offline, savedAt: r.savedAt);
   }
 
   // ── AI insight ─────────────────────────────────────────────────
@@ -738,9 +628,9 @@ class ApiClient {
         'bounds': bounds.map((b) => b.toUtc().toIso8601String()).join(','),
       },
     );
-    final res = await http
-        .get(uri, headers: await _headers(auth: true))
-        .timeout(timeout, onTimeout: () => throw ApiException(_kInsightSlow, statusCode: 408));
+    final headers = await _headers(auth: true);
+    final res = await _send(() => http.get(uri, headers: headers),
+        timeout: timeout, onTimeout: ApiException(_kInsightSlow, statusCode: 408));
     return Insight.fromJson(_parse(res));
   }
 
@@ -784,24 +674,19 @@ class ApiClient {
   static Future<({String answer, int? remainingToday, ChatChart? chart})> askAi(
       String question, List<ChatMessage> history,
       {Duration timeout = _kChatTimeout}) async {
-    final http.Response res;
-    try {
-      res = await http
-          .post(
-            Uri.parse('${AppConfig.baseUrl}/ai/chat'),
-            headers: await _headers(auth: true),
-            body: jsonEncode({
-              'question': question,
-              'history': history.map((m) => m.toHistoryJson()).toList(),
-              'tzOffsetMinutes': DateTime.now().timeZoneOffset.inMinutes,
-            }),
-          )
-          .timeout(timeout, onTimeout: () => throw ApiException(_kChatSlow, statusCode: 408));
-    } on ApiException {
-      rethrow;
-    } catch (_) {
-      throw ApiException(_kUnreachable);
-    }
+    final headers = await _headers(auth: true);
+    final res = await _send(
+        () => http.post(
+              Uri.parse('${AppConfig.baseUrl}/ai/chat'),
+              headers: headers,
+              body: jsonEncode({
+                'question': question,
+                'history': history.map((m) => m.toHistoryJson()).toList(),
+                'tzOffsetMinutes': DateTime.now().timeZoneOffset.inMinutes,
+              }),
+            ),
+        timeout: timeout,
+        onTimeout: ApiException(_kChatSlow, statusCode: 408));
     final data = _parse(res);
     return (
       answer: data['answer'] as String,
@@ -816,9 +701,9 @@ class ApiClient {
     final uri = Uri.parse('${AppConfig.baseUrl}/ai/report').replace(
       queryParameters: r.toQuery(DateTime.now().timeZoneOffset.inMinutes),
     );
-    final res = await http
-        .get(uri, headers: await _headers(auth: true))
-        .timeout(timeout, onTimeout: () => throw ApiException(_kReportSlow, statusCode: 408));
+    final headers = await _headers(auth: true);
+    final res = await _send(() => http.get(uri, headers: headers),
+        timeout: timeout, onTimeout: ApiException(_kReportSlow, statusCode: 408));
     return SpendingReport.fromJson(_parse(res));
   }
 
@@ -826,27 +711,10 @@ class ApiClient {
   /// back to the saved report only when it is for the same period.
   static Future<ReportResult> loadReport(ReportRequest r,
       {Duration timeout = _kReportTimeout}) async {
-    final gen = OfflineCache.generation;
-    try {
-      final report = await getReport(r, timeout: timeout);
-      try {
-        await OfflineCache.saveReport(r.cacheKey, report, generation: gen);
-      } catch (_) {
-        // Saving is best effort.
-      }
-      return (report: report, offline: false, savedAt: null);
-    } on ApiException catch (e) {
-      if (e.fromServer) rethrow;
-      return _reportFromCache(r);
-    } catch (_) {
-      return _reportFromCache(r);
-    }
-  }
-
-  static Future<ReportResult> _reportFromCache(ReportRequest r) async {
-    final cached = await OfflineCache.loadReport(r.cacheKey);
-    if (cached == null) throw ApiException(_kUnreachable);
-    return (report: cached, offline: true, savedAt: await OfflineCache.reportSavedAt());
+    final res = await _loadOrCache(() => getReport(r, timeout: timeout),
+        (report, gen) => OfflineCache.saveReport(r.cacheKey, report, generation: gen),
+        () => OfflineCache.loadReport(r.cacheKey), OfflineCache.reportSavedAt);
+    return (report: res.value, offline: res.offline, savedAt: res.savedAt);
   }
 
   /// How long [emailReport] waits: the report timeout, so a slow server
@@ -865,20 +733,18 @@ class ApiClient {
     final query = r.toQuery(DateTime.now().timeZoneOffset.inMinutes);
     final headers = await _headers(auth: true);
     if (sessionGeneration != null && sessionGeneration != TokenStore.generation) return false;
-    final res = await http
-        .post(
-          Uri.parse('${AppConfig.baseUrl}/ai/report/email'),
-          headers: headers,
-          body: jsonEncode({
-            ...query,
-            'tzOffsetMinutes': int.parse(query['tzOffsetMinutes']!),
-            'pdf': ?pdf,
-          }),
-        )
-        .timeout(
-          timeout,
-          onTimeout: () => throw ApiException(_kEmailSlow),
-        );
+    final res = await _send(
+        () => http.post(
+              Uri.parse('${AppConfig.baseUrl}/ai/report/email'),
+              headers: headers,
+              body: jsonEncode({
+                ...query,
+                'tzOffsetMinutes': int.parse(query['tzOffsetMinutes']!),
+                'pdf': ?pdf,
+              }),
+            ),
+        timeout: timeout,
+        onTimeout: ApiException(_kEmailSlow));
     _parse(res);
     return true;
   }

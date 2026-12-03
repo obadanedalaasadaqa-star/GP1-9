@@ -118,128 +118,51 @@ class OfflineCache {
   }
 
   /// When receipts were last saved from the server.
-  static Future<DateTime?> savedAt() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_savedAtKey);
-    return raw == null ? null : DateTime.tryParse(raw)?.toLocal();
-  }
+  static Future<DateTime?> savedAt() => _savedAtOf(_savedAtKey);
 
   // ── Trends ─────────────────────────────────────────────────────
   /// One slot: the latest stats replace the older ones. Each period keeps
   /// its own from/to, so old stats are still labelled with the right months.
-  static Future<void> saveStats(SpendingStats stats, {required int generation}) async {
-    final prefs = await SharedPreferences.getInstance();
-    if (generation != _generation) return; // see saveReceipts
-    await prefs.setString(_statsKey, jsonEncode(stats.toJson()));
-    if (generation != _generation) return;
-    await prefs.setString(_statsSavedAtKey, DateTime.now().toUtc().toIso8601String());
-  }
+  static Future<void> saveStats(SpendingStats stats, {required int generation}) =>
+      _saveSlot(_statsKey, _statsSavedAtKey, stats.toJson(), generation);
 
   /// The saved stats, or null when missing or broken.
-  static Future<SpendingStats?> loadStats() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_statsKey);
-    if (raw == null) return null;
-    try {
-      return SpendingStats.fromJson(jsonDecode(raw) as Map<String, dynamic>);
-    } catch (_) {
-      return null;
-    }
-  }
+  static Future<SpendingStats?> loadStats() => _loadSlot(_statsKey, SpendingStats.fromJson);
 
   /// When the stats were last saved from the server.
-  static Future<DateTime?> statsSavedAt() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_statsSavedAtKey);
-    return raw == null ? null : DateTime.tryParse(raw)?.toLocal();
-  }
+  static Future<DateTime?> statsSavedAt() => _savedAtOf(_statsSavedAtKey);
 
   // ── AI insight ─────────────────────────────────────────────────
   /// One slot: the latest insight (or "not enough data") replaces the older one.
-  static Future<void> saveInsight(Insight insight, {required int generation}) async {
-    final prefs = await SharedPreferences.getInstance();
-    if (generation != _generation) return; // see saveReceipts
-    await prefs.setString(_insightKey, jsonEncode(insight.toJson()));
-    if (generation != _generation) return;
-    await prefs.setString(_insightSavedAtKey, DateTime.now().toUtc().toIso8601String());
-  }
+  static Future<void> saveInsight(Insight insight, {required int generation}) =>
+      _saveSlot(_insightKey, _insightSavedAtKey, insight.toJson(), generation);
 
   /// The saved insight, or null when missing or broken.
-  static Future<Insight?> loadInsight() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_insightKey);
-    if (raw == null) return null;
-    try {
-      return Insight.fromJson(jsonDecode(raw) as Map<String, dynamic>);
-    } catch (_) {
-      return null;
-    }
-  }
+  static Future<Insight?> loadInsight() => _loadSlot(_insightKey, Insight.fromJson);
 
-  static Future<DateTime?> insightSavedAt() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_insightSavedAtKey);
-    return raw == null ? null : DateTime.tryParse(raw)?.toLocal();
-  }
+  static Future<DateTime?> insightSavedAt() => _savedAtOf(_insightSavedAtKey);
 
   // ── AI report ──────────────────────────────────────────────────
   /// One slot: the last report loaded, with the request key it belongs to.
-  static Future<void> saveReport(String key, SpendingReport report, {required int generation}) async {
-    final prefs = await SharedPreferences.getInstance();
-    if (generation != _generation) return; // see saveReceipts
-    await prefs.setString(_reportKey, jsonEncode({'key': key, 'report': report.toJson()}));
-    if (generation != _generation) return;
-    await prefs.setString(_reportSavedAtKey, DateTime.now().toUtc().toIso8601String());
-  }
+  static Future<void> saveReport(String key, SpendingReport report, {required int generation}) =>
+      _saveSlot(_reportKey, _reportSavedAtKey, {'key': key, 'report': report.toJson()}, generation);
 
   /// The saved report for [key], or null when missing, broken or for another period.
-  static Future<SpendingReport?> loadReport(String key) async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_reportKey);
-    if (raw == null) return null;
-    try {
-      final data = jsonDecode(raw) as Map<String, dynamic>;
-      if (data['key'] != key) return null;
-      return SpendingReport.fromJson(data['report'] as Map<String, dynamic>);
-    } catch (_) {
-      return null;
-    }
-  }
+  static Future<SpendingReport?> loadReport(String key) => _loadSlot(_reportKey,
+      (data) => data['key'] != key ? null : SpendingReport.fromJson(data['report'] as Map<String, dynamic>));
 
-  static Future<DateTime?> reportSavedAt() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_reportSavedAtKey);
-    return raw == null ? null : DateTime.tryParse(raw)?.toLocal();
-  }
+  static Future<DateTime?> reportSavedAt() => _savedAtOf(_reportSavedAtKey);
 
   // ── Budgets ────────────────────────────────────────────────────
   /// One slot: the latest budget list. It keeps its month, so callers can
   /// tell a list from last month apart ([BudgetList.isMonthOf]).
-  static Future<void> saveBudgets(BudgetList list, {required int generation}) async {
-    final prefs = await SharedPreferences.getInstance();
-    if (generation != _generation) return; // see saveReceipts
-    await prefs.setString(_budgetsKey, jsonEncode(list.toJson()));
-    if (generation != _generation) return;
-    await prefs.setString(_budgetsSavedAtKey, DateTime.now().toUtc().toIso8601String());
-  }
+  static Future<void> saveBudgets(BudgetList list, {required int generation}) =>
+      _saveSlot(_budgetsKey, _budgetsSavedAtKey, list.toJson(), generation);
 
   /// The saved budget list, or null when missing or broken.
-  static Future<BudgetList?> loadBudgets() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_budgetsKey);
-    if (raw == null) return null;
-    try {
-      return BudgetList.fromJson(jsonDecode(raw) as Map<String, dynamic>);
-    } catch (_) {
-      return null;
-    }
-  }
+  static Future<BudgetList?> loadBudgets() => _loadSlot(_budgetsKey, BudgetList.fromJson);
 
-  static Future<DateTime?> budgetsSavedAt() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_budgetsSavedAtKey);
-    return raw == null ? null : DateTime.tryParse(raw)?.toLocal();
-  }
+  static Future<DateTime?> budgetsSavedAt() => _savedAtOf(_budgetsSavedAtKey);
 
   static Future<void> clear() async {
     // First, so a save that is already past its own check stops at the next one.
@@ -249,6 +172,33 @@ class OfflineCache {
     for (final key in _accountKeys) {
       await prefs.remove(key);
     }
+  }
+
+  // ── One-slot helpers (stats, insight, report, budgets) ─────────
+  static Future<void> _saveSlot(String key, String savedAtKey, Object json, int generation) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (generation != _generation) return; // see saveReceipts
+    await prefs.setString(key, jsonEncode(json));
+    if (generation != _generation) return;
+    await prefs.setString(savedAtKey, DateTime.now().toUtc().toIso8601String());
+  }
+
+  /// The slot parsed by [parse], or null when missing or broken.
+  static Future<T?> _loadSlot<T>(String key, T? Function(Map<String, dynamic>) parse) async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(key);
+    if (raw == null) return null;
+    try {
+      return parse(jsonDecode(raw) as Map<String, dynamic>);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<DateTime?> _savedAtOf(String key) async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(key);
+    return raw == null ? null : DateTime.tryParse(raw)?.toLocal();
   }
 
   static bool _inRange(Receipt r, DateTime from, DateTime to) =>
