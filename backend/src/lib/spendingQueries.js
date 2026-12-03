@@ -197,5 +197,5 @@ async function queryTopProducts(userId, { fromUtc, toUtc, store, category, sort 
 }
 
 module.exports = {
-  queryStats, queryRange, queryReceipts, countReceipts, queryTopProducts, escapeLike,
+  queryStats, queryRange, queryReceipts, countReceipts, queryTopProducts,
 };

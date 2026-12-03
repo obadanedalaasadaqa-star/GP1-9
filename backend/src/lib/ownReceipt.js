@@ -120,4 +120,4 @@ function parseOwnReceipt(body, now, { storedCreatedAt } = {}) {
   };
 }
 
-module.exports = { ERR, MAX_STORE, MAX_NOTE, PAST_MS, FUTURE_MS, parseOwnReceipt };
+module.exports = { ERR, parseOwnReceipt };

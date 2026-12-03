@@ -131,6 +131,6 @@ async function generateInsight(aiClient, facts, lang = 'en') {
 }
 
 module.exports = {
-  Anthropic, DEFAULT_MODEL, FALLBACK_BETA, AI_MODEL, useFallbacks, getAiClient,
+  Anthropic, AI_MODEL, useFallbacks, getAiClient,
   createMessage, AiError, aiErrorResponse, generateInsight, TEXTS,
 };

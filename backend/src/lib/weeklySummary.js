@@ -52,4 +52,4 @@ function buildWeeklySummary({ week, current, previous, budgets = [], month, mont
   };
 }
 
-module.exports = { SEND_HOUR, latestWeek, buildWeeklySummary };
+module.exports = { latestWeek, buildWeeklySummary };

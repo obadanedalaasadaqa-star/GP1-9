@@ -3,7 +3,7 @@ const bcrypt = require('bcryptjs');
 const prisma = require('../lib/prisma');
 const { passwordError } = require('../lib/password');
 const {
-  sendEmailCode, resendWaitSeconds, issueCode, checkResetCode, CODE_TTL_SECONDS,
+  sendEmailCode, resendWaitSeconds, issueCode, checkResetCode, CODE_TTL_SECONDS, waitError,
 } = require('../lib/verification');
 const { normalizeEmail, emailError, findUserByEmail, emailTaken } = require('../lib/email');
 const { cleanName, nameError } = require('../lib/names');
@@ -24,11 +24,6 @@ const {
   RESET_TYPE, DEFAULT_FLOOR_MS, FORGOT_SENT, RESET_FAILED,
   looseEmailError, codeError, isResetEligible, padTo, errTag,
 } = require('../lib/passwordReset');
-
-const waitError = (waitSeconds) => ({
-  error: `Please wait ${waitSeconds}s before requesting a new code.`,
-  waitSeconds,
-});
 
 // The one forgot-password answer: the same bytes whether or not the email
 // has an account, a code was just sent, or the send failed.

@@ -87,6 +87,9 @@ const DEFAULT_LIMITS = {
   // realtime tick, so this leaves plenty of room).
   receiptsRead:  { windowMs: 10 * MIN, limit: 120, byUser: true,
                    error: 'Too many requests. Try again in a few minutes.' },
+  // GET /api/user/stats (Trends): its own bucket, so Archive and Trends don't share one.
+  statsRead:     { windowMs: 10 * MIN, limit: 120, byUser: true,
+                   error: 'Too many requests. Try again in a few minutes.' },
   // POST/PATCH/DELETE /api/user/receipts (Phase 13): ownReceiptsIp runs before
   // auth (A10), ownReceipts after it. The per-day and total caps are separate.
   ownReceipts:   { windowMs: 10 * MIN, limit: 60, byUser: true,
@@ -141,7 +144,7 @@ function buildLimiter(name, {
  * loginVerifyCode, security, passwordCheck, storeAuth, storeReceipts, aiInsight, aiChat,
  * aiReport, aiReportEmail, forgotPasswordIp, forgotPasswordEmail,
  * forgotPasswordEmailDay, resetPasswordIp, resetPasswordEmail, budgets,
- * oauth, receiptsRead, ownReceipts, ownReceiptsIp, aiScan } middlewares.
+ * oauth, receiptsRead, statsRead, ownReceipts, ownReceiptsIp, aiScan } middlewares.
  * overrides: false = no limits (tests), or e.g. { login: { limit: 3 } }
  * to change windowMs/limit per limiter.
  */
@@ -155,4 +158,4 @@ function makeLimiters(overrides = {}) {
   return limiters;
 }
 
-module.exports = { DEFAULT_LIMITS, makeLimiters, emailKey };
+module.exports = { DEFAULT_LIMITS, makeLimiters };

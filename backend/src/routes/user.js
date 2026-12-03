@@ -3,7 +3,7 @@ const bcrypt = require('bcryptjs');
 const prisma = require('../lib/prisma');
 const authMiddleware = require('../middleware/auth');
 const { passwordError } = require('../lib/password');
-const { checkEmailCode, sendEmailCode, resendWaitSeconds } = require('../lib/verification');
+const { checkEmailCode, sendEmailCode, resendWaitSeconds, waitError } = require('../lib/verification');
 const { normalizeEmail, emailError, emailTaken } = require('../lib/email');
 const { cleanName, nameError } = require('../lib/names');
 const { signSession } = require('../lib/token');
@@ -13,23 +13,8 @@ const { queryStats } = require('../lib/spendingQueries');
 const { parseTz } = require('../lib/aiDates');
 const { latestWeek } = require('../lib/weeklySummary');
 const { normalizeLang } = require('../lib/lang');
+const { SAFE_USER_SELECT: SAFE_SELECT, safeUserOf } = require('../lib/sessionReply');
 
-const SAFE_SELECT = {
-  id: true,
-  email: true,
-  name: true,
-  firstName: true,
-  lastName: true,
-  emailVerified: true,
-  serialNumber: true,
-  loyaltyPoints: true,
-  createdAt: true,
-  budgetAlertEmails: true,
-  weeklySummaryEmails: true,
-  loginTwoFactor: true,
-  passwordSet: true,
-  language: true,
-};
 
 const NOTIFICATION_KEYS = ['budgetAlertEmails', 'weeklySummaryEmails', 'tzOffsetMinutes'];
 
@@ -39,11 +24,6 @@ const RECEIPT_SELECT = {
   items: true, lineItems: true, pointsEarned: true, createdAt: true,
   source: true, note: true, addedAt: true,
 };
-
-const waitError = (waitSeconds) => ({
-  error: `Please wait ${waitSeconds}s before requesting a new code.`,
-  waitSeconds,
-});
 
 // A password change, 2FA on, an email change and "sign out everywhere" end
 // every older session: the row's tokenVersion goes up in the same write, the
@@ -205,10 +185,7 @@ module.exports = function userRoutes(limiters) {
       const result = await sendEmailCode(user);
       // Still possible if two requests pass the precheck at the same time.
       if (result.waitSeconds) {
-        return res.status(429).json({
-          error: `Please wait ${result.waitSeconds}s before requesting a new code.`,
-          waitSeconds: result.waitSeconds,
-        });
+        return res.status(429).json(waitError(result.waitSeconds));
       }
       if (result.error) return res.status(502).json({ error: result.error });
       res.json({ message: `Code sent to ${user.email}.` });
@@ -252,7 +229,7 @@ module.exports = function userRoutes(limiters) {
   // PATCH /api/user/password — change password (requires the current one)
   router.patch('/password', limiters.passwordCheck, async (req, res) => {
     const { currentPassword, newPassword } = req.body ?? {};
-    if (!currentPassword || !newPassword) {
+    if (typeof currentPassword !== 'string' || !currentPassword || !newPassword) {
       return res.status(400).json({ error: 'Current and new password are required.' });
     }
     const pwError = passwordError(newPassword);
@@ -326,7 +303,7 @@ module.exports = function userRoutes(limiters) {
 
       // Already at that value: nothing is written (only the SAFE_SELECT fields).
       if (user.loginTwoFactor === loginTwoFactor) {
-        return res.json(Object.fromEntries(Object.keys(SAFE_SELECT).map((k) => [k, user[k]])));
+        return res.json(safeUserOf(user));
       }
       if (loginTwoFactor) {
         // Turn on only if the email is still verified at write time: an email
@@ -479,6 +456,7 @@ module.exports = function userRoutes(limiters) {
       });
       res.json(receipts);
     } catch (err) {
+      console.error('[user/receipts]', err);
       res.status(500).json({ error: 'Failed to load receipts.' });
     }
   });
@@ -486,7 +464,7 @@ module.exports = function userRoutes(limiters) {
   // GET /api/user/stats?bounds=<iso>,<iso>,...
   // 2 to 13 ISO instants with a zone; each neighbour pair is one period
   // [from, to) — the same rule as /receipts?from&to, so Trends matches the Archive.
-  router.get('/stats', async (req, res) => {
+  router.get('/stats', limiters.statsRead, async (req, res) => {
     const parsed = parseBounds(req.query.bounds);
     if (parsed.error) return res.status(400).json({ error: parsed.error });
     const { bounds } = parsed;

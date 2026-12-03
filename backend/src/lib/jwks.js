@@ -125,4 +125,4 @@ function makeKeyStore({ url, fetchImpl = (...a) => fetch(...a), now = Date.now }
   return { getKey };
 }
 
-module.exports = { makeKeyStore, JwksUnavailable, ttlFrom, importKeys, FETCH_TIMEOUT_MS, REFETCH_GAP_MS };
+module.exports = { makeKeyStore, JwksUnavailable, ttlFrom };

@@ -206,3 +206,21 @@ describe('GET /api/user/stats', () => {
     expect(bad.status).toBe(401);
   }, SLOW);
 });
+
+test('statsRead limiter: the 3rd GET gets 429, per user, apart from receiptsRead', async () => {
+  const limited = makeApp({ rateLimit: { statsRead: { limit: 2 } } });
+  const [a, b] = [await registerUser(app), await registerUser(app)];
+  const get = (token) => request(limited).get('/api/user/stats').set(auth(token)).query({ bounds: CUR.join(',') });
+  jest.spyOn(console, 'log').mockImplementation(() => {});
+  try {
+    for (let i = 0; i < 2; i++) expect((await get(a.token)).status).toBe(200);
+    const blocked = await get(a.token);
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.error).toBe('Too many requests. Try again in a few minutes.');
+    // Another user and the Archive bucket are untouched.
+    expect((await get(b.token)).status).toBe(200);
+    expect((await request(limited).get('/api/user/receipts').set(auth(a.token))).status).toBe(200);
+  } finally {
+    console.log.mockRestore();
+  }
+}, SLOW);

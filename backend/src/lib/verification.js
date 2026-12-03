@@ -157,6 +157,12 @@ async function sendEmailCode(user, opts) {
   }
 }
 
+// The 429 body for "wait before a new code" (auth and user routes).
+const waitError = (waitSeconds) => ({
+  error: `Please wait ${waitSeconds}s before requesting a new code.`,
+  waitSeconds,
+});
+
 module.exports = {
-  issueCode, resendWaitSeconds, checkCode, checkEmailCode, checkResetCode, sendEmailCode, MAX_ATTEMPTS, CODE_TTL_SECONDS,
+  issueCode, resendWaitSeconds, checkCode, checkEmailCode, checkResetCode, sendEmailCode, waitError, CODE_TTL_SECONDS,
 };

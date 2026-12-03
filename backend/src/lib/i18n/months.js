@@ -85,6 +85,6 @@ function dateTimeAr(date) {
 }
 
 module.exports = {
-  MONTHS_AR, WEEKDAYS_AR, CATEGORIES_AR, categoryAr,
+  MONTHS_AR, CATEGORIES_AR, categoryAr,
   monthLabelAr, monthSpanLabelAr, rangeLabelAr, dateTimeAr,
 };

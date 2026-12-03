@@ -62,5 +62,4 @@ function checkLoginCode(userId, code) {
 
 module.exports = {
   isLoginTwoFactorAllowed, loginChallenge, loadChallengeUser, sendLoginCode, checkLoginCode,
-  EXPIRED_CHALLENGE_ERROR: EXPIRED,
 };

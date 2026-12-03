@@ -60,6 +60,7 @@ module.exports = function ownReceiptRoutes(limiters, { caps: capOverrides } = {}
     let receipt;
     try {
       const mine = { userId: req.userId, source: 'user' };
+      // shortcut: the total caps are count-then-insert, so parallel POSTs can pass them by a few (bounded by the ownReceipts limiter); make it one conditional INSERT if the cap must be exact.
       const total = await prisma.receipt.count({ where: mine });
       if (!req.emailVerified && total >= caps.unverifiedTotal) {
         return res.status(429).json({

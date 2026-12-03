@@ -82,4 +82,4 @@ async function budgetList(userId, tz, now = new Date()) {
   };
 }
 
-module.exports = { queryBudgets, budgetStatuses, suggestCategories, savedTz, budgetList };
+module.exports = { budgetStatuses, savedTz, budgetList };

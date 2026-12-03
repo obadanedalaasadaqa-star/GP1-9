@@ -124,6 +124,7 @@ describe('POST /api/auth/login', () => {
       expect(body).not.toHaveProperty('tzOffsetMinutes');
       expect(body).not.toHaveProperty('weeklySummarySentWeek');
       expect(body).not.toHaveProperty('password');
+      expect(body).not.toHaveProperty('tokenVersion');
     }
     expect(Object.keys(login.body.user).sort()).toEqual(Object.keys(reg.user).sort());
   }, SLOW);

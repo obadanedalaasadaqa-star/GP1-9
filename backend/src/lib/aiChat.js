@@ -139,6 +139,6 @@ async function answerQuestion(aiClient, { userId, tz, history, question, now = n
 }
 
 module.exports = {
-  MAX_CALLS, MAX_TOOL_RUNS, DEADLINE_MS, MAX_ANSWER, CHAT_EFFORT, TOO_MANY_LOOKUPS,
+  TOO_MANY_LOOKUPS,
   REFUSAL_TEXT, REPAIR_TEXT, CHAT_SYSTEM, todayLine, answerQuestion, systemFor,
 };

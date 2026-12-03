@@ -27,6 +27,8 @@ describe('GET /api/user/me', () => {
     expect(res.body.id).toBe(u.user.id);
     expect(res.body.email).toBe(u.email);
     expect(res.body).not.toHaveProperty('password');
+    expect(res.body).not.toHaveProperty('tokenVersion');
+    expect(res.body).not.toHaveProperty('tzOffsetMinutes');
     expect(res.body).not.toHaveProperty('phone');
   });
 
@@ -102,6 +104,15 @@ describe('PATCH /api/user/me', () => {
 describe('PATCH /api/user/password', () => {
   let u;
   beforeAll(async () => { u = await registerUser(app); });
+
+  test('400 (not 500) for a non-string current password', async () => {
+    for (const currentPassword of [12345678, { $ne: '' }]) {
+      const res = await request(app).patch('/api/user/password').set(auth(u.token))
+        .send({ currentPassword, newPassword: 'Nexus@2027x' });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe('Current and new password are required.');
+    }
+  });
 
   test('401 for a wrong current password', async () => {
     const res = await request(app).patch('/api/user/password').set(auth(u.token))
