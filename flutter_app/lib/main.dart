@@ -581,6 +581,8 @@ class _MainShellState extends State<_MainShell> with LiveSheets<_MainShell> {
   // "New receipt" sheet. Dashboard/Archive reload through refreshTick.
   void _onReceipt(ReceiptEvent e) {
     if (!mounted || _expiring) return;
+    // A claim comes twice (the reply and the socket push); the one already showing wins.
+    if (receiptRouteId == e.receipt.id) return;
     final auth = context.read<AuthProvider>();
     if (auth.locked) return; // nothing shows while locked (S8)
     final user = auth.user;

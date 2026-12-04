@@ -10,6 +10,7 @@ import 'locale_provider.dart';
 import 'google_sign_in_result.dart';
 import 'login_challenge.dart';
 import 'offline_cache.dart';
+import 'receipt_event.dart';
 import 'receipt_model.dart';
 import 'stats_model.dart';
 import 'token_store.dart';
@@ -566,6 +567,16 @@ class ApiClient {
     final headers = await _headers(auth: true);
     final res = await _send(() => http.post(_ownUri(), headers: headers, body: jsonEncode(json)));
     return Receipt.fromJson(_parse(res));
+  }
+
+  /// POST /user/receipts/claim: claims a printed POS receipt by its code (Phase 17).
+  /// Returns the live-receipt event; the server decides everything about the
+  /// receipt. The code is never logged, cached or queued (S44).
+  static Future<ReceiptEvent> claimReceipt(String code) async {
+    final headers = await _headers(auth: true);
+    final res = await _send(() => http.post(Uri.parse('${AppConfig.baseUrl}/user/receipts/claim'),
+        headers: headers, body: jsonEncode({'code': code})));
+    return ReceiptEvent.fromJson(_parse(res));
   }
 
   /// PATCH /user/receipts/:id: replaces the editable fields of an own receipt.

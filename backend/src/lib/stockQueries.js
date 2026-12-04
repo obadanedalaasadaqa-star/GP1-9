@@ -24,7 +24,7 @@ const result = (serialMode, delta, extra = Prisma.empty) => Prisma.sql`
     SELECT EXISTS (SELECT 1 FROM locked) AS found,
            EXISTS (SELECT 1 FROM locked
                     WHERE NOT "trackStock" OR "serialTracked" <> ${serialMode}::boolean) AS "wrongType",
-           EXISTS (SELECT 1 FROM locked WHERE NOT (${inRange(delta)})) AS "outOfRange"
+           EXISTS (SELECT 1 FROM locked WHERE NOT (${inRange(delta)}) OR abs(${delta}::bigint) > 2147483647) AS "outOfRange"
            ${extra}
   ) f LEFT JOIN up ON true`;
 
@@ -51,18 +51,23 @@ function restock({ bid, itemId, staffId, qtyMilli, note }) {
     ${result(false, qtyMilli)}`;
 }
 
-/** Non-serial count: the ledger gets countedMilli - stock (no row when 0). */
+/**
+ * Non-serial count: the ledger gets countedMilli - stock (no row when 0). The
+ * delta is bigint and checked before any int cast (S30, Phase 16 review).
+ */
 function count({ bid, itemId, staffId, countedMilli, note }) {
+  const countedDelta = Prisma.sql`(${countedMilli}::bigint - "stockMilli"::bigint)`;
   return prisma.$queryRaw`
     WITH ${locked(bid, itemId)},
     ok AS (
-      SELECT id, "stockMilli", ${countedMilli}::int - "stockMilli" AS delta FROM locked
+      SELECT id, "stockMilli", ${countedMilli}::bigint - "stockMilli"::bigint AS delta FROM locked
        WHERE "trackStock" AND NOT "serialTracked"
+         AND ${inRange(countedDelta)} AND abs(${countedDelta}::bigint) <= 2147483647
     ), mv AS (
       INSERT INTO nexus_stock_movements ("businessId", "itemId", kind, "qtyMilli", "staffId", note)
-      SELECT ${bid}, id, 'adjustment', delta, ${staffId}, ${note}::text FROM ok WHERE delta <> 0
+      SELECT ${bid}, id, 'adjustment', delta::int, ${staffId}, ${note}::text FROM ok WHERE delta <> 0
     ), ${updateStock(Prisma.sql`${countedMilli}::int`)}
-    ${result(false, 0, Prisma.sql`, (SELECT delta FROM ok) AS delta`)}`;
+    ${result(false, countedDelta, Prisma.sql`, (SELECT delta::int FROM ok) AS delta`)}`;
 }
 
 /**

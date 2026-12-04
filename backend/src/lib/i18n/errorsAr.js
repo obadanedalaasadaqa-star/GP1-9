@@ -271,6 +271,40 @@ const EXACT = {
   "The owner hasn't verified their email yet.": 'لم يؤكد المالك بريده بعد.',
   "This status change isn't allowed.": 'تغيير الحالة هذا غير مسموح.',
   'POS not built. Run npm run build:pos.': 'نقطة البيع غير مبنية. يلزم تشغيل npm run build:pos.',
+  // Phase 17 (POS checkout and claim): routes/posBills.js, lib/posBill.js, the claim route in
+  // routes/ownReceipts.js, the new limiters. Arabic drafts for Obada's sign-off.
+  'Enter a valid Nexus serial (NXS-XXXXX-XXXXX).': 'يلزم إدخال رقم Nexus تسلسلي صالح (NXS-XXXXX-XXXXX).',
+  'No Nexus customer with this serial.': 'لا يوجد عميل في Nexus بهذا الرقم التسلسلي.',
+  "This business can't send receipts to Nexus customers until Nexus approves it.":
+    'لا تستطيع هذه المنشأة إرسال إيصالات إلى عملاء Nexus قبل أن يعتمدها Nexus.',
+  'This bill is too large.': 'هذه الفاتورة كبيرة جدًا.',
+  'A bill needs 1 to 300 lines.': 'يلزم أن تضم الفاتورة من 1 إلى 300 سطر.',
+  'A cancelled bill has every line voided.': 'تكون جميع أسطر الفاتورة الملغاة ملغاة.',
+  'Add at least one item to the bill.': 'يلزم إضافة صنف واحد على الأقل إلى الفاتورة.',
+  'Choose cash or card.': 'يلزم اختيار الدفع نقدًا أو بالبطاقة.',
+  'Enter the cash received.': 'يلزم إدخال المبلغ المستلم.',
+  'The cash received is less than the total.': 'المبلغ المستلم أقل من الإجمالي.',
+  'Bill not found.': 'لم يُعثر على الفاتورة.',
+  'This bill was already sent from another till. Start a new bill.':
+    'أُرسلت هذه الفاتورة من نقطة بيع أخرى. يلزم بدء فاتورة جديدة.',
+  'Some items are not available any more.': 'بعض الأصناف لم تعد متوفرة.',
+  'Check the serial numbers on this bill.': 'يلزم التحقق من الأرقام التسلسلية في هذه الفاتورة.',
+  'Prices changed. Check the new total.': 'تغيّرت الأسعار. يلزم التحقق من الإجمالي الجديد.',
+  'The total changed. Check the bill and pay again.': 'تغيّر الإجمالي. يلزم التحقق من الفاتورة ثم الدفع مرة أخرى.',
+  'This business has reached its bill limit. It lifts once Nexus approves the business.':
+    'بلغت المنشأة الحد الأقصى للفواتير. يُرفع هذا الحد بعد اعتماد Nexus للمنشأة.',
+  "This customer can't collect any more points.": 'لا يستطيع هذا العميل جمع مزيد من النقاط.',
+  'This bill could not be saved. Try again.': 'تعذّر حفظ الفاتورة. يمكنك المحاولة مرة أخرى.',
+  'Too many customer lookups. Try again in a minute.': 'عمليات بحث كثيرة عن العملاء. يمكنك المحاولة بعد دقيقة.',
+  'Too many catalogue requests. Try again in a few minutes.': 'طلبات كثيرة لقائمة الأصناف. يمكنك المحاولة بعد دقائق.',
+  'Too many email copies today. Untick Email a copy and pay again.':
+    'نسخ بريد كثيرة اليوم. يلزم إلغاء تحديد «إرسال نسخة بالبريد» ثم الدفع مرة أخرى.',
+  'Too many claim attempts. Try again in a few minutes.': 'محاولات استلام كثيرة. يمكنك المحاولة بعد دقائق.',
+  'Enter the code printed on the receipt.': 'يلزم إدخال الرمز المطبوع على الإيصال.',
+  "This code doesn't match a receipt.": 'هذا الرمز لا يطابق أي إيصال.',
+  'This receipt has already been claimed.': 'تم استلام هذا الإيصال من قبل.',
+  "This store can't send receipts to Nexus right now.": 'لا يستطيع هذا المتجر إرسال إيصالات إلى Nexus حاليًا.',
+  "You can't collect any more points.": 'لا يمكنك جمع مزيد من النقاط.',
 };
 
 // "Password must contain …": one EXACT entry per set of missing rules, built

@@ -21,7 +21,7 @@ const NOTIFICATION_KEYS = ['budgetAlertEmails', 'weeklySummaryEmails', 'tzOffset
 // The receipt fields the app reads (Receipt.fromJson); never userId or storeId.
 const RECEIPT_SELECT = {
   id: true, storeName: true, category: true, totalAmount: true,
-  items: true, lineItems: true, pointsEarned: true, createdAt: true,
+  storeSpecialty: true, items: true, lineItems: true, pointsEarned: true, createdAt: true,
   source: true, note: true, addedAt: true,
 };
 

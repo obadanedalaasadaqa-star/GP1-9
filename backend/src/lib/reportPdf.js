@@ -14,7 +14,8 @@ const PDF_BODY_LIMIT = '4608kb';
 
 // Strict base64, checked before decoding: Buffer.from(s, 'base64') silently
 // skips characters that don't belong.
-const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+// No backtracking: a greedy match over 4 MiB can overflow V8's regexp stack.
+const NOT_BASE64 = /[^A-Za-z0-9+/]/;
 
 // Names that make a PDF do something when it is opened (scripts, launching
 // files, attached files, an action on open), plus object streams and
@@ -68,7 +69,7 @@ function checkReportPdf(value) {
   if (value === undefined) return { pdf: null };
   if (typeof value !== 'string' || value.length === 0) return fail(400, PDF_UNREADABLE);
   if (value.length > MAX_PDF_BASE64) return fail(413, PDF_TOO_LARGE);
-  if (value.length % 4 !== 0 || !BASE64.test(value)) return fail(400, PDF_UNREADABLE);
+  if (value.length % 4 !== 0 || NOT_BASE64.test(value.replace(/={1,2}$/, ''))) return fail(400, PDF_UNREADABLE);
   const buf = Buffer.from(value, 'base64');
   if (buf.length > MAX_PDF_BYTES) return fail(413, PDF_TOO_LARGE);
   if (buf.length < 5 || buf.subarray(0, 5).toString('latin1') !== '%PDF-') return fail(400, PDF_UNREADABLE);

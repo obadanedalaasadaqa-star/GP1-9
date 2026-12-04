@@ -1,0 +1,127 @@
+// The open bill (plan 4.1): a pure reducer, plus the storage rules of S43.
+import { MAX_FILS } from './totals.js';
+
+export const MAX_LINES = 300;
+export const MAX_QTY = 9999;
+const KEY_PREFIX = 'nx-pos-bill:';
+export const billKey = (staffId) => `${KEY_PREFIX}${staffId}`;
+
+export const newBill = (clientId) => ({ clientId, lines: [], customer: null, multiplier: null, last: null, next: 1 });
+
+// The most a line of this price can hold: 9,999, or what keeps qty * price under the cap (S30).
+export const qtyLimit = (priceFils) => (priceFils > 0 ? Math.min(MAX_QTY, Math.floor(MAX_FILS / priceFils)) : MAX_QTY);
+const clampQty = (qty, priceFils) => Math.max(1, Math.min(Math.trunc(qty) || 1, qtyLimit(priceFils)));
+
+export const liveLines = (bill) => bill.lines.filter((l) => !l.voided);
+export const hasSerial = (bill, serial) => bill.lines.some((l) => !l.voided && l.serial === serial);
+
+/** { item, qty?, serial? } → adds, or +qty on the newest live line of that item. A serial item always gets a new line. */
+function add(bill, { item, qty = 1, serial = null }) {
+  const base = { ...bill, multiplier: null };
+  if (item.serialTracked) {
+    if (!serial || hasSerial(bill, serial) || bill.lines.length >= MAX_LINES) return bill;
+    return pushLine(base, { item, qty: 1, serial });
+  }
+  const at = bill.lines.findLastIndex((l) => l.itemId === item.id && !l.voided && !l.serial);
+  if (at >= 0) {
+    const l = bill.lines[at];
+    const q = clampQty(l.qty + qty, l.priceFils);
+    return { ...base, last: l.key, lines: bill.lines.map((x, i) => (i === at ? { ...x, qty: q, maxQty: Math.max(x.maxQty, q), flag: null } : x)) };
+  }
+  if (bill.lines.length >= MAX_LINES) return bill;
+  return pushLine(base, { item, qty: clampQty(qty, item.priceFils), serial: null });
+}
+
+function pushLine(bill, { item, qty, serial }) {
+  const key = `l${bill.next}`;
+  const line = {
+    key, itemId: item.id, name: item.name, priceFils: item.priceFils, taxRateBp: item.taxRateBp ?? null,
+    qty, maxQty: qty, serial, voided: false, flag: null,
+  };
+  return { ...bill, lines: [...bill.lines, line], last: key, next: bill.next + 1 };
+}
+
+const mapLine = (bill, key, fn) => ({
+  ...bill, last: key, lines: bill.lines.map((l) => (l.key === key ? fn(l) : l)),
+});
+
+export function billReducer(bill, a) {
+  switch (a.type) {
+    case 'add': return add(bill, a);
+    case 'setQty': // maxQty keeps the highest quantity this line ever had (Q6)
+      return mapLine(bill, a.key, (l) => {
+        if (l.voided || l.serial) return l;
+        const q = clampQty(a.qty, l.priceFils);
+        return { ...l, qty: q, maxQty: Math.max(l.maxQty, q) };
+      });
+    case 'void': return mapLine(bill, a.key, (l) => ({ ...l, voided: true, flag: null }));
+    case 'setCustomer': return { ...bill, customer: { serial: a.serial, firstName: a.firstName } };
+    case 'clearCustomer': return { ...bill, customer: null };
+    case 'setMultiplier': return { ...bill, multiplier: a.qty };
+    case 'flag': // 'price' | 'gone' on every live line of these items
+      return { ...bill, lines: bill.lines.map((l) => (a.itemIds.includes(l.itemId) && !l.voided ? { ...l, flag: a.flag } : l)) };
+    case 'flagSerials':
+      return { ...bill, lines: bill.lines.map((l) => (l.serial && a.serials.includes(l.serial) && !l.voided ? { ...l, flag: 'gone' } : l)) };
+    case 'reprice': // fresh catalogue rows: lines of changed items take the new price
+      return {
+        ...bill,
+        lines: bill.lines.map((l) => {
+          const it = a.items.find((i) => i.id === l.itemId);
+          if (!it || l.voided || it.priceFils === l.priceFils) return l;
+          return { ...l, priceFils: it.priceFils, taxRateBp: it.taxRateBp ?? null, qty: clampQty(l.qty, it.priceFils), flag: 'price' };
+        }),
+      };
+    default: return bill;
+  }
+}
+
+/** The request lines for POST /api/pos/bills. */
+export const toRequestLines = (bill) => bill.lines.map((l) => ({
+  itemId: l.itemId, qty: l.qty, maxQty: l.maxQty, unitPriceFils: l.priceFils, ...(l.serial ? { serial: l.serial } : {}), voided: l.voided,
+}));
+
+// --- storage (S43): bad data gives an empty bill, never an error ---
+
+const isInt = (v, min, max) => Number.isSafeInteger(v) && v >= min && v <= max;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const str = (v, max) => typeof v === 'string' && v.length >= 1 && v.length <= max;
+
+/** What is written: lines and the customer as plain values; the raw NEXUS: scan text is never kept. */
+export const serializeBill = (bill) => JSON.stringify({
+  clientId: bill.clientId,
+  multiplier: bill.multiplier,
+  customer: bill.customer && { serial: bill.customer.serial, firstName: bill.customer.firstName },
+  lines: bill.lines.map(({ itemId, name, priceFils, taxRateBp, qty, maxQty, serial, voided }) => ({ itemId, name, priceFils, taxRateBp, qty, maxQty, serial, voided })),
+});
+
+/** Parses stored text with every field checked; falls back to an empty bill with `fallbackId`. */
+export function restoreBill(raw, fallbackId) {
+  try {
+    const o = JSON.parse(raw);
+    if (!o || typeof o !== 'object' || !UUID.test(o.clientId) || !Array.isArray(o.lines) || o.lines.length > MAX_LINES) return newBill(fallbackId);
+    let n = 1;
+    const lines = [];
+    for (const l of o.lines) {
+      if (!l || typeof l !== 'object' || !UUID.test(l.itemId) || !str(l.name, 200) || !isInt(l.priceFils, 0, MAX_FILS)) return newBill(fallbackId);
+      if (!isInt(l.qty, 1, MAX_QTY) || !isInt(l.maxQty, l.qty, MAX_QTY) || l.qty * l.priceFils > MAX_FILS) return newBill(fallbackId);
+      if (l.taxRateBp !== null && !isInt(l.taxRateBp, 0, 10000)) return newBill(fallbackId);
+      if (l.serial !== null && !(str(l.serial, 64) && l.qty === 1)) return newBill(fallbackId);
+      if (typeof l.voided !== 'boolean') return newBill(fallbackId);
+      lines.push({ key: `l${n++}`, itemId: l.itemId, name: l.name, priceFils: l.priceFils, taxRateBp: l.taxRateBp, qty: l.qty, maxQty: l.maxQty, serial: l.serial, voided: l.voided, flag: null });
+    }
+    const c = o.customer;
+    const customer = c && str(c.serial, 64) && str(c.firstName, 80) ? { serial: c.serial, firstName: c.firstName } : null;
+    const multiplier = isInt(o.multiplier, 1, MAX_QTY) ? o.multiplier : null;
+    return { clientId: o.clientId.toLowerCase(), lines, customer, multiplier, last: null, next: n };
+  } catch {
+    return newBill(fallbackId);
+  }
+}
+
+/** Explicit sign out only: removes every stored open bill (a 401 leaves them). */
+export function clearStoredBills(storage) {
+  try {
+    const keys = Array.from({ length: storage.length }, (_, i) => storage.key(i));
+    for (const k of keys) if (k?.startsWith(KEY_PREFIX)) storage.removeItem(k);
+  } catch { /* storage blocked */ }
+}

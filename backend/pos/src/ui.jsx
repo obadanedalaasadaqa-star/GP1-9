@@ -99,21 +99,23 @@ export function NewPasswordField({ label, value, onChange, error, name = 'passwo
   );
 }
 
-// Native modal dialog (guide: dialog). Open while mounted; Esc and Cancel close.
-export function Dialog({ title, onClose, children }) {
+// Native modal dialog (guide: dialog). Open while mounted; Esc and Cancel close, unless busy (a request is running).
+export function Dialog({ title, onClose, busy, children }) {
   const ref = useRef(null);
   const titleId = useId();
   useEffect(() => {
     const d = ref.current;
     d.showModal();
+    // React's autoFocus runs while the dialog is still closed and is lost, so opt in with data-autofocus.
+    d.querySelector('[data-autofocus]')?.focus();
     return () => d.close();
   }, []);
   return (
-    <dialog ref={ref} className="nx-dialog" aria-labelledby={titleId} onClose={onClose}>
+    <dialog ref={ref} className="nx-dialog" aria-labelledby={titleId} onClose={onClose} onCancel={busy ? (e) => e.preventDefault() : undefined}>
       <div className="nx-stack nx-gap-16">
         <div className="nx-row nx-spread nx-gap-12 nx-no-wrap">
           <h2 id={titleId} className="nx-display nx-fs-22"><Sent>{title}</Sent></h2>
-          <form method="dialog"><button className="nx-icon-btn" aria-label={t('common.close')}><Icon name="close" /></button></form>
+          <form method="dialog"><button className="nx-icon-btn" disabled={busy} aria-label={t('common.close')}><Icon name="close" /></button></form>
         </div>
         {children}
       </div>

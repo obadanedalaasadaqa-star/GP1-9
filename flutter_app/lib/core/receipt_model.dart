@@ -4,7 +4,10 @@ class LineItem {
   final int qty;
   final double unitPrice;
 
-  const LineItem({required this.name, required this.qty, required this.unitPrice});
+  /// 'tax' for the qty-1 tax line of a POS bill whose prices exclude tax; null otherwise.
+  final String? kind;
+
+  const LineItem({required this.name, required this.qty, required this.unitPrice, this.kind});
 
   /// qty x unitPrice, summed in whole fils so float noise can't creep in.
   double get lineTotal => qty * (unitPrice * 1000).round() / 1000;
@@ -13,15 +16,22 @@ class LineItem {
     name: j['name'] as String,
     qty: (j['qty'] as num).toInt(),
     unitPrice: (j['unitPrice'] as num).toDouble(),
+    kind: j['kind'] as String?,
   );
 
-  Map<String, dynamic> toJson() => {'name': name, 'qty': qty, 'unitPrice': unitPrice};
+  Map<String, dynamic> toJson() => {
+    'name': name, 'qty': qty, 'unitPrice': unitPrice,
+    if (kind != null) 'kind': kind,
+  };
 }
 
 class Receipt {
   final String id;
   final String storeName;
   final String category;
+
+  /// The store's own line under its name ("Pet shop"), or null. Plain text from the store.
+  final String? storeSpecialty;
   final double totalAmount;
   final List<String> items;
   final DateTime date;
@@ -48,6 +58,7 @@ class Receipt {
     required this.id,
     required this.storeName,
     required this.category,
+    this.storeSpecialty,
     required this.totalAmount,
     required this.items,
     required this.date,
@@ -62,6 +73,7 @@ class Receipt {
     id: json['id'] as String,
     storeName: json['storeName'] as String,
     category: json['category'] as String,
+    storeSpecialty: json['storeSpecialty'] as String?,
     totalAmount: (json['totalAmount'] as num).toDouble(),
     items: (json['items'] as List<dynamic>).map((e) => e as String).toList(),
     // Local time, so month/day grouping and shown dates follow the phone (Jordan), not UTC.
@@ -79,6 +91,7 @@ class Receipt {
     'id': id,
     'storeName': storeName,
     'category': category,
+    if (storeSpecialty != null) 'storeSpecialty': storeSpecialty,
     'totalAmount': totalAmount,
     'items': items,
     'createdAt': date.toUtc().toIso8601String(),

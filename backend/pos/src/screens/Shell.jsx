@@ -45,12 +45,14 @@ function useOnline() {
 }
 
 const NAV = [
+  ['sell', '/pos/sell', 'cart'],
+  ['bills', '/pos/bills', 'receipt'],
   ['catalogue', '/pos', 'box'],
   ['staff', '/pos/staff', 'people'],
   ['settings', '/pos/settings', 'gear'],
 ];
 
-export function Shell({ session, active, onLang, children }) {
+export function Shell({ session, active, onLang, fill, children }) {
   const { staff, business } = session;
   const online = useOnline();
   const suspended = business.status === 'suspended';
@@ -66,7 +68,7 @@ export function Shell({ session, active, onLang, children }) {
           {business.specialty && <p className="nx-side-one nx-mt-2" title={business.specialty}><Sent>{business.specialty}</Sent></p>}
           {!suspended && (
             <nav className="nx-nav" aria-label={t('nav.label')}>
-              {NAV.filter(([k]) => owner || k === 'catalogue').map(([k, to, icon]) => (
+              {NAV.filter(([k]) => owner || !['staff', 'settings'].includes(k)).map(([k, to, icon]) => (
                 <Link key={k} to={to} aria-current={active === k ? 'page' : undefined}><Icon name={icon} />{t(`nav.${k}`)}</Link>
               ))}
             </nav>
@@ -81,7 +83,7 @@ export function Shell({ session, active, onLang, children }) {
             <button type="button" className="nx-btn nx-btn--outline" onClick={() => signOut()}><Icon name="signOut" />{t('common.signOut')}</button>
           </div>
         </header>
-        <main id="content" className="nx-main" tabIndex={-1}>
+        <main id="content" className={fill ? 'nx-main nx-main--fill' : 'nx-main'} tabIndex={-1}>
           <div className="nx-main-inner">
             {business.status === 'pending' && <p className="nx-banner"><Icon name="clock" />{t('banner.pending')}</p>}
             {!online && <p className="nx-banner"><Icon name="alert" />{t('banner.offline')}</p>}

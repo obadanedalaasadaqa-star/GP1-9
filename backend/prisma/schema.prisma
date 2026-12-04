@@ -101,6 +101,8 @@ model Receipt {
   source      String   @default("store")
   note        String?
   addedAt     DateTime @default(now())
+  // Phase 17: the business specialty copied at sale time (null for older receipts)
+  storeSpecialty String?
 
   user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   store Store? @relation(fields: [storeId], references: [id], onDelete: SetNull)
@@ -240,6 +242,8 @@ model Business {
   storeId          String    @unique
   taxRateBp        Int       @default(1600)
   pricesIncludeTax Boolean   @default(true)
+  // Phase 17: last bill number handed out (raised in the pay statement)
+  lastBillNo       Int       @default(0)
   statusChangedAt  DateTime? @db.Timestamptz(6)
   statusChangedBy  String?
   createdAt        DateTime  @default(now()) @db.Timestamptz(6)
@@ -334,6 +338,8 @@ model StockMovement {
   serialId   String?
   staffId    String
   note       String?
+  // Phase 17: the bill a 'sale' row belongs to (FK in SQL)
+  billId     String?
   createdAt  DateTime @default(now()) @db.Timestamptz(6)
 
   @@map("nexus_stock_movements")
@@ -351,4 +357,58 @@ model ItemSerial {
   updatedAt  DateTime @default(now()) @db.Timestamptz(6)
 
   @@map("nexus_item_serials")
+}
+
+// Phase 17: a POS bill. Written only by raw SQL in lib/billQueries.js (one
+// statement per pay/cancel/claim); composite FKs are in schema.js.
+model Bill {
+  id               String    @id
+  businessId       String
+  clientId         String
+  number           Int
+  staffId          String
+  // 'open' | 'paid' | 'cancelled' | 'refunded' | 'partly_refunded' (CHECK)
+  status           String
+  customerId       String?
+  receiptId        String?   @unique(map: "nexus_bills_receipt_key")
+  pricesIncludeTax Boolean
+  subtotalFils     Int
+  taxFils          Int
+  discountFils     Int       @default(0)
+  totalFils        Int
+  paymentMethod    String?
+  tenderedFils     Int?
+  changeFils       Int?
+  claimCodeHash    String?   @unique(map: "nexus_bills_claim_key")
+  claimedAt        DateTime? @db.Timestamptz(6)
+  emailCopy        Boolean   @default(false)
+  createdAt        DateTime  @default(now()) @db.Timestamptz(6)
+
+  lines BillLine[]
+
+  @@unique([businessId, clientId], map: "nexus_bills_client_key")
+  @@unique([businessId, number], map: "nexus_bills_number_key")
+  @@map("nexus_bills")
+}
+
+model BillLine {
+  id            String  @id @default(uuid())
+  businessId    String
+  billId        String
+  position      Int
+  kind          String  @default("item")
+  itemId        String?
+  name          String
+  qtyMilli      Int
+  maxQtyMilli   Int
+  unitPriceFils Int
+  taxRateBp     Int
+  lineTotalFils Int
+  serialId      String?
+  voided        Boolean @default(false)
+
+  bill Bill @relation(fields: [billId], references: [id], onDelete: Cascade)
+
+  @@unique([billId, position], map: "nexus_bill_lines_position_key")
+  @@map("nexus_bill_lines")
 }

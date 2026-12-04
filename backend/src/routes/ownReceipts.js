@@ -6,6 +6,10 @@ const { countText } = require('../lib/textRules');
 const { checkBudgetAfterReceipt } = require('../lib/budgetAlerts');
 const { RECEIPT_SELECT } = require('./user');
 const { KINDS, takeQuota } = require('../lib/aiUsage');
+const { CLAIM_WINDOW_DAYS, normalizeClaimCode, hashClaimCode } = require('../lib/claimCode');
+const { billToReceipt } = require('../lib/posBill');
+const { afterReceipt } = require('../lib/receiptInsert');
+const billQueries = require('../lib/billQueries');
 
 // Receipts the user adds himself (Phase 13): never points, never a store.
 // Per-user caps on top of the burst limiters, so free accounts can't fill
@@ -51,6 +55,50 @@ module.exports = function ownReceiptRoutes(limiters, { caps: capOverrides } = {}
     if (row.source !== 'user') { res.status(403).json({ error: STORE_RECEIPT }); return null; }
     return row;
   }
+
+  const NO_MATCH = "This code doesn't match a receipt.";
+  const CLAIMED = 'This receipt has already been claimed.';
+
+  // The refusal for a bill row read by claim code, or null when it can be claimed (S38: checked again on a lost race).
+  function claimRefusal(b) {
+    if (!b || !b.fresh || b.status !== 'paid') return [404, { error: NO_MATCH }];
+    if (b.customerId || b.receiptId || b.claimedAt) return [409, { error: CLAIMED }];
+    if (b.businessStatus !== 'active') return [403, { error: "This store can't send receipts to Nexus right now." }];
+    return null;
+  }
+
+  // POST /api/user/receipts/claim — { code }: claim a printed POS receipt (Phase 17). Both limiters
+  // count every request, 404s included. The receipt's date, total, lines and store come from the bill, never the body.
+  router.post('/claim', limiters.claimIp, authMiddleware, limiters.claim, async (req, res) => {
+    const code = normalizeClaimCode(req.body?.code);
+    if (!code) return res.status(400).json({ error: 'Enter the code printed on the receipt.' });
+    const hash = hashClaimCode(code);
+    try {
+      const b = await billQueries.findForClaim(hash, CLAIM_WINDOW_DAYS);
+      const no = claimRefusal(b);
+      if (no) return res.status(no[0]).json(no[1]);
+      const [row] = await billQueries.claim({
+        hash, userId: req.userId, windowDays: CLAIM_WINDOW_DAYS,
+        receipt: {
+          store: { id: b.storeId, name: b.storeName, category: b.category, specialty: b.specialty },
+          ...billToReceipt(b, b.lines.map((l) => ({ name: l.name, qty: l.qtyMilli / 1000, unitPriceFils: l.unitPriceFils }))),
+        },
+      });
+      if (!row.found) {
+        const again = claimRefusal(await billQueries.findForClaim(hash, CLAIM_WINDOW_DAYS)) ?? [409, { error: CLAIMED }];
+        return res.status(again[0]).json(again[1]);
+      }
+      if (row.pointsFull) {
+        return res.status(409).json({ error: "You can't collect any more points.", code: 'points_full' });
+      }
+      if (!row.userId) return res.status(404).json({ error: NO_MATCH });
+      const receipt = afterReceipt(row, { tag: 'claim' });
+      res.status(201).json({ receipt, pointsEarned: receipt.pointsEarned, loyaltyPoints: row.customerLoyaltyPoints });
+    } catch (err) {
+      console.error('[claim] failed', err?.code ?? err?.name);
+      if (!res.headersSent) res.status(500).json({ error: 'Internal server error' });
+    }
+  });
 
   // POST /api/user/receipts
   router.post('/', ...guard, async (req, res) => {

@@ -1,0 +1,215 @@
+// Bills (design §3): the paged list and one bill's detail with Reprint.
+import { useEffect, useReducer, useRef, useState } from 'react';
+import { api } from '../api.js';
+import { t } from '../i18n/index.js';
+import { Link } from '../nav.jsx';
+import { Icon } from '../icons.jsx';
+import { formatFils } from '../lib/money.js';
+import { initialList, listReducer } from '../lib/paging.js';
+import { formatWhen } from '../lib/when.js';
+import { ErrorCard, LoadingCard, Ltr, Sent, Spinner } from '../ui.jsx';
+import { PageHead } from './Shell.jsx';
+import { PrintBill, printNow } from './PrintBill.jsx';
+
+const methodText = (m) => (m === 'cash' ? t('pay.cash') : m === 'card' ? t('pay.card') : '');
+
+function Badges({ b }) {
+  return (
+    <>
+      <span className="nx-badge">{t(b.status === 'cancelled' ? 'bills.cancelled' : 'bills.paid')}</span>
+      {b.status === 'paid' && (b.customerAttached
+        ? <> <span className="nx-badge">{t('bills.sentApp')}</span></>
+        : b.claimed ? <> <span className="nx-badge">{t('bills.claimed')}</span></>
+          : b.claimable ? <> <span className="nx-badge">{t('bills.claimQr')}</span></> : null)}
+    </>
+  );
+}
+
+export function Bills({ session }) {
+  const owner = session.staff.role === 'owner';
+  const [list, dispatch] = useReducer(listReducer, initialList);
+  const reqRef = useRef(0);
+
+  const load = (append) => {
+    const req = ++reqRef.current;
+    dispatch({ type: 'start', req, append });
+    api(`/api/pos/bills${append ? `?cursor=${encodeURIComponent(list.nextCursor)}` : ''}`).then(
+      (d) => dispatch({ type: 'done', req, data: { items: d.bills, nextCursor: d.nextCursor, total: null } }),
+      (error) => dispatch({ type: 'fail', req, error }),
+    );
+  };
+  useEffect(() => load(false), []);
+
+  const { items, nextCursor, loading, error } = list;
+  const first = loading && items.length === 0;
+  return (
+    <>
+      <PageHead title={t('bills.title')} business={session.business} />
+      {first && <LoadingCard />}
+      {error && items.length === 0 && <ErrorCard error={error} onRetry={() => load(false)} />}
+      {!first && !(error && items.length === 0) && (
+        <div className="nx-card nx-card--flush" aria-busy={loading || undefined}>
+          {items.length === 0 ? (
+            <div className="nx-stack nx-gap-8 nx-pad-22">
+              <p className="nx-display nx-fs-18">{t('bills.empty')}</p>
+              <p className="nx-fs-13 nx-muted">{t('bills.emptyHelp')}</p>
+              <div><Link to="/pos/sell" className="nx-btn nx-btn--outline nx-btn--compact">{t('bills.goSell')}</Link></div>
+            </div>
+          ) : (
+            <table className="nx-table">
+              <thead>
+                <tr className="nx-label">
+                  <th scope="col">{t('bills.colNo')}</th>
+                  <th scope="col">{t('bills.colTime')}</th>
+                  {owner && <th scope="col">{t('bills.colCashier')}</th>}
+                  <th scope="col" className="nx-end">{t('bills.colTotal')}</th>
+                  <th scope="col">{t('bills.colPayment')}</th>
+                  <th scope="col">{t('bills.colStatus')}</th>
+                  <td aria-hidden="true" />
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((b) => (
+                  <tr key={b.id} className="nx-row-link">
+                    <td className="nx-nowrap"><Link to={`/pos/bills/${b.id}`} className="nx-w600"><Ltr className="nx-mono nx-latin">#{b.number}</Ltr></Link></td>
+                    <td className="nx-nowrap"><span className="nx-mono nx-latin nx-fs-13">{formatWhen(b.createdAt)}</span></td>
+                    {owner && <td className="nx-fs-14"><Sent>{b.staffName}</Sent></td>}
+                    <td className="nx-end nx-nowrap"><Ltr className="nx-mono nx-latin">{formatFils(b.totalFils)}</Ltr></td>
+                    <td className="nx-fs-14">{methodText(b.paymentMethod)}</td>
+                    <td><Badges b={b} /></td>
+                    <td className="nx-muted"><Icon name="chevron" /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+      {error && items.length > 0 && <ErrorCard error={error} onRetry={() => load(true)} />}
+      {nextCursor && !error && (
+        <div className="nx-center nx-row">
+          <button type="button" className="nx-btn nx-btn--outline" aria-disabled={loading || undefined} onClick={() => !loading && load(true)}>
+            {loading && <Spinner small />}{t('catalogue.loadMore')}
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+// What happened to the receipt: shared by Sell's Paid state and Bill detail.
+export function ReceiptStatus({ bill, businessStatus, detail }) {
+  if (bill.status === 'cancelled') return null;
+  if (bill.receiptSent) {
+    return <p className="nx-row nx-gap-8 nx-no-wrap nx-fs-14"><Icon name="check" /><Sent>{t('paid.sent', { name: bill.customer?.firstName ?? '', n: bill.pointsEarned ?? 0 })}</Sent></p>;
+  }
+  if (bill.claimed) return <p className="nx-row nx-gap-8 nx-no-wrap nx-fs-14"><Icon name="check" />{t('bill.claimed')}</p>;
+  if (bill.claimCode) {
+    if (!detail) return <p className="nx-row nx-gap-8 nx-no-wrap nx-fs-14"><Icon name="check" />{t('paid.claimQr')}</p>;
+    return (
+      <div className="nx-stack nx-gap-6">
+        <p className="nx-row nx-gap-8 nx-no-wrap nx-fs-14"><Icon name="clock" />{t('bill.notClaimed')}</p>
+        <p className="nx-label nx-muted">{t('bill.claimCode')}</p>
+        <Ltr className="nx-mono nx-latin nx-fs-18 nx-select-all">{bill.claimCode}</Ltr>
+        {bill.claimUntil && <p className="nx-fs-13 nx-muted">{t('bill.claimUntil', { date: formatWhen(bill.claimUntil) })}</p>}
+        <p className="nx-fs-13 nx-muted">{t('bill.claimHelp')}</p>
+      </div>
+    );
+  }
+  const pending = businessStatus !== 'active';
+  return (
+    <p className="nx-row nx-gap-8 nx-no-wrap nx-fs-14">
+      <Icon name="clock" />{detail ? t(pending ? 'bill.noReceipt' : 'bill.notClaimable') : t('msg.pending')}
+    </p>
+  );
+}
+
+export function BillDetail({ id, session }) {
+  const owner = session.staff.role === 'owner';
+  const [bill, setBill] = useState(null);
+  const [error, setError] = useState(null);
+  const load = () => {
+    setError(null);
+    api(`/api/pos/bills/${encodeURIComponent(id)}`).then((d) => setBill(d.bill), setError);
+  };
+  useEffect(load, [id]);
+  useEffect(() => {
+    if (bill) document.title = `${t('bill.title', { n: bill.number })} · ${session.business.name} · ${t('app.title')}`;
+  }, [bill]);
+
+  const back = <Link to="/pos/bills" className="nx-link nx-fs-14"><Icon name="back" />{t('bills.title')}</Link>;
+  if (error) return <>{back}<ErrorCard error={error} onRetry={load} /></>;
+  if (!bill) return <>{back}<LoadingCard /></>;
+
+  const cancelled = bill.status === 'cancelled';
+  const cash = bill.paymentMethod === 'cash';
+  return (
+    <>
+      {back}
+      <div className="nx-stack nx-gap-6">
+        <h1 className="nx-display nx-fs-36">
+          {t('bill.title', { n: bill.number })} <Badges b={{ status: bill.status, customerAttached: bill.receiptSent, claimed: bill.claimed, claimable: !!bill.claimCode }} />
+        </h1>
+        <p className="nx-mono nx-fs-13 nx-muted">{formatWhen(bill.createdAt)}</p>
+      </div>
+      {!cancelled && (
+        <div><button type="button" className="nx-btn" onClick={printNow}><Icon name="printer" />{t('bill.reprint')}</button></div>
+      )}
+      <div className="nx-two">
+        <section className="nx-card nx-card--flush" aria-labelledby="bill-items">
+          <p id="bill-items" className="nx-label nx-pad-22">{t('bill.items')}</p>
+          <table className="nx-table">
+            <thead>
+              <tr className="nx-label">
+                <th scope="col">{t('bill.colItem')}</th>
+                <th scope="col" className="nx-end">{t('bill.colQty')}</th>
+                <th scope="col" className="nx-end">{t('bill.colPrice')}</th>
+                <th scope="col" className="nx-end">{t('bills.colTotal')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {bill.lines.map((l) => (
+                <tr key={l.position} className={l.voided ? 'nx-voided' : undefined}>
+                  <td>
+                    <span className="nx-w600"><Sent>{l.name}</Sent></span>
+                    {l.voided && <> <span className="nx-badge">{t('sell.voided')}</span></>}
+                    {l.serial && <p className="nx-mono nx-latin nx-fs-13"><Ltr>{l.serial}</Ltr></p>}
+                  </td>
+                  <td className="nx-end nx-nowrap">
+                    <Ltr className="nx-mono nx-latin">{l.qty}</Ltr>
+                    {owner && l.maxQty > l.qty && <p className="nx-mono nx-fs-13 nx-muted">{t('sell.wasQty', { n: l.maxQty })}</p>}
+                  </td>
+                  <td className="nx-end nx-nowrap"><Ltr className="nx-mono nx-latin">{formatFils(l.unitPriceFils)}</Ltr></td>
+                  <td className="nx-end nx-nowrap"><Ltr className="nx-mono nx-latin">{formatFils(l.lineTotalFils)}</Ltr></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+        <section className="nx-card nx-stack nx-gap-12" aria-label={t('bill.payment')}>
+          {cancelled ? <p className="nx-w600">{t('bills.cancelled')}</p> : (
+            <>
+              <dl className="nx-dl">
+                {bill.taxFils > 0 && (bill.pricesIncludeTax
+                  ? <div><dt>{t('sell.taxIncluded')}</dt><dd><Ltr className="nx-mono nx-latin">{formatFils(bill.taxFils)}</Ltr></dd></div>
+                  : <>
+                    <div><dt>{t('sell.subtotal')}</dt><dd><Ltr className="nx-mono nx-latin">{formatFils(bill.subtotalFils)}</Ltr></dd></div>
+                    <div><dt>{t('sell.tax')}</dt><dd><Ltr className="nx-mono nx-latin">{formatFils(bill.taxFils)}</Ltr></dd></div>
+                  </>)}
+                <div><dt>{t('bills.colTotal')}</dt><dd><Ltr className="nx-mono nx-latin">{formatFils(bill.totalFils)}</Ltr></dd></div>
+                <div><dt>{t('bill.payment')}</dt><dd>{methodText(bill.paymentMethod)}</dd></div>
+                {cash && <div><dt>{t('bill.received')}</dt><dd><Ltr className="nx-mono nx-latin">{formatFils(bill.tenderedFils)}</Ltr></dd></div>}
+                {cash && <div><dt>{t('bill.change')}</dt><dd><Ltr className="nx-mono nx-latin">{formatFils(bill.changeFils)}</Ltr></dd></div>}
+                {owner && <div><dt>{t('bill.cashier')}</dt><dd><Sent>{bill.staffName}</Sent></dd></div>}
+                <div><dt>{t('sell.customer')}</dt><dd>{bill.customer ? <Sent>{bill.customer.firstName}</Sent> : t('sell.noCustomer')}</dd></div>
+              </dl>
+              <hr className="nx-rule" />
+              <ReceiptStatus bill={bill} businessStatus={session.business.status} detail />
+            </>
+          )}
+        </section>
+      </div>
+      {!cancelled && <PrintBill business={session.business} bill={bill} />}
+    </>
+  );
+}

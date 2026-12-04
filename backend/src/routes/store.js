@@ -1,10 +1,9 @@
 const express = require('express');
+const { Prisma } = require('@prisma/client');
 const prisma = require('../lib/prisma');
 const storeAuth = require('../middleware/storeAuth');
 const { parseStoreReceipt } = require('../lib/storeReceipt');
-const { emitToUser } = require('../lib/realtime');
-const { sendReceiptEmail } = require('../lib/mailer');
-const { checkBudgetAfterReceipt } = require('../lib/budgetAlerts');
+const { receiptCtes, RECEIPT_ROW_COLS, afterReceipt } = require('../lib/receiptInsert');
 
 // Router factory: every createApp() gets its own router and limiters.
 // Used by the Store Simulator (public/store) with a store key.
@@ -24,27 +23,17 @@ module.exports = function storeRoutes(limiters) {
     if (parsed.error) return res.status(400).json({ error: parsed.error });
 
     const { store } = req;
-    const pointsEarned = Math.floor(parsed.totalAmount);
     let row;
     try {
       // One statement (atomic, one DB round trip): add the points to the user
       // with this serial and insert the receipt. No match = nothing written.
       const rows = await prisma.$queryRaw`
-        WITH u AS (
-          UPDATE nexus_users SET "loyaltyPoints" = "loyaltyPoints" + ${pointsEarned}::int, "updatedAt" = NOW()
-           WHERE "serialNumber" = ${parsed.serial}
-           RETURNING id, "firstName", email, "emailVerified", "loyaltyPoints", language
-        ), r AS (
-          INSERT INTO nexus_receipts ("userId", "storeId", "storeName", category, "totalAmount", items, "lineItems", "pointsEarned")
-          SELECT u.id, ${store.id}, ${store.name}, ${store.category}, ${parsed.totalAmount}::float8,
-                 ${JSON.stringify(parsed.itemStrings)}::jsonb, ${JSON.stringify(parsed.items)}::jsonb, ${pointsEarned}::int
-            FROM u
-          RETURNING *
-        )
-        SELECT r.*, u."firstName" AS "customerFirstName", u.email AS "customerEmail",
-               u."emailVerified" AS "customerEmailVerified", u."loyaltyPoints" AS "customerLoyaltyPoints",
-               u.language AS "customerLanguage"
-          FROM u JOIN r ON r."userId" = u.id`;
+        WITH ${receiptCtes({
+          match: Prisma.sql`"serialNumber" = ${parsed.serial}`,
+          store: { id: store.id, name: store.name, category: store.category, specialty: null },
+          totalAmount: parsed.totalAmount, itemStrings: parsed.itemStrings, lineItems: parsed.items,
+        })}
+        SELECT ${RECEIPT_ROW_COLS} FROM u JOIN r ON r."userId" = u.id`;
       row = rows[0];
     } catch (err) {
       console.error('[store/receipts]', err);
@@ -52,68 +41,21 @@ module.exports = function storeRoutes(limiters) {
     }
     if (!row) return res.status(404).json({ error: 'No Nexus customer with this serial.' });
 
-    // A row from GET /api/user/receipts plus userId and storeId (the app
-    // ignores those two).
-    const receipt = {
-      id: row.id,
-      userId: row.userId,
-      storeId: row.storeId,
-      storeName: row.storeName,
-      category: row.category,
-      totalAmount: row.totalAmount,
-      items: row.items,
-      lineItems: row.lineItems,
-      pointsEarned: row.pointsEarned,
-      createdAt: row.createdAt,
-    };
-    const user = {
-      firstName: row.customerFirstName,
-      email: row.customerEmail,
-      emailVerified: row.customerEmailVerified,
-      language: row.customerLanguage, // for the email only (A5)
-    };
-
     // The receipt is saved: from here on nothing may turn it into an error
-    // (a cashier retry would double the points). Push it to the phone live.
-    try {
-      emitToUser(receipt.userId, 'receipt:new', {
-        receipt, pointsEarned: receipt.pointsEarned, loyaltyPoints: row.customerLoyaltyPoints,
-      });
-    } catch (err) {
-      console.error('[store/receipts] live push failed', err.message);
-    }
+    // (a cashier retry would double the points). The live push runs now; the
+    // email copy and the budget alert (80% / 100%) are queued behind the reply,
+    // so a failure there can't turn the saved receipt into an error.
+    const receipt = afterReceipt(row, { emailCopy: parsed.emailCopy, tag: 'store/receipts' });
 
     // Saved: only the customer's first name goes back to the store.
     res.status(201).json({
       receiptId: receipt.id,
-      customerFirstName: user.firstName,
+      customerFirstName: row.customerFirstName,
       totalAmount: receipt.totalAmount,
       pointsEarned: receipt.pointsEarned,
       createdAt: receipt.createdAt,
     });
     console.log(`[store/receipts] 201 store=${store.id} in ${Date.now() - started}ms`);
-
-    // Email copy after the reply, outside any try that answers 500.
-    if (parsed.emailCopy && user.emailVerified) {
-      Promise.resolve()
-        .then(() => sendReceiptEmail(user.email, user.firstName, {
-          storeName: receipt.storeName,
-          items: receipt.items,
-          totalAmount: receipt.totalAmount,
-          pointsEarned: receipt.pointsEarned,
-          createdAt: receipt.createdAt,
-        }, user.language))
-        .catch((err) => console.error('[store/receipts] email copy failed', err.message));
-    }
-
-    // Budget alert (80% / 100%) after the reply: the store never learns about
-    // budgets, and a failure here can't turn the saved receipt into an error.
-    // Emitted after receipt:new, so the phone gets them in that order.
-    Promise.resolve()
-      .then(() => checkBudgetAfterReceipt({
-        id: receipt.id, userId: receipt.userId, category: receipt.category, createdAt: receipt.createdAt,
-      }))
-      .catch((err) => console.error('[store/receipts] budget check failed', err.message));
   });
 
   return router;

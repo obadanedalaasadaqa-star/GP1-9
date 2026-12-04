@@ -213,6 +213,12 @@ class _ReceiptDetailScreenState extends State<ReceiptDetailScreen> {
                                             Text(context.asSent(receipt.storeName),
                                               style: NxType.display(24,
                                                 color: ink, height: 1.05)),
+                                            if (receipt.storeSpecialty != null) ...[
+                                              const SizedBox(height: 2),
+                                              Text(context.asSent(receipt.storeSpecialty!),
+                                                key: const ValueKey('receipt-specialty'),
+                                                style: NxType.body(13, color: muted)),
+                                            ],
                                             const SizedBox(height: 4),
                                             // No maxLines: two lines are fine (7.1 #5).
                                             Text(
@@ -255,9 +261,11 @@ class _ReceiptDetailScreenState extends State<ReceiptDetailScreen> {
                                   if (lines != null)
                                     for (final l in lines)
                                       _LineRow(
-                                        name: context.asSent(l.name),
-                                        detail: '${context.ltr('${l.qty} × ${formatUnitPrice(l.unitPrice)}')}'
-                                            '${l10n.unitSuffix}',
+                                        // The tax line of a POS bill is ours, so it is in the app's language.
+                                        name: l.kind == 'tax' ? l10n.receiptTaxLine : context.asSent(l.name),
+                                        detail: l.kind == 'tax'
+                                            ? null
+                                            : context.ltr('${l.qty} × ${formatUnitPrice(l.unitPrice)}') + l10n.unitSuffix,
                                         amount: '${formatJd(l.lineTotal)}${l10n.unitSuffix}',
                                       )
                                   else if (own && receipt.items.isEmpty)

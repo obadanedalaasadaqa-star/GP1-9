@@ -1266,7 +1266,7 @@
   "addLibraryTitle": "Choose a photo",
   "addLibrarySub": "Use a receipt photo you already have.",
   "addScanNeedsVerify": "Verify your email to scan receipts.",
-  "addReceiptFooter": "Receipts you add are for your own tracking. Points come from Nexus stores.",
+  "addReceiptFooter": "Receipts you type or scan are for your own tracking. Points come from Nexus stores.",
   "addReceiptOffline": "You're offline. Connect to the internet to add a receipt.",
   "scanReading": "Reading your receipt…",
   "scanReadingSub": "This takes a few seconds.",
@@ -1423,5 +1423,19 @@
       }
     }
   },
-  "deleteAction": "Delete"
+  "deleteAction": "Delete",
+  "addClaimTitle": "Claim a printed receipt",
+  "addClaimSub": "Scan the QR on a paper receipt to add it with its points.",
+  "claimTitle": "Claim a receipt",
+  "claimIntro": "Scan the QR on a printed receipt, or type the code under it.",
+  "claimCameraHelp": "Point the camera at the QR code.",
+  "claimCameraOff": "The camera isn't available. Type the code instead.",
+  "claimCameraDenied": "Camera access is off for Nexus. Turn it on in Settings, or type the code.",
+  "claimCameraView": "Camera view",
+  "claimFieldLabel": "Code on the receipt",
+  "claimNote": "Each receipt can be claimed once, within 30 days of the sale.",
+  "claimButton": "Claim receipt",
+  "claimBusy": "Claiming",
+  "claimNotNexus": "That QR isn't a Nexus receipt code.",
+  "receiptTaxLine": "Tax"
 }

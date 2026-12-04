@@ -121,6 +121,22 @@ const DEFAULT_LIMITS = {
   posWriteDay:      { windowMs: 24 * 60 * MIN, limit: 2000, byBusiness: true,
                       skip: (req) => req.business?.status !== 'pending',
                       error: "This business has reached today's limit of changes. It lifts once Nexus approves the business." },
+  // Phase 17 POS checkout. posCustomer: every customer lookup (a serial guess costs one).
+  // posCatalog: the till's item cache. posEmailCopy: pay requests that ask for an
+  // email copy, per business (S34), in memory like posWriteDay.
+  posCustomer:      { windowMs: 1 * MIN, limit: 30, byStaff: true,
+                      error: 'Too many customer lookups. Try again in a minute.' },
+  posCatalog:       { windowMs: 10 * MIN, limit: 30, byStaff: true,
+                      error: 'Too many catalogue requests. Try again in a few minutes.' },
+  posEmailCopy:     { windowMs: 24 * 60 * MIN, limit: 50, byBusiness: true,
+                      skip: (req) => req.body?.emailCopy !== true,
+                      error: 'Too many email copies today. Untick Email a copy and pay again.' },
+  // POST /api/user/receipts/claim: claimIp runs before auth, claim after it. Both count
+  // every request, 404s included, so guessing a code is capped (S38).
+  claimIp:          { windowMs: 15 * MIN, limit: 30, byUser: false,
+                      error: 'Too many claim attempts. Try again in a few minutes.' },
+  claim:            { windowMs: 15 * MIN, limit: 10, byUser: true,
+                      error: 'Too many claim attempts. Try again in a few minutes.' },
   // /api/admin: only wrong or missing admin keys (401) count, like storeAuth.
   adminKey:         { windowMs: 15 * MIN, limit: 20, byUser: false, skipSuccessfulRequests: true,
                       requestWasSuccessful: (_req, res) => res.statusCode !== 401,
@@ -174,7 +190,7 @@ function buildLimiter(name, {
  * forgotPasswordEmailDay, resetPasswordIp, resetPasswordEmail, budgets,
  * oauth, receiptsRead, statsRead, ownReceipts, ownReceiptsIp, aiScan,
  * posRegister, posRegisterEmail, posLogin, posSendCode, posVerifyCode, posWrite,
- * posWriteDay, adminKey } middlewares. byStaff/byBusiness limiters run after
+ * posWriteDay, posCustomer, posCatalog, posEmailCopy, claimIp, claim, adminKey } middlewares. byStaff/byBusiness limiters run after
  * posAuth (middleware/posAuth.js), which sets req.staff and req.business.
  * overrides: false = no limits (tests), or e.g. { login: { limit: 3 } }
  * to change windowMs/limit per limiter.

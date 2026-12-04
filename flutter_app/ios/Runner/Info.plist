@@ -47,7 +47,7 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>Nexus uses Face ID to unlock the sign-in saved on this iPhone.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Nexus uses the camera to scan a receipt you want to add. Nexus doesn't save the photo.</string>
+	<string>Nexus uses the camera to scan a receipt you want to add, or the claim code on a printed receipt. Nexus doesn't save the photo.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Nexus reads the receipt photo you choose to fill in a new receipt. Nexus doesn't save the photo.</string>
 	<key>UIApplicationSceneManifest</key>

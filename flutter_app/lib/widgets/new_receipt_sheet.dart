@@ -42,6 +42,13 @@ class _NewReceiptSheetState extends State<NewReceiptSheet> {
     HapticFeedback.mediumImpact();
   }
 
+  /// The server builds items[i] and lineItems[i] from one list, so when the two
+  /// line up, row [i] is the tax line of a POS bill and shows our word for it.
+  static bool _isTax(Receipt r, int i) {
+    final lines = r.lineItems;
+    return lines != null && lines.length == r.items.length && lines[i].kind == 'tax';
+  }
+
   @override
   Widget build(BuildContext context) {
     final nx = Nx.of(context);
@@ -98,6 +105,12 @@ class _NewReceiptSheetState extends State<NewReceiptSheet> {
                                         Text(context.asSent(r.storeName),
                                           style: NxType.display(20, color: ink,
                                             height: 1.1)),
+                                        if (r.storeSpecialty != null) ...[
+                                          const SizedBox(height: 2),
+                                          Text(context.asSent(r.storeSpecialty!),
+                                            key: const ValueKey('new-receipt-specialty'),
+                                            style: NxType.body(13, color: muted)),
+                                        ],
                                         const SizedBox(height: 2),
                                         Text(context.asSent(categoryLabel(l, r.category)),
                                           style: NxType.mono(12, color: muted,
@@ -111,10 +124,10 @@ class _NewReceiptSheetState extends State<NewReceiptSheet> {
                                 const SizedBox(height: 12),
                                 const DashedRule(color: ink),
                                 const SizedBox(height: 10),
-                                for (final item in shown)
+                                for (var i = 0; i < shown.length; i++)
                                   Padding(
                                     padding: const EdgeInsets.symmetric(vertical: 2),
-                                    child: Text(context.asSent(item),
+                                    child: Text(_isTax(r, i) ? l.receiptTaxLine : context.asSent(shown[i]),
                                       style: NxType.mono(13, color: ink)),
                                   ),
                                 if (more > 0)

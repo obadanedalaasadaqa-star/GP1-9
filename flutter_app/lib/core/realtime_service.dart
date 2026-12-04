@@ -168,6 +168,14 @@ class RealtimeService extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// A receipt the app got from an HTTP reply (a claimed printed receipt),
+  /// handled like a pushed one: the shell shows it and the lists reload.
+  void deliver(ReceiptEvent e) {
+    if (_disposed) return;
+    _receipts.add(e);
+    _refreshTick.value++;
+  }
+
   // Events from an old (replaced or disposed) socket are ignored.
   bool _isLive(RealtimeSocket socket) => !_disposed && identical(socket, _socket);
 

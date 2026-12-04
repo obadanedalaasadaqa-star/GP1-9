@@ -134,8 +134,17 @@ test('EXPLAIN: the page query uses the paging index; q can use a trigram index',
     console.warn('pg_trgm missing: trigram index check skipped');
     return;
   }
-  // On a small test table the planner prefers the business prefix of the paging
-  // index, so this checks that ILIKE '%q%' can use the trigram index at all.
-  const search = await plan(`EXPLAIN SELECT id FROM nexus_catalog_items WHERE name ILIKE '%milk%' AND $1::text IS NOT NULL`);
+  // Phase 17: made independent of table stats (deliberate edit of a Phase 16 test). The planner may
+  // prefer the paging index on a small or empty table, so the paging index is dropped inside a
+  // transaction that is rolled back; the plan then shows whether the trigram index CAN serve ILIKE '%q%'.
+  const ROLLBACK = new Error('rollback');
+  let search = '';
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe('DROP INDEX nexus_catalog_items_page_idx');
+    await tx.$executeRawUnsafe('SET LOCAL enable_seqscan = off');
+    const rows = await tx.$queryRawUnsafe(`EXPLAIN SELECT id FROM nexus_catalog_items WHERE name ILIKE '%milk%'`);
+    search = rows.map((r) => r['QUERY PLAN']).join('\n');
+    throw ROLLBACK;
+  }).catch((e) => { if (e !== ROLLBACK) throw e; });
   expect(search).toContain('nexus_catalog_items_name_trgm_idx');
 });

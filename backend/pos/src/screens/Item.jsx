@@ -49,7 +49,7 @@ const wholeOrRaw = (text) => {
   return /^\d{1,9}$/.test(s) ? Number(s) : s;
 };
 
-export function ItemFormDialog({ business, item, onClose, onSaved }) {
+export function ItemFormDialog({ business, item, initial, onClose, onSaved }) {
   const toast = useToast();
   const [f, setF] = useState(() => ({
     name: item?.name ?? '',
@@ -57,7 +57,7 @@ export function ItemFormDialog({ business, item, onClose, onSaved }) {
     price: item ? formatFils(item.priceFils).replace(/,/g, '') : '',
     own: item ? item.taxRateBp !== null : false,
     rate: item?.taxRateBp != null ? formatBp(item.taxRateBp) : '',
-    barcode: item?.barcode ?? '',
+    barcode: item?.barcode ?? initial?.barcode ?? '',
     trackStock: item?.trackStock ?? true,
     serialTracked: item?.serialTracked ?? false,
   }));

@@ -7,6 +7,8 @@ import { SignIn, SignUp, Verify } from './screens/Auth.jsx';
 import { Shell } from './screens/Shell.jsx';
 import { Catalogue } from './screens/Catalogue.jsx';
 import { Item } from './screens/Item.jsx';
+import { Sell } from './screens/Sell.jsx';
+import { BillDetail, Bills } from './screens/Bills.jsx';
 import { Staff } from './screens/Staff.jsx';
 import { Settings } from './screens/Settings.jsx';
 import { Admin } from './screens/Admin.jsx';
@@ -28,7 +30,8 @@ export default function App() {
   const signedIn = ({ token, staff, business }) => {
     if (token) store(localStorage, TOKEN_KEY, token);
     setSession({ staff, business });
-    navigate(staff.role === 'owner' && !staff.emailVerified ? '/pos/verify' : '/pos', true);
+    const verify = staff.role === 'owner' && !staff.emailVerified;
+    navigate(verify ? '/pos/verify' : staff.role === 'owner' ? '/pos' : '/pos/sell', true);
   };
 
   useEffect(() => {
@@ -70,15 +73,20 @@ export default function App() {
     page = <Verify session={session} onVerified={(staff) => setSession({ ...session, staff })} onLang={changeLang} />;
   } else {
     const itemId = /^\/pos\/items\/([^/]+)$/.exec(path)?.[1];
+    const billId = /^\/pos\/bills\/([^/]+)$/.exec(path)?.[1];
     let body;
     let active = 'catalogue';
-    if (itemId) body = <Item key={itemId} id={itemId} session={session} />;
+    let fill = false;
+    if (path === '/pos/sell') { active = 'sell'; fill = true; body = <Sell session={session} />; }
+    else if (billId) { active = 'bills'; body = <BillDetail key={billId} id={billId} session={session} />; }
+    else if (path === '/pos/bills') { active = 'bills'; body = <Bills session={session} />; }
+    else if (itemId) body = <Item key={itemId} id={itemId} session={session} />;
     else if (owner && path === '/pos/staff') { active = 'staff'; body = <Staff session={session} />; }
     else if (owner && path === '/pos/settings') {
       active = 'settings';
       body = <Settings session={session} onSaved={(business) => setSession({ ...session, business })} />;
     } else body = <Catalogue session={session} />;
-    page = <Shell session={session} active={active} onLang={changeLang}>{body}</Shell>;
+    page = <Shell session={session} active={active} fill={fill} onLang={changeLang}>{body}</Shell>;
   }
   return <ToastProvider>{page}</ToastProvider>;
 }

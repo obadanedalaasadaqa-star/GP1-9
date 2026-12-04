@@ -1,5 +1,7 @@
 // The one fetch wrapper (S19). The staff token goes only to /api/pos/*, the
 // admin key only to /api/admin/*, both same-origin relative URLs.
+import { clearStoredBills } from './lib/bill.js';
+
 export const TOKEN_KEY = 'nx-pos-token';
 export const ADMIN_KEY = 'nx-pos-admin-key';
 export const CODE_KEY = 'nx-pos-code';
@@ -28,8 +30,10 @@ export function read(storage, key) {
 
 // Sign out (or a 401): forget the token and reload into Sign in, which also
 // drops everything loaded in memory.
+// An explicit Sign out also drops the open bills kept on this till; a 401 keeps them (S43).
 export function signOut(ended = false) {
   store(localStorage, TOKEN_KEY, null);
+  if (!ended) clearStoredBills(localStorage);
   location.replace(ended ? '/pos/login?ended=1' : '/pos/login');
 }
 

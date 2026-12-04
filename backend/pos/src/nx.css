@@ -327,3 +327,88 @@ dialog.nx-dialog::backdrop { background: var(--nx-backdrop); }
 @media (forced-colors: active) {
   .nx-nav a[aria-current="page"], .nx-segment > label:has(input:checked), .nx-segment > [aria-pressed="true"] { border: 2px solid Highlight; }
 }
+
+/* Sell (Phase 17, design §2): existing tokens only */
+.nx-main--fill { block-size: 100dvh; padding-block-end: var(--nx-s20); }
+.nx-main--fill .nx-main-inner { block-size: 100%; }
+.nx-sell { display: flex; flex-direction: column; gap: var(--nx-s12); flex: 1; min-block-size: 0; }
+.nx-sell-grid { display: flex; flex-direction: column; gap: var(--nx-s16); flex: 1; min-block-size: 0; }
+.nx-sell-aside { display: flex; flex-direction: column; gap: var(--nx-s12); position: sticky; inset-block-end: 0; background: var(--nx-card); }
+@container (min-width: 700px) {
+  .nx-sell-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; grid-template-rows: minmax(0, 1fr); align-items: start; }
+  .nx-sell-grid > .nx-lines { block-size: 100%; }
+  .nx-sell-aside { inset-block-start: 0; inset-block-end: auto; }
+}
+.nx-scan { display: flex; gap: var(--nx-s12); align-items: stretch; }
+.nx-scan-box { position: relative; flex: 1; min-inline-size: 0; }
+.nx-scan-box > svg { position: absolute; inset-inline-start: var(--nx-s16); inset-block-start: 27px; translate: 0 -50%; color: var(--nx-muted); pointer-events: none; }
+.nx-scan-input { font-size: var(--nx-fs-18); padding-inline-start: 48px; inline-size: 100%; }
+.nx-scan-input:focus { padding-inline-start: 47.5px; }
+.nx-scan-mult { position: absolute; inset-inline-start: 44px; inset-block-start: 15px; }
+.nx-scan-mult ~ .nx-scan-input { padding-inline-start: 104px; }
+.nx-scan > .nx-btn { min-block-size: 54px; align-self: stretch; }
+.nx-results {
+  position: absolute; inset-inline: 0; inset-block-start: calc(100% + var(--nx-s6)); z-index: 5; list-style: none; margin: 0; padding: 0;
+  max-block-size: 320px; overflow-y: auto; background: var(--nx-card); border: 2px solid var(--nx-line); border-radius: 18px; box-shadow: 5px 5px 0 var(--nx-shadow);
+}
+.nx-result { display: flex; align-items: center; justify-content: space-between; gap: var(--nx-s12); min-block-size: 52px; padding: var(--nx-s12) var(--nx-s14); cursor: pointer; border-inline-start: 2.5px solid transparent; }
+.nx-result[aria-selected="true"] { background: var(--nx-bg); border-inline-start-color: var(--nx-accent); }
+.nx-results-none { padding: var(--nx-s12) var(--nx-s14); }
+.nx-quick { display: flex; gap: var(--nx-s8); overflow-x: auto; scroll-snap-type: x proximity; padding-block-end: var(--nx-s4); }
+.nx-quick .nx-chip { flex: none; scroll-snap-align: start; min-block-size: 44px; }
+@media (max-width: 899px) { .nx-quick { flex-wrap: wrap; max-block-size: 100px; overflow-y: auto; } }
+.nx-scan-cam { padding: 0; overflow: hidden; }
+.nx-scan-view { position: relative; block-size: 180px; background: var(--nx-ink); }
+.nx-scan-view video { inline-size: 100%; block-size: 100%; object-fit: cover; }
+.nx-scan-frame { position: absolute; inset: 24px; border: 2px solid var(--nx-white); border-radius: 10px; pointer-events: none; }
+.nx-scan-cam-text { padding: var(--nx-s10) var(--nx-s14); }
+.nx-lines { padding: 0; display: flex; flex-direction: column; flex: 1; min-block-size: 0; }
+.nx-lines-head { display: flex; justify-content: space-between; align-items: baseline; padding: var(--nx-s12) var(--nx-s14); border-block-end: 2px dotted var(--nx-hairline); }
+.nx-lines-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; flex: 1; min-block-size: 0; }
+.nx-lines-empty { display: flex; flex-direction: column; align-items: center; gap: var(--nx-s8); text-align: center; padding: 40px var(--nx-s22); color: var(--nx-text); }
+.nx-lines-empty > svg { color: var(--nx-muted); }
+.nx-line { border-block-end: 2px dotted var(--nx-hairline); border-inline-start: 4px solid transparent; }
+.nx-line:last-child { border-block-end: 0; }
+.nx-line--last { border-inline-start-color: var(--nx-line); }
+.nx-line-btn, .nx-line--voided, .nx-line--pending {
+  display: grid; grid-template-columns: 44px 1fr auto; gap: var(--nx-s12); align-items: start; inline-size: 100%; min-block-size: 52px;
+  padding: var(--nx-s12) var(--nx-s14); text-align: start; background: transparent; border: 0; color: inherit; font: inherit; cursor: pointer;
+}
+.nx-line--pending { align-items: center; cursor: default; grid-template-columns: auto 1fr auto; }
+.nx-line--voided { cursor: default; }
+.nx-voided { color: var(--nx-muted); }
+.nx-voided .nx-line-total, .nx-voided .nx-w600 > bdi, .nx-voided td.nx-end:last-child bdi { text-decoration: line-through; }
+.nx-voided .nx-badge { text-decoration: none; }
+.nx-line-btn:focus-visible { outline: 2.5px solid var(--nx-accent); outline-offset: -2.5px; }
+.nx-line-qty { color: var(--nx-muted); }
+.nx-line-total { text-align: end; }
+.nx-line-edit { display: flex; align-items: center; gap: var(--nx-s8); padding: var(--nx-s8) var(--nx-s14) var(--nx-s12); }
+.nx-round { border: 2px solid var(--nx-line); }
+.nx-round:disabled { opacity: .55; }
+.nx-qty { inline-size: 64px; min-block-size: 44px; padding: 0 var(--nx-s6); text-align: center; }
+.nx-qty:focus { padding: 0 calc(var(--nx-s6) - 0.5px); }
+.nx-line-void { margin-inline-start: auto; }
+.nx-paid-mark { inline-size: 40px; block-size: 40px; border-radius: 999px; background: var(--nx-teal); color: var(--nx-ink); display: flex; align-items: center; justify-content: center; }
+
+/* Print (design §4): only the receipt, black on white, no backgrounds */
+.nx-print { display: none; }
+@media print {
+  @page { margin: 0; }
+  /* Same selector as the Dark theme rule, later in the file, so print is always light. */
+  :root, :root:has(> head > meta[name="color-scheme"][content="dark"]) { color-scheme: light; }
+  body { background: Canvas; color: CanvasText; }
+  .nx-side, .nx-skip, .nx-toast, .nx-banner, dialog { display: none !important; }
+  .nx-shell { display: block; }
+  .nx-main { padding: 0; max-inline-size: none; block-size: auto; }
+  .nx-main-inner { display: block; }
+  .nx-main-inner > :not(.nx-print) { display: none !important; }
+  .nx-print { display: block; }
+  .nx-print-col { max-inline-size: 72mm; margin-inline: auto; padding-block: 6mm; display: flex; flex-direction: column; gap: 1.5mm; }
+  .nx-print .nx-mono { font-weight: 500; }
+  .nx-print-rule { border: 0; border-block-start: 1px dashed CanvasText; margin-block: 1.5mm; inline-size: 100%; }
+  .nx-print-row { display: flex; justify-content: space-between; gap: var(--nx-s8); align-items: baseline; }
+  .nx-print-total { font-size: var(--nx-fs-22); font-weight: 500; }
+  .nx-print-claim { align-items: center; margin-block-start: 3mm; }
+  .nx-print-qr { inline-size: 30mm; block-size: 30mm; }
+  .nx-print-thanks { margin-block-start: 3mm; }
+}

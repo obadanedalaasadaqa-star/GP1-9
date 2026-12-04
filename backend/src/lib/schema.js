@@ -489,6 +489,108 @@ async function ensurePosSchema() {
       BEFORE UPDATE ON nexus_stock_movements
       FOR EACH ROW EXECUTE FUNCTION nexus_stock_movements_no_update();
   `);
+
+  // Phase 17 (POS checkout). The specialty is copied onto the receipt at sale
+  // time, like storeName. Old receipts stay NULL.
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE nexus_receipts ADD COLUMN IF NOT EXISTS "storeSpecialty" TEXT;
+  `);
+  // Bill numbers 1, 2, 3... per business; raised inside the pay statement,
+  // which locks the business row.
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE nexus_businesses ADD COLUMN IF NOT EXISTS "lastBillNo" INTEGER NOT NULL DEFAULT 0;
+  `);
+
+  // Bills. The FKs that point at rows a business delete also cascades to are DEFERRABLE, so the
+  // cascade order doesn't matter (items and staff are never deleted otherwise). status 'open' and the refund values are reserved for Phases 18-19;
+  // Phase 17 writes only 'paid' and 'cancelled'. claimCodeHash is the SHA-256
+  // of the claim code (never the code itself).
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS nexus_bills (
+      id                 TEXT        PRIMARY KEY,
+      "businessId"       TEXT        NOT NULL REFERENCES nexus_businesses(id) ON DELETE CASCADE,
+      "clientId"         TEXT        NOT NULL,
+      number             INTEGER     NOT NULL,
+      "staffId"          TEXT        NOT NULL,
+      status             TEXT        NOT NULL CHECK (status IN ('open', 'paid', 'cancelled', 'refunded', 'partly_refunded')),
+      "customerId"       TEXT        REFERENCES nexus_users(id) ON DELETE SET NULL,
+      "receiptId"        TEXT        REFERENCES nexus_receipts(id) ON DELETE SET NULL,
+      "pricesIncludeTax" BOOLEAN     NOT NULL,
+      "subtotalFils"     INTEGER     NOT NULL CHECK ("subtotalFils" >= 0),
+      "taxFils"          INTEGER     NOT NULL CHECK ("taxFils" >= 0),
+      "discountFils"     INTEGER     NOT NULL DEFAULT 0 CHECK ("discountFils" >= 0),
+      "totalFils"        INTEGER     NOT NULL CHECK ("totalFils" >= 0 AND "totalFils" <= 100000000),
+      "paymentMethod"    TEXT        CHECK ("paymentMethod" IN ('cash', 'card')),
+      "tenderedFils"     INTEGER,
+      "changeFils"       INTEGER,
+      "claimCodeHash"    TEXT,
+      "claimedAt"        TIMESTAMPTZ,
+      "emailCopy"        BOOLEAN     NOT NULL DEFAULT false,
+      "createdAt"        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT nexus_bills_staff_fkey FOREIGN KEY ("staffId", "businessId")
+        REFERENCES nexus_business_staff (id, "businessId") DEFERRABLE INITIALLY DEFERRED,
+      CONSTRAINT nexus_bills_client_key UNIQUE ("businessId", "clientId"),
+      CONSTRAINT nexus_bills_number_key UNIQUE ("businessId", number),
+      CONSTRAINT nexus_bills_id_business_key UNIQUE (id, "businessId"),
+      CONSTRAINT nexus_bills_receipt_key UNIQUE ("receiptId"),
+      CONSTRAINT nexus_bills_claim_key UNIQUE ("claimCodeHash"),
+      CONSTRAINT nexus_bills_payment_check CHECK (status IN ('open', 'cancelled') OR "paymentMethod" IS NOT NULL),
+      CONSTRAINT nexus_bills_cancel_check CHECK (status <> 'cancelled' OR "paymentMethod" IS NULL)
+    );
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS nexus_bills_business_created_idx
+      ON nexus_bills ("businessId", "createdAt" DESC, id);
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS nexus_bills_staff_created_idx
+      ON nexus_bills ("businessId", "staffId", "createdAt" DESC, id);
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS nexus_bill_lines (
+      id               TEXT    PRIMARY KEY DEFAULT gen_random_uuid()::text,
+      "businessId"     TEXT    NOT NULL,
+      "billId"         TEXT    NOT NULL,
+      position         INTEGER NOT NULL,
+      kind             TEXT    NOT NULL DEFAULT 'item' CHECK (kind IN ('item', 'credit')),
+      "itemId"         TEXT,
+      name             TEXT    NOT NULL,
+      "qtyMilli"       INTEGER NOT NULL CHECK ("qtyMilli" > 0),
+      "maxQtyMilli"    INTEGER NOT NULL,
+      "unitPriceFils"  INTEGER NOT NULL,
+      "taxRateBp"      INTEGER NOT NULL,
+      "lineTotalFils"  INTEGER NOT NULL,
+      "serialId"       TEXT,
+      voided           BOOLEAN NOT NULL DEFAULT false,
+      CONSTRAINT nexus_bill_lines_bill_fkey FOREIGN KEY ("billId", "businessId")
+        REFERENCES nexus_bills (id, "businessId") ON DELETE CASCADE,
+      CONSTRAINT nexus_bill_lines_item_fkey FOREIGN KEY ("itemId", "businessId")
+        REFERENCES nexus_catalog_items (id, "businessId") DEFERRABLE INITIALLY DEFERRED,
+      CONSTRAINT nexus_bill_lines_serial_fkey FOREIGN KEY ("serialId", "businessId")
+        REFERENCES nexus_item_serials (id, "businessId") DEFERRABLE INITIALLY DEFERRED,
+      CONSTRAINT nexus_bill_lines_position_key UNIQUE ("billId", position),
+      CONSTRAINT nexus_bill_lines_item_check CHECK (kind <> 'item' OR "itemId" IS NOT NULL),
+      CONSTRAINT nexus_bill_lines_max_check CHECK ("maxQtyMilli" >= "qtyMilli")
+    );
+  `);
+  // Each sale movement points at its bill (Phase 19 refunds). Adding a column
+  // is not an UPDATE, so the append-only trigger doesn't fire.
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE nexus_stock_movements ADD COLUMN IF NOT EXISTS "billId" TEXT;
+  `);
+  await prisma.$executeRawUnsafe(`
+    DO $$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+         WHERE conname = 'nexus_stock_movements_bill_fkey' AND conrelid = 'nexus_stock_movements'::regclass
+      ) THEN
+        ALTER TABLE nexus_stock_movements
+          ADD CONSTRAINT nexus_stock_movements_bill_fkey FOREIGN KEY ("billId", "businessId")
+          REFERENCES nexus_bills (id, "businessId") DEFERRABLE INITIALLY DEFERRED;
+      END IF;
+    END $$;
+  `);
   console.log('   DB: POS tables ready');
 }
 

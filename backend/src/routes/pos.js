@@ -18,9 +18,10 @@ const {
 } = require('../lib/posItems');
 const { parseStock } = require('../lib/posStock');
 const stockQueries = require('../lib/stockQueries');
+const posBillRoutes = require('./posBills');
 
 // Pending-only caps (D11): an active business is never stopped by them.
-const DEFAULT_POS_CAPS = { staff: 50, items: 5000, serials: 20000 };
+const DEFAULT_POS_CAPS = { staff: 50, items: 5000, serials: 20000, bills: 500 };
 const TYPES = ['retail', 'restaurant', 'services'];
 const CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTVWXYZ]{6}$/;
 const LOGIN_FAILED = 'Invalid business code, username or password.';
@@ -52,6 +53,7 @@ const UNIQUE_KEYS = {
   '\x22businessId\x22, username': 'nexus_business_staff_username_key',
   '\x22businessId\x22, barcode': 'nexus_catalog_items_barcode_key',
   '\x22businessId\x22, serial': 'nexus_item_serials_serial_key',
+  '\x22businessId\x22, \x22clientId\x22': 'nexus_bills_client_key',
 };
 function uniqueViolation(err) {
   if (err?.code !== 'P2010' || err.meta?.code !== '23505') return null;
@@ -187,6 +189,8 @@ module.exports = function posRoutes(limiters, { caps } = {}) {
   // Everything below needs a staff session. Writes pass the per-staff and the
   // pending-only per-business limiters (S10a).
   router.use(posAuth, onWrites(limiters.posWrite), onWrites(limiters.posWriteDay));
+  // Phase 17: catalog, customer lookup, bills (own file; shares posAuth and the write limiters).
+  router.use(posBillRoutes(limiters, { posCaps, handle, uniqueViolation }));
 
   // Answers "already verified" and the resend wait before posSendCode, so they
   // don't use up the hourly cap (like sendCodePrecheck in user.js).

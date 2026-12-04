@@ -10,7 +10,9 @@ import '../core/auth_provider.dart';
 import '../core/constants.dart';
 import '../core/design.dart';
 import '../core/l10n.dart';
+import '../core/realtime_service.dart';
 import '../core/receipt_photo.dart';
+import '../screens/claim_receipt_screen.dart';
 import '../screens/own_receipt_form_screen.dart';
 import '../screens/verify_email_screen.dart';
 import 'notice_banner.dart';
@@ -29,6 +31,10 @@ class _TypeIt extends _Next {
 
 class _Verify extends _Next {
   const _Verify();
+}
+
+class _Claim extends _Next {
+  const _Claim();
 }
 
 class _Review extends _Next {
@@ -52,7 +58,7 @@ class _ScanError {
   bool get withTypeIt => solid != _Act.typeInstead;
 }
 
-/// "Add a receipt" (design 3): Type it in, Scan with camera, Choose a photo.
+/// "Add a receipt" (design 3): Type it in, Scan with camera, Choose a photo, Claim a printed receipt.
 /// The first-scan notice, the reading state and the scan errors swap in place.
 class AddReceiptSheet extends StatefulWidget {
   /// [offline]: the opener's last load came from the phone's copies.
@@ -72,7 +78,12 @@ class AddReceiptSheet extends StatefulWidget {
       builder: (_) => AddReceiptSheet(offline: offline, verified: verified),
     );
     if (!context.mounted || next == null) return;
+    final realtime = context.read<RealtimeService?>();
     switch (next) {
+      case _Claim():
+        // The shell shows the claimed receipt like a live one (and ignores the socket's copy).
+        final event = await ClaimReceiptScreen.open(context);
+        if (event != null) realtime?.deliver(event);
       case _TypeIt():
         await OwnReceiptFormScreen.open(context);
       case _Verify():
@@ -302,6 +313,14 @@ class _AddReceiptSheetState extends State<AddReceiptSheet> {
           subtitle: scanSub ?? l.addLibrarySub,
           subtitleStrong: scanSub != null,
           onTap: off ? null : () => _onScanOption(PhotoSource.library),
+        ),
+        const SizedBox(height: 10),
+        _OptionCard(
+          key: const ValueKey('add-receipt-claim'),
+          icon: Icons.qr_code_scanner_rounded,
+          title: l.addClaimTitle,
+          subtitle: l.addClaimSub,
+          onTap: off ? null : () => _close(const _Claim()),
         ),
         const SizedBox(height: 16),
         _InfoRow(l.addReceiptFooter),
