@@ -13,6 +13,7 @@ import 'core/constants.dart';
 import 'core/design.dart';
 import 'core/l10n.dart';
 import 'core/locale_provider.dart';
+import 'core/loyalty_models.dart';
 import 'core/realtime_service.dart';
 import 'core/receipt_event.dart';
 import 'core/report_pdf_file.dart';
@@ -508,7 +509,10 @@ class _MainShellState extends State<_MainShell> with LiveSheets<_MainShell> {
   // Face ID re-lock (null in tests that build the shell without main()).
   AppLock? _appLock;
   late final LockHooks _lockHooks = LockHooks(
-    onLock: _realtime.stop,
+    onLock: () {
+      _realtime.stop();
+      closeSheet(redeemRoute); // unlock's sync fetches a still-open request again
+    },
     onUnlocked: () {
       // Points and lists refresh once connected.
       _realtime.syncOnFirstConnect = true;
@@ -530,6 +534,7 @@ class _MainShellState extends State<_MainShell> with LiveSheets<_MainShell> {
     _subs.addAll([
       _realtime.receipts.listen(_onReceipt),
       _realtime.budgetAlerts.listen(_onBudgetAlert),
+      _realtime.redeemRequests.listen(_onRedeemRequest),
       _realtime.syncs.listen((_) => _onSync()),
       _realtime.unauthorized.listen((_) => _onSessionExpired()),
     ]);
@@ -540,6 +545,7 @@ class _MainShellState extends State<_MainShell> with LiveSheets<_MainShell> {
     // Right after registering, go straight to email verification
     // (the backend has already sent the code).
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _fetchRedeemRequests();
       final auth = context.read<AuthProvider>();
       if (auth.consumeJustRegistered() && !(auth.user?.emailVerified ?? true)) {
         VerifyEmailScreen.open(context, sendOnOpen: false);
@@ -603,6 +609,26 @@ class _MainShellState extends State<_MainShell> with LiveSheets<_MainShell> {
     });
   }
 
+  // A cashier asked to use points. Nothing shows while locked (S8); a request pushed then is
+  // fetched on unlock by _onSync.
+  void _onRedeemRequest(RedeemRequest r) {
+    if (!mounted || _expiring || context.read<AuthProvider>().locked) return;
+    showRedeemRequest(r, onDecided: _fetchRedeemRequests);
+  }
+
+  // A prompt pushed while the phone was offline or locked is otherwise lost, so ask on start and
+  // on every sync. Every error is swallowed: the next sync asks again (S59).
+  Future<void> _fetchRedeemRequests() async {
+    if (!mounted || _expiring || context.read<AuthProvider>().locked) return;
+    try {
+      final waiting = await ApiClient.getRedeemRequests();
+      if (!mounted || _expiring || context.read<AuthProvider>().locked || waiting.isEmpty) return;
+      showRedeemRequest(waiting.first, onDecided: _fetchRedeemRequests);
+    } catch (_) {
+      // Offline or server down.
+    }
+  }
+
   // Reconnect or resume: refresh the user (points). A 401 means the session ended.
   // Locked: ignored, and a locked app is never signed out by a late 401 (S9).
   Future<void> _onSync() async {
@@ -615,6 +641,7 @@ class _MainShellState extends State<_MainShell> with LiveSheets<_MainShell> {
     } catch (_) {
       // Offline or server down: the next sync retries.
     }
+    unawaited(_fetchRedeemRequests());
   }
 
   // Token refused (socket) or 401 (sync): close everything and log out once.

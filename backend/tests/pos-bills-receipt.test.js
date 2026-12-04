@@ -153,7 +153,7 @@ test('lookup returns only the first name; a bad serial is 400; an unknown one 40
   const customer = await registerUser(app);
   const ok = await lookup(app, till, customer.user.serialNumber);
   expect(ok.status).toBe(200);
-  expect(ok.body).toEqual({ customer: { firstName: customer.user.firstName } });
+  expect(ok.body).toEqual({ customer: { firstName: customer.user.firstName, points: 0 } });
   expect((await lookup(app, till, 'nope')).status).toBe(400);
   expect((await lookup(app, till, 'NXS-00000-00000')).status).toBe(404);
 });

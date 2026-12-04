@@ -8,6 +8,7 @@ import { billKey, billReducer, hasSerial, liveLines, MAX_LINES, newBill, restore
 import { startCamera } from '../lib/camera.js';
 import { toLatinDigits } from '../lib/digits.js';
 import { formatFils, parseFils } from '../lib/money.js';
+import { rewardCredit, rewardLine } from '../lib/loyalty.js';
 import { createQueue } from '../lib/queue.js';
 import { parseScan } from '../lib/scan.js';
 import { computeTotals } from '../lib/totals.js';
@@ -15,9 +16,11 @@ import { Dialog, Field, FormError, Ltr, Sent, Spinner, SubmitButton, errorText, 
 import { ReceiptStatus } from './Bills.jsx';
 import { ItemFormDialog } from './Item.jsx';
 import { PrintBill, printNow } from './PrintBill.jsx';
+import { RewardDialog, WaitingPanel } from './Redeem.jsx';
 
 const newId = () => globalThis.crypto.randomUUID();
 const SYNC_MS = 5 * 60 * 1000;
+const POLL_MS = 2000;
 const SERIAL_RE = /NXS-[A-Z0-9]{5}-[A-Z0-9]{5}/i;
 
 // The till's item cache: id -> item, rebuilt into a barcode index on every change.
@@ -130,7 +133,7 @@ function SerialDialog({ item, bill, onPick, onClose }) {
   );
 }
 
-function PayDialog({ totalFils, hasCustomer, error, onBack, onPay }) {
+function PayDialog({ totalFils, creditFils, hasCustomer, error, onBack, onPay }) {
   const [method, setMethod] = useState('cash');
   const [cash, setCash] = useState('');
   const [email, setEmail] = useState(false);
@@ -150,6 +153,7 @@ function PayDialog({ totalFils, hasCustomer, error, onBack, onPay }) {
         <div className="nx-stack nx-gap-6">
           <p className="nx-label nx-muted">{t('sell.total')}</p>
           <Ltr className="nx-big nx-latin">{formatFils(totalFils)}</Ltr>
+          {creditFils > 0 && <p className="nx-fs-13 nx-muted">{t('reward.payNote', { amount: formatFils(creditFils) })}</p>}
         </div>
         <div className="nx-segment" role="radiogroup" aria-label={t('pay.title')}>
           {['cash', 'card'].map((m) => (
@@ -242,6 +246,10 @@ export function Sell({ session }) {
   const [camera, setCamera] = useState(false);
   const [sel, setSel] = useState(null);
   const [editing, setEditing] = useState(null);
+  const [rewards, setRewards] = useState(null); // the business's active rewards, loaded once a customer is on the bill
+  const [approved, setApproved] = useState(false);
+  const [slow, setSlow] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const scanRef = useRef(null);
   const listRef = useRef(null);
   const sayTimer = useRef(null);
@@ -275,7 +283,8 @@ export function Sell({ session }) {
     listRef.current?.querySelector(`[data-key="${bill.last}"]`)?.scrollIntoView?.({ block: 'nearest' });
   }, [bill.last, bill.lines.length]);
 
-  const totals = computeTotals(bill.lines, business);
+  const creditFils = bill.open?.creditFils ?? 0;
+  const totals = computeTotals(bill.lines, business, creditFils);
   const lives = liveLines(bill);
   const gone = lives.some((l) => l.flag === 'gone');
   const payable = lives.length > 0 && !gone;
@@ -283,6 +292,7 @@ export function Sell({ session }) {
   // --- adding ---
   const addItem = (item) => {
     const b = billRef.current;
+    if (b.open) { warn(t('wait.locked')); return; }
     const mult = b.multiplier;
     if (item.serialTracked) {
       if (mult && mult > 1) { warn(t('msg.serialOne')); act({ type: 'setMultiplier', qty: null }); return; }
@@ -332,7 +342,7 @@ export function Sell({ session }) {
       const { customer } = await api('/api/pos/customers/lookup', { method: 'POST', body: { code } });
       const serial = SERIAL_RE.exec(code)?.[0].toUpperCase();
       if (!serial) return undefined;
-      act({ type: 'setCustomer', serial, firstName: customer.firstName });
+      act({ type: 'setCustomer', serial, firstName: customer.firstName, points: customer.points });
       setMsg(null);
       return say(t('say.customer', { name: customer.firstName }));
     } catch (err) {
@@ -342,6 +352,7 @@ export function Sell({ session }) {
 
   const submitCode = async (raw) => {
     const p = parseScan(raw);
+    if (billRef.current.open && p.kind !== 'arabic') return warn(t('wait.locked'));
     if (p.kind === 'arabic') return warn(t('catalogue.arabicKeys'));
     if (p.kind === 'multiplier') { act({ type: 'setMultiplier', qty: p.qty }); return setMsg(null); }
     if (p.kind === 'customer') return addCustomer(p.code);
@@ -421,12 +432,15 @@ export function Sell({ session }) {
   async function pay(payment, emailCopy) {
     const b = billRef.current;
     setPayError(null);
-    const body = {
-      clientId: b.clientId, lines: toRequestLines(b), totalFils: computeTotals(b.lines, business).totalFils, payment,
-      ...(b.customer ? { customerCode: b.customer.serial, emailCopy } : {}),
-    };
+    // An approved reward bill is already stored: only the payment and the total go (S48).
+    const body = b.open
+      ? { payment, totalFils: computeTotals(b.lines, business, b.open.creditFils).totalFils, emailCopy }
+      : {
+        clientId: b.clientId, lines: toRequestLines(b), totalFils: computeTotals(b.lines, business).totalFils, payment,
+        ...(b.customer ? { customerCode: b.customer.serial, emailCopy } : {}),
+      };
     try {
-      const { bill: saved } = await api('/api/pos/bills', { method: 'POST', body });
+      const { bill: saved } = await api(b.open ? `/api/pos/bills/${b.open.id}/pay` : '/api/pos/bills', { method: 'POST', body });
       // The server refuses a pay on a cancelled bill (409); this guards a stored bill that says otherwise.
       if (saved.status !== 'paid') return setPayError(t('error.network'));
       resetBill();
@@ -437,6 +451,24 @@ export function Sell({ session }) {
     } catch (err) {
       if (!(err instanceof ApiError) || err.status === 0) return setPayError(t('pay.network'));
       const code = err.body?.code;
+      // The stored bill can't be edited: every refusal ends the dialog, and Cancel request is the way out.
+      if (b.open && code) {
+        // Design 2.5: cancel the request, keep the lines, drop the reward, unlock. If the cancel itself fails, stay as before.
+        try { await api(`/api/pos/bills/${b.open.id}/cancel`, { method: 'POST' }); } catch { setDialog(null); return warn(err.message); }
+        const name = b.customer?.firstName ?? '';
+        const none = ` ${t('msg.noPointsUsed')}`;
+        const gone = b.lines.find((l) => err.body.itemIds?.includes(l.itemId))?.name ?? '';
+        unlock(code === 'points_short' ? t('msg.pointsShortNow', { name })
+          : code === 'approval_expired' ? t('msg.expired', { name })
+            : code === 'item_unavailable' ? t('msg.itemGone', { name: gone }) + none
+              : code === 'prices_changed' || code === 'total_mismatch' ? t('msg.pricesChanged') + none
+                : err.message + none);
+        if (code === 'prices_changed') await reprice(err.body.items);
+        else if (code === 'total_mismatch') await cat.reload(true);
+        else if (code === 'item_unavailable') act({ type: 'flag', itemIds: err.body.itemIds, flag: 'gone' });
+        else if (code === 'serial_not_in_stock') act({ type: 'flagSerials', serials: err.body.serials ?? [] });
+        return undefined;
+      }
       if (code === 'prices_changed') { await reprice(err.body.items); setDialog(null); return warn(t('msg.pricesChanged')); }
       if (code === 'total_mismatch') { await cat.reload(true); setDialog(null); return warn(t('msg.pricesChanged')); }
       if (code === 'item_unavailable') {
@@ -456,6 +488,121 @@ export function Sell({ session }) {
     }
     return undefined;
   }
+  // --- using points (Phase 18) ---
+  const refreshPoints = async () => {
+    const c = billRef.current.customer;
+    if (!c) return;
+    try {
+      const { customer } = await api('/api/pos/customers/lookup', { method: 'POST', body: { code: c.serial } });
+      act({ type: 'setCustomer', serial: c.serial, firstName: customer.firstName, points: customer.points });
+    } catch { /* the old balance stays; the server checks it again */ }
+  };
+  const unlock = (text, quiet) => {
+    act({ type: 'unlock', clientId: newId() });
+    setApproved(false);
+    setSlow(false);
+    setDialog(null);
+    if (quiet) toast(text); else warn(text); // a cashier's own cancel is a toast, not a banner
+    refreshPoints();
+    focusScan();
+  };
+  async function requestReward(reward) {
+    const b = billRef.current;
+    const credit = rewardCredit(reward, rewardLine(reward, b.lines) ?? {}, business);
+    const body = {
+      clientId: b.clientId, lines: toRequestLines(b), totalFils: computeTotals(b.lines, business, credit).totalFils,
+      customerCode: b.customer.serial, redeem: { rewardId: reward.id },
+    };
+    try {
+      const { bill: saved } = await api('/api/pos/bills', { method: 'POST', body });
+      act({ type: 'setOpen', open: { id: saved.id, until: saved.approvalUntil, creditFils: credit, cost: reward.pointsCost, itemName: reward.item?.name ?? null } });
+      setApproved(false);
+      setCamera(false);
+      setDialog(null);
+      setMsg(null);
+      say(t('say.waiting', { name: b.customer.firstName }));
+      return null;
+    } catch (err) {
+      if (!(err instanceof ApiError) || err.status === 0) return t('reward.network');
+      const code = err.body?.code;
+      if (code === 'prices_changed') { await reprice(err.body.items); setDialog(null); warn(t('msg.pricesChanged')); return null; }
+      if (code === 'total_mismatch') { await cat.reload(true); setDialog(null); warn(t('msg.pricesChanged')); return null; }
+      if (code === 'item_unavailable') {
+        act({ type: 'flag', itemIds: err.body.itemIds, flag: 'gone' });
+        setDialog(null);
+        warn(t('msg.itemGone', { name: b.lines.find((l) => err.body.itemIds.includes(l.itemId))?.name ?? '' }));
+        return null;
+      }
+      if (code === 'serial_not_in_stock') { act({ type: 'flagSerials', serials: err.body.serials ?? [] }); setDialog(null); warn(err.message); return null; }
+      if (code === 'customer_not_found') { act({ type: 'clearCustomer' }); setDialog(null); warn(err.message); return null; }
+      if (code === 'points_short') { setDialog(null); warn(t('msg.pointsShortNow', { name: b.customer.firstName })); refreshPoints(); return null; }
+      if (['reward_not_found', 'reward_changed', 'reward_item_missing'].includes(code)) {
+        setRewards(null);
+        setDialog(null);
+        warn(err.message);
+        return null;
+      }
+      return err.message || t('error.network');
+    }
+  }
+  async function cancelRequest() {
+    const open = billRef.current.open;
+    if (!open || cancelling) return;
+    setCancelling(true);
+    try {
+      await api(`/api/pos/bills/${open.id}/cancel`, { method: 'POST' });
+      unlock(t('msg.cancelled'), true);
+    } catch (err) {
+      warn(errorText(err)); // a paid or already-cancelled bill is picked up by the next poll
+    }
+    setCancelling(false);
+  }
+  // The till can't hold a socket (staff tokens are refused), so it asks every 2 s while a request waits.
+  const outcomeRef = useRef(null);
+  outcomeRef.current = (s) => {
+    const name = billRef.current.customer?.firstName ?? '';
+    if (s.status === 'paid') { resetBill(); setDialog(null); setPaid(s); return; }
+    if (s.status === 'cancelled') { unlock(t(s.approval === 'declined' ? 'msg.declined' : 'msg.cancelled', { name }), s.approval !== 'declined'); return; }
+    if (s.approval === 'expired') {
+      api(`/api/pos/bills/${s.id}/cancel`, { method: 'POST' }).then(() => unlock(t('msg.expired', { name })), () => {});
+      return;
+    }
+    if (s.approval === 'approved' && !approvedRef.current) {
+      approvedRef.current = true;
+      setApproved(true);
+      say(t('say.approved', { name }));
+      setPayError(null);
+      setDialog('pay');
+    }
+  };
+  const approvedRef = useRef(false);
+  approvedRef.current = approved;
+  const openId = bill.open?.id;
+  useEffect(() => {
+    if (!openId) return undefined;
+    let live = true;
+    let fails = 0;
+    const tick = async () => {
+      try {
+        const { bill: s } = await api(`/api/pos/bills/${openId}`);
+        if (!live) return;
+        fails = 0;
+        setSlow(false);
+        outcomeRef.current(s);
+      } catch (err) {
+        if (!live) return;
+        if (err instanceof ApiError && err.status === 404) { unlock(t('msg.cancelled')); return; }
+        if (++fails >= 3) setSlow(true);
+      }
+    };
+    const id = setInterval(tick, POLL_MS);
+    return () => { live = false; clearInterval(id); };
+  }, [openId]);
+  useEffect(() => {
+    if (!bill.customer || rewards) return;
+    api('/api/pos/rewards').then((d) => setRewards(d.rewards), () => {});
+  }, [!!bill.customer, rewards]);
+
   async function cancelBill() {
     const b = billRef.current;
     try {
@@ -508,6 +655,11 @@ export function Sell({ session }) {
     );
   }
 
+  const cheapest = rewards?.length ? Math.min(...rewards.map((r) => r.pointsCost)) : null;
+  const canUse = !bill.open && cheapest !== null && bill.customer?.points >= cheapest;
+  const pointsLine = bill.customer && cheapest !== null && bill.customer.points < cheapest
+    ? <p className="nx-fs-13 nx-muted">{t('sell.pointsFirst', { n: bill.customer.points, cost: t('reward.cost', { n: cheapest }) })}</p>
+    : <p className="nx-fs-13 nx-muted">{t('sell.points', { n: bill.customer?.points ?? 0 })}</p>;
   const loading = cat.state === 'loading';
   const root = (e) => {
     if (!e.target.closest('button, input, a, select, textarea, [role="option"], dialog, label, video')) scanRef.current?.focus();
@@ -521,7 +673,7 @@ export function Sell({ session }) {
             <Icon name="search" />
             {bill.multiplier && <span className="nx-badge nx-scan-mult"><Ltr className="nx-mono">× {bill.multiplier}</Ltr></span>}
             <input
-              ref={scanRef} className="nx-input nx-mono nx-latin nx-scan-input" role="combobox" dir="ltr" autoComplete="off" spellCheck="false"
+              ref={scanRef} disabled={!!bill.open} className="nx-input nx-mono nx-latin nx-scan-input" role="combobox" dir="ltr" autoComplete="off" spellCheck="false"
               enterKeyHint="done" aria-label={t('sell.scan')} placeholder={t('sell.scan')} aria-describedby="sell-hint"
               aria-controls="sell-results" aria-expanded={showResults} aria-activedescendant={showResults && active >= 0 ? `res-${active}` : undefined}
               value={query} onChange={(e) => { setQuery(e.target.value); setActive(-1); }} onKeyDown={onScanKey}
@@ -540,13 +692,13 @@ export function Sell({ session }) {
           </div>
           <button
             type="button" className="nx-btn nx-btn--outline nx-btn--compact nx-mono" aria-pressed={!!bill.multiplier}
-            aria-label={t('sell.qtyFirst')} title={t('sell.qtyTip')} onClick={onMultiplierButton}
+            aria-label={t('sell.qtyFirst')} title={t('sell.qtyTip')} disabled={!!bill.open} onClick={onMultiplierButton}
           >×</button>
-          <button type="button" className="nx-btn nx-btn--outline nx-btn--compact" aria-pressed={camera} onClick={() => setCamera((c) => !c)}>
+          <button type="button" className="nx-btn nx-btn--outline nx-btn--compact" aria-pressed={camera} disabled={!!bill.open} onClick={() => setCamera((c) => !c)}>
             <Icon name="camera" />{t('sell.camera')}
           </button>
         </div>
-        <p id="sell-hint" className="nx-fs-13 nx-muted">{!msg && (loading ? t('sell.hintLoading') : t('sell.hint'))}</p>
+        <p id="sell-hint" className="nx-fs-13 nx-muted">{!msg && (bill.open ? t('wait.locked') : loading ? t('sell.hintLoading') : t('sell.hint'))}</p>
         {msg && (
           <p className="nx-banner" role="presentation">
             <Icon name="alert" /><span className="nx-grow"><Sent>{msg.text}</Sent></span>
@@ -559,7 +711,7 @@ export function Sell({ session }) {
             <button type="button" className="nx-btn nx-btn--outline nx-btn--compact" onClick={() => cat.reload(false)}>{t('msg.retry')}</button>
           </p>
         )}
-        {quick.length > 0 && (
+        {quick.length > 0 && !bill.open && (
           <section className="nx-quick" aria-labelledby="quick-h">
             <h2 id="quick-h" className="nx-visually-hidden">{t('sell.quick')}</h2>
             {quick.map((it) => (
@@ -572,7 +724,8 @@ export function Sell({ session }) {
             ))}
           </section>
         )}
-        {camera && <CameraPanel onCode={push} onClose={() => setCamera(false)} />}
+        {camera && !bill.open && <CameraPanel onCode={push} onClose={() => setCamera(false)} />}
+        {bill.open && <WaitingPanel name={bill.customer?.firstName ?? ''} until={bill.open.until} approved={approved} slow={slow} busy={cancelling} onCancel={cancelRequest} />}
       <div className="nx-sell-grid">
         <section className="nx-card nx-lines" aria-labelledby="bill-h">
           <div className="nx-lines-head">
@@ -598,7 +751,7 @@ export function Sell({ session }) {
                     <button
                       type="button" data-key={l.key} className="nx-line-btn" aria-expanded={editing === l.key}
                       tabIndex={(sel ?? bill.lines.find((x) => !x.voided)?.key) === l.key ? 0 : -1}
-                      onFocus={() => setSel(l.key)} onClick={() => setEditing(editing === l.key ? null : l.key)}
+                      onFocus={() => setSel(l.key)} onClick={() => !bill.open && setEditing(editing === l.key ? null : l.key)}
                     ><LineBody line={l} /></button>
                   )}
                   {editing === l.key && !l.voided && (
@@ -619,6 +772,16 @@ export function Sell({ session }) {
                   )}
                 </li>
               ))}
+              {bill.open && (
+                <li className="nx-line nx-line--credit">
+                  <span />
+                  <span className="nx-stack">
+                    <span className="nx-w600"><Sent>{t('reward.creditLine')}</Sent></span>
+                    <span className="nx-fs-13 nx-muted">{t('reward.uses', { n: bill.open.cost })}{bill.open.itemName && <> · <Sent>{bill.open.itemName}</Sent></>}</span>
+                  </span>
+                  <Ltr className="nx-mono nx-latin nx-line-total">{formatFils(-creditFils)}</Ltr>
+                </li>
+              )}
             </ul>
           )}
         </section>
@@ -626,13 +789,23 @@ export function Sell({ session }) {
         <div className="nx-stack nx-gap-6">
           <p className="nx-label nx-muted">{t('sell.customer')}</p>
           {bill.customer ? (
-            <div className="nx-row nx-spread nx-gap-8 nx-no-wrap">
-              <span className="nx-w700"><Sent>{bill.customer.firstName}</Sent></span>
-              <button
-                type="button" className="nx-btn nx-btn--outline nx-btn--compact" aria-label={t('sell.removeCustomerLabel', { name: bill.customer.firstName })}
-                onClick={() => { act({ type: 'clearCustomer' }); focusScan(); }}
-              >{t('sell.removeCustomer')}</button>
-            </div>
+            <>
+              <div className="nx-row nx-spread nx-gap-8 nx-no-wrap">
+                <span className="nx-stack">
+                  <span className="nx-w700"><Sent>{bill.customer.firstName}</Sent></span>
+                  {bill.open ? <p className="nx-fs-13 nx-muted">{t('sell.pointsUsing', { n: bill.open.cost })}</p> : pointsLine}
+                </span>
+                {!bill.open && (
+                  <button
+                    type="button" className="nx-btn nx-btn--outline nx-btn--compact" aria-label={t('sell.removeCustomerLabel', { name: bill.customer.firstName })}
+                    onClick={() => { act({ type: 'clearCustomer' }); focusScan(); }}
+                  >{t('sell.removeCustomer')}</button>
+                )}
+              </div>
+              {canUse && (
+                <button type="button" className="nx-btn nx-btn--outline nx-btn--compact" disabled={!payable} onClick={() => setDialog('reward')}>{t('sell.usePoints')}</button>
+              )}
+            </>
           ) : (
             <>
               <p className="nx-muted">{t('sell.noCustomer')}</p>
@@ -648,18 +821,25 @@ export function Sell({ session }) {
               <div><dt>{t('sell.subtotal')}</dt><dd><Ltr className="nx-mono nx-latin">{formatFils(totals.subtotalFils)}</Ltr></dd></div>
               <div><dt>{t('sell.tax')}</dt><dd><Ltr className="nx-mono nx-latin">{formatFils(totals.taxFils)}</Ltr></dd></div>
             </>)}
+          {creditFils > 0 && <div><dt>{t('reward.creditLine')}</dt><dd><Ltr className="nx-mono nx-latin">{formatFils(-creditFils)}</Ltr></dd></div>}
         </dl>
         <div className="nx-stack nx-gap-6">
           <p className="nx-label nx-muted">{t('sell.total')}</p>
           <Ltr className="nx-display nx-fs-36 nx-latin nx-nowrap">{formatFils(totals.totalFils)}</Ltr>
         </div>
-        <button type="button" className="nx-btn nx-btn--block" disabled={!payable} onClick={() => { setPayError(null); setDialog('pay'); }}>{t('sell.pay')}</button>
-        <button type="button" className="nx-btn nx-btn--outline nx-btn--compact nx-btn--block" disabled={bill.lines.length === 0} onClick={() => setDialog('cancel')}>{t('sell.cancelBill')}</button>
+        <button type="button" className="nx-btn nx-btn--block" disabled={!payable || (!!bill.open && !approved)} onClick={() => { setPayError(null); setDialog('pay'); }}>{t('sell.pay')}</button>
+        {!bill.open && <button type="button" className="nx-btn nx-btn--outline nx-btn--compact nx-btn--block" disabled={bill.lines.length === 0} onClick={() => setDialog('cancel')}>{t('sell.cancelBill')}</button>}
       </aside>
       </div>
       <div role="status" aria-live="polite" className="nx-visually-hidden">{live}</div>
 
-      {dialog === 'pay' && <PayDialog totalFils={totals.totalFils} hasCustomer={!!bill.customer} error={payError} onBack={closeDialog} onPay={pay} />}
+      {dialog === 'pay' && <PayDialog totalFils={totals.totalFils} creditFils={creditFils} hasCustomer={!!bill.customer} error={payError} onBack={closeDialog} onPay={pay} />}
+      {dialog === 'reward' && bill.customer && (
+        <RewardDialog
+          rewards={rewards ?? []} customer={bill.customer} lines={bill.lines} grossFils={totals.totalFils} business={business}
+          onClose={closeDialog} onSend={requestReward}
+        />
+      )}
       {dialog === 'cancel' && <CancelDialog onKeep={closeDialog} onConfirm={cancelBill} />}
       {dialog?.serialFor && <SerialDialog item={dialog.serialFor} bill={bill} onPick={(s) => addSerial(dialog.serialFor, s)} onClose={closeDialog} />}
       {dialog?.addBarcode && (

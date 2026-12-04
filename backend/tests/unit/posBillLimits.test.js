@@ -64,3 +64,12 @@ test('S38: claimIp and claim count every request, 404s included', async () => {
   expect((await post(user, { ...h, 'x-user': 'u1' })).status).toBe(429);
   expect((await post(user, { ...h, 'x-user': 'u2' })).status).toBe(404);
 });
+
+test('S56: posRedeem is keyed by staff and counts only bodies with redeem', async () => {
+  const app = miniApp(makeLimiters({ posRedeem: { limit: 1 } }).posRedeem);
+  const h = (staff) => ({ 'x-staff': staff, 'x-business': 'b1' });
+  for (let i = 0; i < 4; i++) expect((await post(app, h('s1'), { clientId: 'x' })).status).toBe(200); // not counted
+  expect((await post(app, h('s1'), { redeem: { rewardId: 'r' } })).status).toBe(200);
+  expect((await post(app, h('s1'), { redeem: { rewardId: 'r' } })).status).toBe(429);
+  expect((await post(app, h('s2'), { redeem: { rewardId: 'r' } })).status).toBe(200); // another cashier has their own count
+});

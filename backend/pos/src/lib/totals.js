@@ -6,7 +6,7 @@ export const MAX_FILS = 100_000_000;
 const divRound = (a, b) => Math.floor((2 * a + b) / (2 * b));
 
 /** lines: [{ qty, priceFils, taxRateBp (null = the business rate), voided }] */
-export function computeTotals(lines, { taxRateBp, pricesIncludeTax }) {
+export function computeTotals(lines, { taxRateBp, pricesIncludeTax }, discountFils = 0) {
   let subtotalFils = 0;
   let taxFils = 0;
   for (const l of lines) {
@@ -16,5 +16,6 @@ export function computeTotals(lines, { taxRateBp, pricesIncludeTax }) {
     subtotalFils += total;
     taxFils += pricesIncludeTax ? divRound(total * bp, 10000 + bp) : divRound(total * bp, 10000);
   }
-  return { subtotalFils, taxFils, totalFils: pricesIncludeTax ? subtotalFils : subtotalFils + taxFils };
+  // A points reward comes off AFTER tax, so taxFils is unchanged.
+  return { subtotalFils, taxFils, totalFils: (pricesIncludeTax ? subtotalFils : subtotalFils + taxFils) - discountFils };
 }

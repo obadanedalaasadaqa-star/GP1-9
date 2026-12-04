@@ -368,7 +368,7 @@ void main() {
     const months = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
     expect(find.text('إنفاقك في ${months[DateTime.now().month - 1]}'), findsOneWidget);
     expect(find.bySemanticsLabel(RegExp(r'\d+\.\d\d دينار')), findsWidgets);
-    expect(find.bySemanticsLabel(RegExp(r'^\d+ (نقطة|نقاط)$')), findsWidgets);
+    expect(find.bySemanticsLabel(RegExp(r'\d+ (نقطة|نقاط)')), findsWidgets);
     handle.dispose();
   });
 

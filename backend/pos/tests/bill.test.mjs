@@ -78,7 +78,7 @@ test('restore: a saved bill comes back, with its clientId', () => {
   b = run(b, { type: 'setCustomer', serial: 'NXS-ABCDE-12345', firstName: 'Lina' });
   const back = restoreBill(serializeBill(b), 'x');
   assert.equal(back.clientId, ID);
-  assert.deepEqual(back.customer, { serial: 'NXS-ABCDE-12345', firstName: 'Lina' });
+  assert.deepEqual(back.customer, { serial: 'NXS-ABCDE-12345', firstName: 'Lina', points: 0 });
   assert.deepEqual(toRequestLines(back), toRequestLines(b));
 });
 
@@ -114,4 +114,34 @@ test('sign out removes every stored bill, and only those', () => {
   };
   clearStoredBills(storage);
   assert.deepEqual([...m.keys()], ['nx-pos-lang']);
+});
+
+// --- Phase 18: the open bill (a points request waiting for the customer) ---
+const OPEN = { id: '44444444-4444-4444-8444-444444444444', until: '2026-12-04T10:05:00.000Z', creditFils: 1000, cost: 10, itemName: null };
+const withCustomer = (b = newBill(ID)) => run(b, { type: 'add', item: milk }, { type: 'setCustomer', serial: 'NXS-AAAAA-BBBBB', firstName: 'Lina', points: 120 });
+
+test('while a request is open the lines and the customer are frozen; unlock drops it with a new clientId', () => {
+  const open = run(withCustomer(), { type: 'setOpen', open: OPEN });
+  const frozen = run(open, { type: 'add', item: milk }, { type: 'setQty', key: open.lines[0].key, qty: 5 },
+    { type: 'void', key: open.lines[0].key }, { type: 'clearCustomer' }, { type: 'setCustomer', serial: 'NXS-CCCCC-DDDDD', firstName: 'X' });
+  assert.deepEqual(frozen, open);
+  const back = run(open, { type: 'unlock', clientId: A });
+  assert.equal(back.open, null);
+  assert.equal(back.clientId, A);
+  assert.equal(back.lines.length, 1);
+});
+
+test('restoreBill keeps a valid open request and the customer points, and drops a bad one', () => {
+  const b = run(withCustomer(), { type: 'setOpen', open: OPEN });
+  const back = restoreBill(serializeBill(b), A);
+  assert.deepEqual(back.open, OPEN);
+  assert.equal(back.customer.points, 120);
+  for (const bad of [{ ...OPEN, id: 'x' }, { ...OPEN, until: 'nope' }, { ...OPEN, creditFils: 0 }, { ...OPEN, cost: 1.5 }]) {
+    const raw = JSON.parse(serializeBill(b));
+    raw.open = bad;
+    assert.equal(restoreBill(JSON.stringify(raw), A).open, null);
+  }
+  const noCustomer = JSON.parse(serializeBill(b));
+  noCustomer.customer = null;
+  assert.equal(restoreBill(JSON.stringify(noCustomer), A).open, null);
 });

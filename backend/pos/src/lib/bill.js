@@ -6,7 +6,8 @@ export const MAX_QTY = 9999;
 const KEY_PREFIX = 'nx-pos-bill:';
 export const billKey = (staffId) => `${KEY_PREFIX}${staffId}`;
 
-export const newBill = (clientId) => ({ clientId, lines: [], customer: null, multiplier: null, last: null, next: 1 });
+// open: { id, until, creditFils, cost, itemName } while a points request waits for the customer (Phase 18).
+export const newBill = (clientId) => ({ clientId, lines: [], customer: null, multiplier: null, last: null, next: 1, open: null });
 
 // The most a line of this price can hold: 9,999, or what keeps qty * price under the cap (S30).
 export const qtyLimit = (priceFils) => (priceFils > 0 ? Math.min(MAX_QTY, Math.floor(MAX_FILS / priceFils)) : MAX_QTY);
@@ -46,7 +47,11 @@ const mapLine = (bill, key, fn) => ({
 });
 
 export function billReducer(bill, a) {
+  // The lines are frozen while the customer decides (the open bill is what they approve).
+  if (bill.open && ['add', 'setQty', 'void', 'setCustomer', 'clearCustomer'].includes(a.type)) return bill;
   switch (a.type) {
+    case 'setOpen': return { ...bill, open: a.open };
+    case 'unlock': return { ...bill, open: null, clientId: a.clientId }; // the dropped reward needs a new clientId
     case 'add': return add(bill, a);
     case 'setQty': // maxQty keeps the highest quantity this line ever had (Q6)
       return mapLine(bill, a.key, (l) => {
@@ -55,7 +60,7 @@ export function billReducer(bill, a) {
         return { ...l, qty: q, maxQty: Math.max(l.maxQty, q) };
       });
     case 'void': return mapLine(bill, a.key, (l) => ({ ...l, voided: true, flag: null }));
-    case 'setCustomer': return { ...bill, customer: { serial: a.serial, firstName: a.firstName } };
+    case 'setCustomer': return { ...bill, customer: { serial: a.serial, firstName: a.firstName, points: a.points ?? 0 } };
     case 'clearCustomer': return { ...bill, customer: null };
     case 'setMultiplier': return { ...bill, multiplier: a.qty };
     case 'flag': // 'price' | 'gone' on every live line of these items
@@ -90,7 +95,8 @@ const str = (v, max) => typeof v === 'string' && v.length >= 1 && v.length <= ma
 export const serializeBill = (bill) => JSON.stringify({
   clientId: bill.clientId,
   multiplier: bill.multiplier,
-  customer: bill.customer && { serial: bill.customer.serial, firstName: bill.customer.firstName },
+  customer: bill.customer && { serial: bill.customer.serial, firstName: bill.customer.firstName, points: bill.customer.points ?? 0 },
+  open: bill.open,
   lines: bill.lines.map(({ itemId, name, priceFils, taxRateBp, qty, maxQty, serial, voided }) => ({ itemId, name, priceFils, taxRateBp, qty, maxQty, serial, voided })),
 });
 
@@ -110,9 +116,14 @@ export function restoreBill(raw, fallbackId) {
       lines.push({ key: `l${n++}`, itemId: l.itemId, name: l.name, priceFils: l.priceFils, taxRateBp: l.taxRateBp, qty: l.qty, maxQty: l.maxQty, serial: l.serial, voided: l.voided, flag: null });
     }
     const c = o.customer;
-    const customer = c && str(c.serial, 64) && str(c.firstName, 80) ? { serial: c.serial, firstName: c.firstName } : null;
+    const customer = c && str(c.serial, 64) && str(c.firstName, 80)
+      ? { serial: c.serial, firstName: c.firstName, points: isInt(c.points, 0, 2147483647) ? c.points : 0 } : null;
+    const w = o.open;
+    const open = customer && w && UUID.test(w.id) && str(w.until, 40) && !Number.isNaN(Date.parse(w.until))
+      && isInt(w.creditFils, 1, MAX_FILS) && isInt(w.cost, 1, 1000000) && (w.itemName === null || str(w.itemName, 200))
+      ? { id: w.id.toLowerCase(), until: w.until, creditFils: w.creditFils, cost: w.cost, itemName: w.itemName } : null;
     const multiplier = isInt(o.multiplier, 1, MAX_QTY) ? o.multiplier : null;
-    return { clientId: o.clientId.toLowerCase(), lines, customer, multiplier, last: null, next: n };
+    return { clientId: o.clientId.toLowerCase(), lines, customer, multiplier, last: null, next: n, open };
   } catch {
     return newBill(fallbackId);
   }

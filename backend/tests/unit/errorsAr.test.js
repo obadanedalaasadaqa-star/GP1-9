@@ -24,7 +24,7 @@ const FILES = [
     .filter((f) => f.endsWith('.js') && !['store.js', 'receipts.js'].includes(f))
     .map((f) => `routes/${f}`),
   ...['ai.js', 'aiDates.js', 'budgets.js', 'email.js', 'loginTwoFactor.js', 'names.js', 'ownReceipt.js', 'password.js',
-    'claimCode.js', 'passwordReset.js', 'posBill.js', 'rateLimit.js', 'report.js', 'reportPdf.js', 'scanGuard.js', 'stats.js', 'verification.js',
+    'claimCode.js', 'passwordReset.js', 'posBill.js', 'loyalty.js', 'loyaltyQueries.js', 'rateLimit.js', 'report.js', 'reportPdf.js', 'scanGuard.js', 'stats.js', 'verification.js',
   ].map((f) => `lib/${f}`),
 ];
 

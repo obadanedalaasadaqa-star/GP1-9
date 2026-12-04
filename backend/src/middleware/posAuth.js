@@ -11,6 +11,7 @@ const safeStaff = (r) => ({
 const safeBusiness = (b) => ({
   id: b.id, code: b.code, name: b.name, type: b.type, category: b.category, specialty: b.specialty ?? null,
   status: b.status, taxRateBp: b.taxRateBp, pricesIncludeTax: b.pricesIncludeTax,
+  loyaltyEarnPoints: b.loyaltyEarnPoints, loyaltyEarnPerJd: b.loyaltyEarnPerJd,
 });
 
 /**
@@ -30,7 +31,7 @@ async function posAuth(req, res, next) {
       SELECT s.id, s."businessId", s.role, s.username, s.active, s."tokenVersion", s."emailVerified",
              s."firstName", s."lastName", s.email, s.language,
              b.code, b.status, b.name AS "businessName", b.type, b.category, b.specialty,
-             b."taxRateBp", b."pricesIncludeTax", b."storeId"
+             b."taxRateBp", b."pricesIncludeTax", b."storeId", b."loyaltyEarnPoints", b."loyaltyEarnPerJd"
         FROM nexus_business_staff s JOIN nexus_businesses b ON b.id = s."businessId"
        WHERE s.id = ${s.staffId}`;
     row = rows[0];

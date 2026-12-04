@@ -1,30 +1,208 @@
 [
-  { "name": "inclusive, one line", "pricesIncludeTax": true, "businessTaxBp": 1600,
-    "lines": [{ "qty": 1, "priceFils": 1160, "taxRateBp": null, "voided": false }],
-    "expected": { "subtotalFils": 1160, "taxFils": 160, "totalFils": 1160 } },
-  { "name": "inclusive, two lines round per line", "pricesIncludeTax": true, "businessTaxBp": 1600,
-    "lines": [{ "qty": 2, "priceFils": 1250, "taxRateBp": null, "voided": false },
-              { "qty": 1, "priceFils": 350, "taxRateBp": null, "voided": false }],
-    "expected": { "subtotalFils": 2850, "taxFils": 393, "totalFils": 2850 } },
-  { "name": "exclusive, one line", "pricesIncludeTax": false, "businessTaxBp": 1600,
-    "lines": [{ "qty": 1, "priceFils": 1000, "taxRateBp": null, "voided": false }],
-    "expected": { "subtotalFils": 1000, "taxFils": 160, "totalFils": 1160 } },
-  { "name": "exclusive, tax rounds per line", "pricesIncludeTax": false, "businessTaxBp": 1600,
-    "lines": [{ "qty": 1, "priceFils": 333, "taxRateBp": null, "voided": false },
-              { "qty": 1, "priceFils": 333, "taxRateBp": null, "voided": false }],
-    "expected": { "subtotalFils": 666, "taxFils": 106, "totalFils": 772 } },
-  { "name": "exclusive, half rounds up", "pricesIncludeTax": false, "businessTaxBp": 1000,
-    "lines": [{ "qty": 1, "priceFils": 125, "taxRateBp": null, "voided": false }],
-    "expected": { "subtotalFils": 125, "taxFils": 13, "totalFils": 138 } },
-  { "name": "per-item rate overrides the business rate (also 0)", "pricesIncludeTax": false, "businessTaxBp": 1600,
-    "lines": [{ "qty": 1, "priceFils": 1000, "taxRateBp": 0, "voided": false },
-              { "qty": 2, "priceFils": 1000, "taxRateBp": 500, "voided": false }],
-    "expected": { "subtotalFils": 3000, "taxFils": 100, "totalFils": 3100 } },
-  { "name": "voided lines count for nothing", "pricesIncludeTax": true, "businessTaxBp": 1600,
-    "lines": [{ "qty": 1, "priceFils": 1160, "taxRateBp": null, "voided": false },
-              { "qty": 5, "priceFils": 9999, "taxRateBp": null, "voided": true }],
-    "expected": { "subtotalFils": 1160, "taxFils": 160, "totalFils": 1160 } },
-  { "name": "no tax at all", "pricesIncludeTax": false, "businessTaxBp": 0,
-    "lines": [{ "qty": 3, "priceFils": 250, "taxRateBp": null, "voided": false }],
-    "expected": { "subtotalFils": 750, "taxFils": 0, "totalFils": 750 } }
+  {
+    "name": "inclusive, one line",
+    "pricesIncludeTax": true,
+    "businessTaxBp": 1600,
+    "lines": [
+      {
+        "qty": 1,
+        "priceFils": 1160,
+        "taxRateBp": null,
+        "voided": false
+      }
+    ],
+    "expected": {
+      "subtotalFils": 1160,
+      "taxFils": 160,
+      "totalFils": 1160
+    }
+  },
+  {
+    "name": "inclusive, two lines round per line",
+    "pricesIncludeTax": true,
+    "businessTaxBp": 1600,
+    "lines": [
+      {
+        "qty": 2,
+        "priceFils": 1250,
+        "taxRateBp": null,
+        "voided": false
+      },
+      {
+        "qty": 1,
+        "priceFils": 350,
+        "taxRateBp": null,
+        "voided": false
+      }
+    ],
+    "expected": {
+      "subtotalFils": 2850,
+      "taxFils": 393,
+      "totalFils": 2850
+    }
+  },
+  {
+    "name": "exclusive, one line",
+    "pricesIncludeTax": false,
+    "businessTaxBp": 1600,
+    "lines": [
+      {
+        "qty": 1,
+        "priceFils": 1000,
+        "taxRateBp": null,
+        "voided": false
+      }
+    ],
+    "expected": {
+      "subtotalFils": 1000,
+      "taxFils": 160,
+      "totalFils": 1160
+    }
+  },
+  {
+    "name": "exclusive, tax rounds per line",
+    "pricesIncludeTax": false,
+    "businessTaxBp": 1600,
+    "lines": [
+      {
+        "qty": 1,
+        "priceFils": 333,
+        "taxRateBp": null,
+        "voided": false
+      },
+      {
+        "qty": 1,
+        "priceFils": 333,
+        "taxRateBp": null,
+        "voided": false
+      }
+    ],
+    "expected": {
+      "subtotalFils": 666,
+      "taxFils": 106,
+      "totalFils": 772
+    }
+  },
+  {
+    "name": "exclusive, half rounds up",
+    "pricesIncludeTax": false,
+    "businessTaxBp": 1000,
+    "lines": [
+      {
+        "qty": 1,
+        "priceFils": 125,
+        "taxRateBp": null,
+        "voided": false
+      }
+    ],
+    "expected": {
+      "subtotalFils": 125,
+      "taxFils": 13,
+      "totalFils": 138
+    }
+  },
+  {
+    "name": "per-item rate overrides the business rate (also 0)",
+    "pricesIncludeTax": false,
+    "businessTaxBp": 1600,
+    "lines": [
+      {
+        "qty": 1,
+        "priceFils": 1000,
+        "taxRateBp": 0,
+        "voided": false
+      },
+      {
+        "qty": 2,
+        "priceFils": 1000,
+        "taxRateBp": 500,
+        "voided": false
+      }
+    ],
+    "expected": {
+      "subtotalFils": 3000,
+      "taxFils": 100,
+      "totalFils": 3100
+    }
+  },
+  {
+    "name": "voided lines count for nothing",
+    "pricesIncludeTax": true,
+    "businessTaxBp": 1600,
+    "lines": [
+      {
+        "qty": 1,
+        "priceFils": 1160,
+        "taxRateBp": null,
+        "voided": false
+      },
+      {
+        "qty": 5,
+        "priceFils": 9999,
+        "taxRateBp": null,
+        "voided": true
+      }
+    ],
+    "expected": {
+      "subtotalFils": 1160,
+      "taxFils": 160,
+      "totalFils": 1160
+    }
+  },
+  {
+    "name": "no tax at all",
+    "pricesIncludeTax": false,
+    "businessTaxBp": 0,
+    "lines": [
+      {
+        "qty": 3,
+        "priceFils": 250,
+        "taxRateBp": null,
+        "voided": false
+      }
+    ],
+    "expected": {
+      "subtotalFils": 750,
+      "taxFils": 0,
+      "totalFils": 750
+    }
+  },
+  {
+    "name": "inclusive, points credit after tax",
+    "pricesIncludeTax": true,
+    "businessTaxBp": 1600,
+    "creditFils": 500,
+    "lines": [
+      {
+        "qty": 1,
+        "priceFils": 1160,
+        "taxRateBp": null,
+        "voided": false
+      }
+    ],
+    "expected": {
+      "subtotalFils": 1160,
+      "taxFils": 160,
+      "totalFils": 660
+    }
+  },
+  {
+    "name": "exclusive, points credit leaves tax unchanged",
+    "pricesIncludeTax": false,
+    "businessTaxBp": 1600,
+    "creditFils": 1000,
+    "lines": [
+      {
+        "qty": 3,
+        "priceFils": 1000,
+        "taxRateBp": null,
+        "voided": false
+      }
+    ],
+    "expected": {
+      "subtotalFils": 3000,
+      "taxFils": 480,
+      "totalFils": 2480
+    }
+  }
 ]

@@ -10,9 +10,12 @@ class CountUpText extends StatelessWidget {
   final String suffix;
   final TextStyle? style;
 
-  const CountUpText(this.value, {super.key, this.decimals = 2, this.suffix = ' JD', this.style});
+  /// Replaces the JD format (points use commas).
+  final String Function(double)? format;
 
-  String _text(double v) => '${formatJd(v, decimals: decimals)}$suffix';
+  const CountUpText(this.value, {super.key, this.decimals = 2, this.suffix = ' JD', this.style, this.format});
+
+  String _text(double v) => format?.call(v) ?? '${formatJd(v, decimals: decimals)}$suffix';
 
   @override
   Widget build(BuildContext context) {

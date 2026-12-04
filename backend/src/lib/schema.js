@@ -591,6 +591,120 @@ async function ensurePosSchema() {
       END IF;
     END $$;
   `);
+  // Phase 18 (per-business loyalty). The earn rule sits on the business; rewards, one balance per
+  // business and customer, and an append-only points ledger are new tables. No existing row changes.
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE nexus_businesses
+      ADD COLUMN IF NOT EXISTS "loyaltyEarnPoints" INTEGER NOT NULL DEFAULT 1 CHECK ("loyaltyEarnPoints" BETWEEN 0 AND 1000),
+      ADD COLUMN IF NOT EXISTS "loyaltyEarnPerJd"  INTEGER NOT NULL DEFAULT 1 CHECK ("loyaltyEarnPerJd" BETWEEN 1 AND 1000);
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS nexus_rewards (
+      id           TEXT        PRIMARY KEY DEFAULT gen_random_uuid()::text,
+      "businessId" TEXT        NOT NULL REFERENCES nexus_businesses(id) ON DELETE CASCADE,
+      kind         TEXT        NOT NULL,
+      "pointsCost" INTEGER     NOT NULL CHECK ("pointsCost" BETWEEN 1 AND 1000000),
+      "valueFils"  INTEGER     CHECK ("valueFils" BETWEEN 1 AND 100000000),
+      "itemId"     TEXT,
+      active       BOOLEAN     NOT NULL DEFAULT true,
+      "createdAt"  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      "updatedAt"  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT nexus_rewards_id_business_key UNIQUE (id, "businessId"),
+      CONSTRAINT nexus_rewards_item_fkey FOREIGN KEY ("itemId", "businessId")
+        REFERENCES nexus_catalog_items (id, "businessId") DEFERRABLE INITIALLY DEFERRED,
+      CONSTRAINT nexus_rewards_kind_check CHECK (
+        (kind = 'credit' AND "valueFils" IS NOT NULL AND "itemId" IS NULL)
+        OR (kind = 'item' AND "itemId" IS NOT NULL AND "valueFils" IS NULL))
+    );
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS nexus_rewards_business_idx ON nexus_rewards ("businessId", active, "pointsCost");
+  `);
+  // balance is the cached sum of the account's entries, written only in the same statement as an entry.
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS nexus_loyalty_accounts (
+      "businessId" TEXT        NOT NULL REFERENCES nexus_businesses(id) ON DELETE CASCADE,
+      "userId"     TEXT        NOT NULL REFERENCES nexus_users(id) ON DELETE CASCADE,
+      balance      INTEGER     NOT NULL DEFAULT 0 CHECK (balance >= 0),
+      "createdAt"  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      "updatedAt"  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY ("businessId", "userId")
+    );
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS nexus_loyalty_accounts_user_idx ON nexus_loyalty_accounts ("userId", "updatedAt" DESC);
+  `);
+  // No FK here is ON DELETE SET NULL (S58): that would be an UPDATE, and the trigger below refuses updates.
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS nexus_loyalty_entries (
+      id           TEXT        PRIMARY KEY DEFAULT gen_random_uuid()::text,
+      "businessId" TEXT        NOT NULL,
+      "userId"     TEXT        NOT NULL,
+      kind         TEXT        NOT NULL CHECK (kind IN ('earn', 'redeem', 'refund')),
+      points       INTEGER     NOT NULL CHECK (points <> 0),
+      "billId"     TEXT,
+      "rewardId"   TEXT,
+      "createdAt"  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT nexus_loyalty_entries_account_fkey FOREIGN KEY ("businessId", "userId")
+        REFERENCES nexus_loyalty_accounts ("businessId", "userId") ON DELETE CASCADE,
+      CONSTRAINT nexus_loyalty_entries_bill_fkey FOREIGN KEY ("billId", "businessId")
+        REFERENCES nexus_bills (id, "businessId") DEFERRABLE INITIALLY DEFERRED,
+      CONSTRAINT nexus_loyalty_entries_reward_fkey FOREIGN KEY ("rewardId", "businessId")
+        REFERENCES nexus_rewards (id, "businessId") DEFERRABLE INITIALLY DEFERRED
+    );
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS nexus_loyalty_entries_business_created_idx
+      ON nexus_loyalty_entries ("businessId", "createdAt" DESC);
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS nexus_loyalty_entries_bill_idx ON nexus_loyalty_entries ("billId");
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE OR REPLACE FUNCTION nexus_loyalty_entries_no_update() RETURNS trigger
+      LANGUAGE plpgsql AS $$
+    BEGIN
+      RAISE EXCEPTION 'nexus_loyalty_entries is append-only';
+    END $$;
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE OR REPLACE TRIGGER nexus_loyalty_entries_no_update
+      BEFORE UPDATE ON nexus_loyalty_entries
+      FOR EACH ROW EXECUTE FUNCTION nexus_loyalty_entries_no_update();
+  `);
+  // The reward, the customer's approval and the points on a bill. Old rows hold NULL / 0 and pass every CHECK.
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE nexus_bills
+      ADD COLUMN IF NOT EXISTS "rewardId"       TEXT,
+      ADD COLUMN IF NOT EXISTS "loyaltySpent"   INTEGER NOT NULL DEFAULT 0 CHECK ("loyaltySpent" >= 0),
+      ADD COLUMN IF NOT EXISTS "loyaltyEarned"  INTEGER NOT NULL DEFAULT 0 CHECK ("loyaltyEarned" >= 0),
+      ADD COLUMN IF NOT EXISTS approval         TEXT CHECK (approval IN ('pending', 'approved', 'declined')),
+      ADD COLUMN IF NOT EXISTS "approvalUntil"  TIMESTAMPTZ;
+  `);
+  const billChecks = {
+    nexus_bills_reward_fkey: `FOREIGN KEY ("rewardId", "businessId") REFERENCES nexus_rewards (id, "businessId") DEFERRABLE INITIALLY DEFERRED`,
+    nexus_bills_reward_check: `CHECK (("rewardId" IS NULL) = (approval IS NULL) AND (approval IS NULL) = ("approvalUntil" IS NULL)
+      AND ("rewardId" IS NULL) = ("loyaltySpent" = 0))`,
+    nexus_bills_open_check: `CHECK (status <> 'open' OR approval IS NOT NULL)`,
+    nexus_bills_paid_reward_check: `CHECK (status <> 'paid' OR approval IS NULL OR approval = 'approved')`,
+  };
+  for (const [name, def] of Object.entries(billChecks)) {
+    await prisma.$executeRawUnsafe(`
+      DO $$
+      BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = '${name}' AND conrelid = 'nexus_bills'::regclass) THEN
+          ALTER TABLE nexus_bills ADD CONSTRAINT ${name} ${def};
+        END IF;
+      END $$;
+    `);
+  }
+  // Two partial indexes for open bills: the S56 check and the app's request list.
+  await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS nexus_bills_open_customer_idx ON nexus_bills ("businessId", "customerId") WHERE status = 'open';
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS nexus_bills_open_user_idx ON nexus_bills ("customerId") WHERE status = 'open';
+  `);
   console.log('   DB: POS tables ready');
 }
 

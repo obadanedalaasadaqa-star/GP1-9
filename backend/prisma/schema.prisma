@@ -244,6 +244,9 @@ model Business {
   pricesIncludeTax Boolean   @default(true)
   // Phase 17: last bill number handed out (raised in the pay statement)
   lastBillNo       Int       @default(0)
+  // Phase 18: earn rule, floor(total / (loyaltyEarnPerJd JD)) * loyaltyEarnPoints
+  loyaltyEarnPoints Int      @default(1)
+  loyaltyEarnPerJd  Int      @default(1)
   statusChangedAt  DateTime? @db.Timestamptz(6)
   statusChangedBy  String?
   createdAt        DateTime  @default(now()) @db.Timestamptz(6)
@@ -383,6 +386,12 @@ model Bill {
   claimedAt        DateTime? @db.Timestamptz(6)
   emailCopy        Boolean   @default(false)
   createdAt        DateTime  @default(now()) @db.Timestamptz(6)
+  // Phase 18: the reward, the customer's approval ('pending' | 'approved' | 'declined') and the points
+  rewardId         String?
+  loyaltySpent     Int       @default(0)
+  loyaltyEarned    Int       @default(0)
+  approval         String?
+  approvalUntil    DateTime? @db.Timestamptz(6)
 
   lines BillLine[]
 
@@ -411,4 +420,45 @@ model BillLine {
 
   @@unique([billId, position], map: "nexus_bill_lines_position_key")
   @@map("nexus_bill_lines")
+}
+
+// Phase 18: what a business's points buy. kind 'credit' (valueFils off the bill) or 'item' (one unit free).
+model Reward {
+  id         String   @id @default(uuid())
+  businessId String
+  kind       String
+  pointsCost Int
+  valueFils  Int?
+  itemId     String?
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt  DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("nexus_rewards")
+}
+
+// One balance per business and customer (the cached sum of the entries).
+model LoyaltyAccount {
+  businessId String
+  userId     String
+  balance    Int      @default(0)
+  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt  DateTime @default(now()) @db.Timestamptz(6)
+
+  @@id([businessId, userId])
+  @@map("nexus_loyalty_accounts")
+}
+
+// The append-only points ledger (a trigger refuses UPDATE). earn > 0, redeem < 0; refund is Phase 19.
+model LoyaltyEntry {
+  id         String   @id @default(uuid())
+  businessId String
+  userId     String
+  kind       String
+  points     Int
+  billId     String?
+  rewardId   String?
+  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+
+  @@map("nexus_loyalty_entries")
 }

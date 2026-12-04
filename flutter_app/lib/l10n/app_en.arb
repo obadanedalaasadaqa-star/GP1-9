@@ -1437,5 +1437,76 @@
   "claimButton": "Claim receipt",
   "claimBusy": "Claiming",
   "claimNotNexus": "That QR isn't a Nexus receipt code.",
-  "receiptTaxLine": "Tax"
+  "receiptTaxLine": "Tax",
+  "loyaltyCardHint": "Opens your points by store",
+  "pointsCardsTitle": "Store points",
+  "pointsCardsIntro": "Each store keeps its own points. Spend them at that store's till.",
+  "pointsRewardsLabel": "Rewards",
+  "pointsRewardCredit": "{amount} off",
+  "@pointsRewardCredit": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "pointsRewardItem": "{item} free",
+  "@pointsRewardItem": {
+    "placeholders": {
+      "item": {
+        "type": "String"
+      }
+    }
+  },
+  "pointsEnough": "You have enough",
+  "pointsNeedMore": "{n, plural, =1{Needs 1 more point} other{Needs {n} more points}}",
+  "@pointsNeedMore": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "pointsNoRewards": "This store hasn't added rewards yet.",
+  "pointsStoreOff": "This store isn't taking part right now. Your points are kept.",
+  "pointsEmptyTitle": "No store points yet.",
+  "pointsEmptyBody": "Earn points at Nexus POS stores. Show your code at the till and they land here.",
+  "pointsLoadFail": "Couldn't load your points. Check your connection and try again.",
+  "redeemTitle": "{n, plural, =1{Use {formatted} point at {store}?} other{Use {formatted} points at {store}?}}",
+  "@redeemTitle": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      },
+      "formatted": {
+        "type": "String"
+      },
+      "store": {
+        "type": "String"
+      }
+    }
+  },
+  "redeemReward": "Reward",
+  "redeemPointsUsed": "Points used",
+  "redeemBalanceAfter": "Balance after",
+  "redeemBillTotal": "Bill total",
+  "redeemTimeLeft": "Expires in {time}",
+  "@redeemTimeLeft": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "redeemApprove": "Approve",
+  "redeemDecline": "Decline",
+  "redeemApproving": "Approving",
+  "redeemDeclining": "Declining",
+  "redeemApprovedTitle": "Approved",
+  "redeemApprovedBody": "The cashier will finish your bill. Your receipt lands here.",
+  "redeemExpired": "This request has expired. No points were used.",
+  "redeemDeclined": "Request declined. No points were used.",
+  "redeemNetwork": "Couldn't reach Nexus. Try again.",
+  "receiptRewardLine": "Points reward",
+  "loading": "Loading"
 }

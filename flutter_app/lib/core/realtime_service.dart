@@ -6,6 +6,7 @@ import 'package:socket_io_client/socket_io_client.dart' as io;
 import 'api_client.dart';
 import 'budget_models.dart';
 import 'constants.dart';
+import 'loyalty_models.dart';
 import 'receipt_event.dart';
 import 'token_store.dart';
 
@@ -37,6 +38,7 @@ bool isUnauthorizedError(Object? data) {
 /// - [receipts]: every new receipt (the shell shows the "New receipt" sheet).
 /// - [budgetAlerts]: a store receipt took a budget to 80% or 100%
 ///   (`budget:alert`, always after that receipt's `receipt:new`).
+/// - [redeemRequests]: a cashier asked to use this user's points (`loyalty:request`, Phase 18).
 /// - [refreshTick]: +1 when lists should reload (new receipt, reconnect, resume).
 /// - [syncs]: reconnect or resume, so the shell refreshes the user (points).
 /// - [unauthorized]: the token was refused, so the shell logs the user out.
@@ -64,6 +66,7 @@ class RealtimeService extends ChangeNotifier with WidgetsBindingObserver {
 
   final _receipts = StreamController<ReceiptEvent>.broadcast();
   final _budgetAlerts = StreamController<BudgetAlert>.broadcast();
+  final _redeemRequests = StreamController<RedeemRequest>.broadcast();
   final _syncs = StreamController<void>.broadcast();
   final _unauthorized = StreamController<void>.broadcast();
   final _refreshTick = ValueNotifier<int>(0);
@@ -83,6 +86,7 @@ class RealtimeService extends ChangeNotifier with WidgetsBindingObserver {
 
   Stream<ReceiptEvent> get receipts => _receipts.stream;
   Stream<BudgetAlert> get budgetAlerts => _budgetAlerts.stream;
+  Stream<RedeemRequest> get redeemRequests => _redeemRequests.stream;
   Stream<void> get syncs => _syncs.stream;
   Stream<void> get unauthorized => _unauthorized.stream;
   ValueListenable<int> get refreshTick => _refreshTick;
@@ -136,6 +140,7 @@ class RealtimeService extends ChangeNotifier with WidgetsBindingObserver {
     socket.on('connect_error', (data) => _onConnectError(socket, data));
     socket.on('receipt:new', (data) => _onReceipt(socket, data));
     socket.on('budget:alert', (data) => _onBudgetAlert(socket, data));
+    socket.on('loyalty:request', (data) => _onRedeemRequest(socket, data));
     socket.connect();
   }
 
@@ -234,6 +239,17 @@ class RealtimeService extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  // The payload is never logged: it names a store and a bill (S59).
+  void _onRedeemRequest(RealtimeSocket socket, dynamic data) {
+    if (!_isLive(socket)) return;
+    try {
+      final json = jsonDecode(jsonEncode(data)) as Map<String, dynamic>;
+      _redeemRequests.add(RedeemRequest.fromJson(json));
+    } catch (_) {
+      debugPrint('[realtime] bad loyalty:request payload');
+    }
+  }
+
   void _sync() {
     _refreshTick.value++;
     _syncs.add(null);
@@ -278,6 +294,7 @@ class RealtimeService extends ChangeNotifier with WidgetsBindingObserver {
     _socket = null;
     _receipts.close();
     _budgetAlerts.close();
+    _redeemRequests.close();
     _syncs.close();
     _unauthorized.close();
     _refreshTick.dispose();

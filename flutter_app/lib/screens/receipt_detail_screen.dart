@@ -261,12 +261,17 @@ class _ReceiptDetailScreenState extends State<ReceiptDetailScreen> {
                                   if (lines != null)
                                     for (final l in lines)
                                       _LineRow(
-                                        // The tax line of a POS bill is ours, so it is in the app's language.
-                                        name: l.kind == 'tax' ? l10n.receiptTaxLine : context.asSent(l.name),
-                                        detail: l.kind == 'tax'
+                                        // The tax and points-reward lines of a POS bill are ours, so they are in the app's language.
+                                        name: l.kind == 'tax'
+                                            ? l10n.receiptTaxLine
+                                            : l.kind == 'credit' ? l10n.receiptRewardLine : context.asSent(l.name),
+                                        detail: l.kind == 'tax' || l.kind == 'credit'
                                             ? null
                                             : context.ltr('${l.qty} × ${formatUnitPrice(l.unitPrice)}') + l10n.unitSuffix,
-                                        amount: '${formatJd(l.lineTotal)}${l10n.unitSuffix}',
+                                        // The credit is negative: its minus stays in front in Arabic.
+                                        amount: l.kind == 'credit'
+                                            ? '${context.ltr(formatJd(l.lineTotal))}${l10n.unitSuffix}'
+                                            : '${formatJd(l.lineTotal)}${l10n.unitSuffix}',
                                       )
                                   else if (own && receipt.items.isEmpty)
                                     Text(l10n.ownAmountOnly,

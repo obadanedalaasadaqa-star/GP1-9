@@ -9,6 +9,7 @@ const storeRoutes    = require('./routes/store');
 const aiRoutes       = require('./routes/ai');
 const budgetRoutes   = require('./routes/budgets');
 const ownReceiptRoutes  = require('./routes/ownReceipts');
+const loyaltyRoutes  = require('./routes/loyalty');
 const receiptScanRoutes = require('./routes/receiptScan');
 const posRoutes      = require('./routes/pos');
 const adminRoutes    = require('./routes/admin');
@@ -120,6 +121,8 @@ function createApp({
   // Before userRoutes, so POST/PATCH/DELETE /api/user/receipts land here;
   // GET /api/user/receipts falls through to user.js (no router.use there).
   app.use('/api/user/receipts', ownReceiptRoutes(limiters, { caps: ownReceiptCaps }));
+  // Phase 18: points cards and requests, also before userRoutes.
+  app.use('/api/user/loyalty', loyaltyRoutes(limiters));
   app.use('/api/user', userRoutes(limiters));
   if (testRoutes === true) app.use('/api/receipts', receiptRoutes());
   // Test-only: reaches the 500 handler without a token (localize-errors test).

@@ -9,6 +9,7 @@ import 'l10n.dart';
 import 'locale_provider.dart';
 import 'google_sign_in_result.dart';
 import 'login_challenge.dart';
+import 'loyalty_models.dart';
 import 'offline_cache.dart';
 import 'receipt_event.dart';
 import 'receipt_model.dart';
@@ -442,6 +443,32 @@ class ApiClient {
           }),
         ));
     return User.fromJson(_parse(res));
+  }
+
+  // ── Store points (Phase 18) ────────────────────────────────────
+  // Never cached, queued or retried: a late approval replayed later would be wrong (S59).
+
+  /// GET /user/loyalty: one card per store where this user has points.
+  static Future<List<LoyaltyCard>> getLoyaltyCards() async {
+    final headers = await _headers(auth: true);
+    final res = await _send(() => http.get(Uri.parse('${AppConfig.baseUrl}/user/loyalty'), headers: headers));
+    return [for (final c in _parse(res)['cards'] as List) LoyaltyCard.fromJson(c as Map<String, dynamic>)];
+  }
+
+  /// GET /user/loyalty/requests: the waiting, unexpired requests (newest first).
+  static Future<List<RedeemRequest>> getRedeemRequests() async {
+    final headers = await _headers(auth: true);
+    final res = await _send(() => http.get(Uri.parse('${AppConfig.baseUrl}/user/loyalty/requests'), headers: headers));
+    return [for (final r in _parse(res)['requests'] as List) RedeemRequest.fromJson(r as Map<String, dynamic>)];
+  }
+
+  /// POST /user/loyalty/requests/:id. A 409 with code `expired` or `closed` is thrown as [ApiException].
+  static Future<void> decideRedeemRequest(String id, {required bool approve}) async {
+    final headers = await _headers(auth: true);
+    final res = await _send(() => http.post(
+        Uri.parse('${AppConfig.baseUrl}/user/loyalty/requests/${Uri.encodeComponent(id)}'),
+        headers: headers, body: jsonEncode({'approve': approve})));
+    _parse(res);
   }
 
   // ── Budgets ────────────────────────────────────────────────────

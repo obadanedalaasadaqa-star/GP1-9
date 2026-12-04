@@ -21,6 +21,8 @@ const allowLatin = {
   'PDF',
   // Phase 13: the AI service and its maker (scan notice), and the photo types.
   'Claude', 'Anthropic', 'JPEG', 'PNG', 'QR',
+  // Phase 18: the product name in the Store points empty state ("Nexus POS").
+  'POS',
 };
 
 /// Keys whose Arabic uses another placeholder than the English (by design).

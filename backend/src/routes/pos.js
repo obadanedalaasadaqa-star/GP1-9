@@ -19,9 +19,11 @@ const {
 const { parseStock } = require('../lib/posStock');
 const stockQueries = require('../lib/stockQueries');
 const posBillRoutes = require('./posBills');
+const posRewardRoutes = require('./posRewards');
+const { parseEarnRule } = require('../lib/loyalty');
 
 // Pending-only caps (D11): an active business is never stopped by them.
-const DEFAULT_POS_CAPS = { staff: 50, items: 5000, serials: 20000, bills: 500 };
+const DEFAULT_POS_CAPS = { staff: 50, items: 5000, serials: 20000, bills: 500, rewards: 100 };
 const TYPES = ['retail', 'restaurant', 'services'];
 const CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTVWXYZ]{6}$/;
 const LOGIN_FAILED = 'Invalid business code, username or password.';
@@ -35,7 +37,8 @@ const STAFF_COLS = Prisma.sql`id, "businessId", role, username, "firstName", "la
   "emailVerified", active, "tokenVersion"`;
 const ITEM_COLS = Prisma.sql`id, kind, name, category, "priceFils", "taxRateBp", barcode, "trackStock",
   "serialTracked", "stockMilli", active, "createdAt", "updatedAt"`;
-const BUSINESS_COLS = Prisma.sql`id, code, name, type, category, specialty, status, "taxRateBp", "pricesIncludeTax"`;
+const BUSINESS_COLS = Prisma.sql`id, code, name, type, category, specialty, status, "taxRateBp", "pricesIncludeTax",
+  "loyaltyEarnPoints", "loyaltyEarnPerJd"`;
 
 const safeItem = (r) => ({
   id: r.id, kind: r.kind, name: r.name, category: r.category, priceFils: r.priceFils, taxRateBp: r.taxRateBp,
@@ -191,6 +194,8 @@ module.exports = function posRoutes(limiters, { caps } = {}) {
   router.use(posAuth, onWrites(limiters.posWrite), onWrites(limiters.posWriteDay));
   // Phase 17: catalog, customer lookup, bills (own file; shares posAuth and the write limiters).
   router.use(posBillRoutes(limiters, { posCaps, handle, uniqueViolation }));
+  // Phase 18: rewards (owner writes, staff reads).
+  router.use(posRewardRoutes({ posCaps, handle }));
 
   // Answers "already verified" and the resend wait before posSendCode, so they
   // don't use up the hourly cap (like sendCodePrecheck in user.js).
@@ -233,7 +238,7 @@ module.exports = function posRoutes(limiters, { caps } = {}) {
     res.json({ staff: safeStaff(req.staff), business: safeBusiness(req.business) });
   });
 
-  // PATCH /api/pos/business — { name?, specialty?, taxRateBp?, pricesIncludeTax? }
+  // PATCH /api/pos/business — { name?, specialty?, taxRateBp?, pricesIncludeTax?, loyaltyEarnPoints?, loyaltyEarnPerJd? }
   router.patch('/business', ready, ownerOnly, handle('business', async (req, res) => {
     const b = req.body;
     if (!isPlainObject(b)) return res.status(400).json({ error: 'Invalid request.' });
@@ -257,6 +262,9 @@ module.exports = function posRoutes(limiters, { caps } = {}) {
       if (typeof b.pricesIncludeTax !== 'boolean') return res.status(400).json({ error: 'Invalid request.' });
       sets.push(Prisma.sql`"pricesIncludeTax" = ${b.pricesIncludeTax}`);
     }
+    const rule = parseEarnRule(b);
+    if (rule.error) return res.status(400).json({ error: rule.error });
+    for (const [col, v] of Object.entries(rule.data)) sets.push(Prisma.sql`${Prisma.raw(`"${col}"`)} = ${v}::int`);
     if (sets.length === 0) return res.status(400).json({ error: 'Nothing to change.' });
     // A new name also renames the linked store row (its id from the session, never input).
     const renameStore = name === undefined ? Prisma.empty : Prisma.sql`, st AS (

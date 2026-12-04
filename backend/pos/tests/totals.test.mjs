@@ -9,6 +9,6 @@ const vectors = JSON.parse(readFileSync(new URL('../../tests/fixtures/bill-total
 for (const v of vectors) {
   test(`totals: ${v.name}`, () => {
     const lines = v.lines.map((l) => ({ qty: l.qty, priceFils: l.priceFils, taxRateBp: l.taxRateBp, voided: l.voided }));
-    assert.deepEqual(computeTotals(lines, { taxRateBp: v.businessTaxBp, pricesIncludeTax: v.pricesIncludeTax }), v.expected);
+    assert.deepEqual(computeTotals(lines, { taxRateBp: v.businessTaxBp, pricesIncludeTax: v.pricesIncludeTax }, v.creditFils ?? 0), v.expected);
   });
 }

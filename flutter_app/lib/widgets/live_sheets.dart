@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import '../core/budget_models.dart';
+import '../core/loyalty_models.dart';
 import '../core/receipt_event.dart';
 import 'budget_alert.dart';
 import 'new_receipt_sheet.dart';
+import 'redeem_request_sheet.dart';
 
 /// The bottom sheets the shell opens for live events: the QR sheet, the "New
 /// receipt" sheet and the budget alert sheet. Each is kept as a route, so
@@ -12,6 +14,10 @@ mixin LiveSheets<T extends StatefulWidget> on State<T> {
   ModalBottomSheetRoute<void>? qrRoute;
   ModalBottomSheetRoute<void>? receiptRoute;
   ModalBottomSheetRoute<void>? alertRoute;
+  ModalBottomSheetRoute<void>? redeemRoute;
+
+  /// Id of the request the open redeem sheet shows.
+  String? redeemRouteId;
 
   /// Receipt id of the open "New receipt" sheet.
   String? receiptRouteId;
@@ -20,13 +26,14 @@ mixin LiveSheets<T extends StatefulWidget> on State<T> {
   final receiptAlerts = ValueNotifier<List<BudgetAlert>>(const []);
 
   // Same route showModalBottomSheet builds, but we keep the object.
-  ModalBottomSheetRoute<void> sheetRoute(WidgetBuilder builder) {
+  ModalBottomSheetRoute<void> sheetRoute(WidgetBuilder builder, {AnimationStyle? animation}) {
     final navigator = Navigator.of(context);
     final localizations = MaterialLocalizations.of(context);
     return ModalBottomSheetRoute<void>(
       builder: builder,
       capturedThemes: InheritedTheme.capture(from: context, to: navigator.context),
       isScrollControlled: true,
+      sheetAnimationStyle: animation,
       backgroundColor: Colors.transparent,
       barrierLabel: localizations.scrimLabel,
       barrierOnTapHint: localizations.scrimOnTapHint(localizations.bottomSheetLabel),
@@ -61,6 +68,7 @@ mixin LiveSheets<T extends StatefulWidget> on State<T> {
     closeSheet(qrRoute);
     closeSheet(receiptRoute);
     closeSheet(alertRoute);
+    closeSheet(redeemRoute); // the approved request's receipt replaces its sheet
     receiptAlerts.value = const [];
 
     late final ModalBottomSheetRoute<void> route;
@@ -110,9 +118,31 @@ mixin LiveSheets<T extends StatefulWidget> on State<T> {
     });
   }
 
+  /// A cashier asked to use points (Phase 18): the newest request replaces an older one; the same
+  /// request is not shown twice. [onDecided] runs after an answer, so the shell can fetch the next.
+  void showRedeemRequest(RedeemRequest r, {VoidCallback? onDecided}) {
+    if (redeemRouteId == r.id && redeemRoute?.isActive == true) return;
+    closeSheet(redeemRoute);
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    late final ModalBottomSheetRoute<void> route;
+    route = sheetRoute(
+      (_) => RedeemRequestSheet(request: r, onClose: () => closeSheet(route), onDecided: onDecided),
+      animation: reduceMotion ? AnimationStyle.noAnimation : null,
+    );
+    redeemRoute = route;
+    redeemRouteId = r.id;
+    Navigator.of(context).push(route).whenComplete(() {
+      if (redeemRoute == route) {
+        redeemRoute = null;
+        redeemRouteId = null;
+      }
+    });
+  }
+
   /// Close every live sheet (session expired).
   void closeLiveSheets() {
     closeSheet(qrRoute);
+    closeSheet(redeemRoute);
     closeSheet(receiptRoute);
     closeSheet(alertRoute);
   }

@@ -131,6 +131,13 @@ const DEFAULT_LIMITS = {
   posEmailCopy:     { windowMs: 24 * 60 * MIN, limit: 50, byBusiness: true,
                       skip: (req) => req.body?.emailCopy !== true,
                       error: 'Too many email copies today. Untick Email a copy and pay again.' },
+  // Phase 18. posRedeem counts only the open action (a body with redeem), per staff, not per serial (S40, S56).
+  // loyalty: the three /api/user/loyalty routes, per user.
+  posRedeem:        { windowMs: 10 * MIN, limit: 20, byStaff: true,
+                      skip: (req) => req.body?.redeem == null,
+                      error: 'Too many points requests. Try again in a few minutes.' },
+  loyalty:          { windowMs: 15 * MIN, limit: 60, byUser: true,
+                      error: 'Too many requests. Try again in a few minutes.' },
   // POST /api/user/receipts/claim: claimIp runs before auth, claim after it. Both count
   // every request, 404s included, so guessing a code is capped (S38).
   claimIp:          { windowMs: 15 * MIN, limit: 30, byUser: false,
@@ -190,7 +197,7 @@ function buildLimiter(name, {
  * forgotPasswordEmailDay, resetPasswordIp, resetPasswordEmail, budgets,
  * oauth, receiptsRead, statsRead, ownReceipts, ownReceiptsIp, aiScan,
  * posRegister, posRegisterEmail, posLogin, posSendCode, posVerifyCode, posWrite,
- * posWriteDay, posCustomer, posCatalog, posEmailCopy, claimIp, claim, adminKey } middlewares. byStaff/byBusiness limiters run after
+ * posWriteDay, posCustomer, posCatalog, posEmailCopy, posRedeem, loyalty, claimIp, claim, adminKey } middlewares. byStaff/byBusiness limiters run after
  * posAuth (middleware/posAuth.js), which sets req.staff and req.business.
  * overrides: false = no limits (tests), or e.g. { login: { limit: 3 } }
  * to change windowMs/limit per limiter.

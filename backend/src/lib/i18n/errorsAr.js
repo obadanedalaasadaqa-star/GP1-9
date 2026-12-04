@@ -305,6 +305,27 @@ const EXACT = {
   'This receipt has already been claimed.': 'تم استلام هذا الإيصال من قبل.',
   "This store can't send receipts to Nexus right now.": 'لا يستطيع هذا المتجر إرسال إيصالات إلى Nexus حاليًا.',
   "You can't collect any more points.": 'لا يمكنك جمع مزيد من النقاط.',
+  // Phase 18 (per-business loyalty): routes/posBills.js, posRewards.js, loyalty.js, lib/loyalty.js, posBill.js,
+  // the new limiters. Arabic drafts for Obada's sign-off.
+  'This reward is worth more than the bill.': 'قيمة هذه المكافأة أكبر من الفاتورة.',
+  'Points must be a whole number from 1 to 1,000,000.': 'يلزم أن تكون النقاط عددًا صحيحًا من 1 إلى 1,000,000.',
+  'Value must be between 0.001 and 100,000 JD.': 'يلزم أن تكون القيمة بين 0.001 و100,000 د.أ.',
+  'Points per step must be from 0 to 1,000.': 'يلزم أن تكون النقاط لكل خطوة من 0 إلى 1,000.',
+  'The JD step must be from 1 to 1,000.': 'يلزم أن تكون خطوة الدينار من 1 إلى 1,000.',
+  'Add one whole unit of the reward item to the bill first.': 'يلزم أولًا إضافة وحدة كاملة واحدة من صنف المكافأة إلى الفاتورة.',
+  "This customer doesn't have enough points for this reward.": 'لا يملك هذا العميل نقاطًا كافية لهذه المكافأة.',
+  'This reward has changed. Choose it again.': 'تغيّرت هذه المكافأة. يلزم اختيارها مرة أخرى.',
+  'This customer already has a request waiting.': 'لدى هذا العميل طلب بانتظار الرد.',
+  'This bill is not open.': 'هذه الفاتورة غير مفتوحة.',
+  "The customer didn't answer in time. Cancel and try again.": 'لم يرد العميل في الوقت المحدد. يلزم الإلغاء ثم المحاولة مرة أخرى.',
+  'Waiting for the customer to approve.': 'بانتظار موافقة العميل.',
+  'This business has reached its reward limit.': 'بلغت المنشأة الحد الأقصى للمكافآت.',
+  'Request not found.': 'لم يُعثر على الطلب.',
+  'This request has expired.': 'انتهى هذا الطلب.',
+  'This request is no longer open.': 'لم يعد هذا الطلب مفتوحًا.',
+  'Too many points requests. Try again in a few minutes.': 'طلبات نقاط كثيرة. يمكنك المحاولة بعد دقائق.',
+  'Choose an item.': 'يلزم اختيار صنف.',
+  'Reward not found.': 'لم يُعثر على المكافأة.',
 };
 
 // "Password must contain …": one EXACT entry per set of missing rules, built

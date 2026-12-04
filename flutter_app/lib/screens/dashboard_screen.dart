@@ -16,6 +16,7 @@ import '../widgets/insight_card.dart';
 import '../widgets/offline_banner.dart';
 import '../widgets/own_receipt_tag.dart';
 import 'ai_screen.dart';
+import 'points_cards_screen.dart';
 import 'receipt_detail_screen.dart';
 import 'verify_email_screen.dart';
 
@@ -551,7 +552,12 @@ class _LoyaltyCard extends StatelessWidget {
     final nx = Nx.of(context);
     final fg = nx.dark ? Colors.white : AppColors.ink;
     final l = context.l10n;
-    return NxCard(
+    final chevron = nx.dark ? AppColors.cobaltSoft : AppColors.textMutedLight;
+    return Semantics(
+      button: true,
+      hint: l.loyaltyCardHint,
+      child: NxCard(
+      onTap: () => PointsCardsScreen.open(context),
       tilt: -1.5,
       color: nx.dark ? AppColors.cobalt : Colors.white,
       borderColor: AppColors.ink,
@@ -602,8 +608,13 @@ class _LoyaltyCard extends StatelessWidget {
                 caption: l.stampThisWeek,
                 color: nx.dark ? AppColors.lime : AppColors.danger,
               ),
+            const SizedBox(width: 8),
+            ExcludeSemantics(
+              child: Icon(Icons.chevron_right_rounded, size: 20, color: chevron, textDirection: Directionality.of(context)),
+            ),
           ],
         ),
+      ),
       ),
     );
   }

@@ -19,7 +19,7 @@ const Row = ({ label, children, strong }) => (
 );
 
 export function PrintBill({ business, bill }) {
-  const live = bill.lines.filter((l) => !l.voided);
+  const live = bill.lines.filter((l) => !l.voided && l.kind !== 'credit');
   const qr = bill.claimCode ? qrPath(bill.claimCode) : null;
   const cash = bill.paymentMethod === 'cash';
   return (
@@ -47,6 +47,7 @@ export function PrintBill({ business, bill }) {
         {bill.taxFils > 0 && (bill.pricesIncludeTax
           ? <Row label={t('sell.taxIncluded')}>{formatFils(bill.taxFils)}</Row>
           : <><Row label={t('sell.subtotal')}>{formatFils(bill.subtotalFils)}</Row><Row label={t('sell.tax')}>{formatFils(bill.taxFils)}</Row></>)}
+        {bill.discountFils > 0 && <Row label={t('reward.creditLine')}>{`-${formatFils(bill.discountFils)}`}</Row>}
         <Row label={t('sell.total')} strong>{formatFils(bill.totalFils)}</Row>
         <Row label={t(cash ? 'pay.cash' : 'pay.card')}>{formatFils(cash ? bill.tenderedFils : bill.totalFils)}</Row>
         {cash && <Row label={t('bill.change')}>{formatFils(bill.changeFils)}</Row>}

@@ -10,6 +10,7 @@ import { Item } from './screens/Item.jsx';
 import { Sell } from './screens/Sell.jsx';
 import { BillDetail, Bills } from './screens/Bills.jsx';
 import { Staff } from './screens/Staff.jsx';
+import { Loyalty } from './screens/Loyalty.jsx';
 import { Settings } from './screens/Settings.jsx';
 import { Admin } from './screens/Admin.jsx';
 
@@ -81,6 +82,7 @@ export default function App() {
     else if (billId) { active = 'bills'; body = <BillDetail key={billId} id={billId} session={session} />; }
     else if (path === '/pos/bills') { active = 'bills'; body = <Bills session={session} />; }
     else if (itemId) body = <Item key={itemId} id={itemId} session={session} />;
+    else if (owner && path === '/pos/loyalty') { active = 'loyalty'; body = <Loyalty session={session} onSaved={(business) => setSession({ ...session, business })} />; }
     else if (owner && path === '/pos/staff') { active = 'staff'; body = <Staff session={session} />; }
     else if (owner && path === '/pos/settings') {
       active = 'settings';

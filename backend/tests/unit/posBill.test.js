@@ -15,9 +15,9 @@ describe('priceBill against the shared vectors (the POS web test reads the same 
     const ids = v.lines.map(() => crypto.randomUUID());
     const items = new Map(v.lines.map((l, i) => [ids[i], { priceFils: l.priceFils, taxRateBp: l.taxRateBp, name: `i${i}` }]));
     const r = priceBill(v.lines.map((l, i) => ({ itemId: ids[i], qty: l.qty, voided: l.voided })), items,
-      { taxRateBp: v.businessTaxBp, pricesIncludeTax: v.pricesIncludeTax });
+      { taxRateBp: v.businessTaxBp, pricesIncludeTax: v.pricesIncludeTax }, v.creditFils ?? 0);
     expect({ subtotalFils: r.subtotalFils, taxFils: r.taxFils, totalFils: r.totalFils }).toEqual(v.expected);
-    expect(r.discountFils).toBe(0);
+    expect(r.discountFils).toBe(v.creditFils ?? 0);
   });
 });
 
@@ -96,5 +96,45 @@ describe('billToReceipt', () => {
     expect(r.lineItems.reduce((s, l) => s + l.qty * l.unitPrice, 0)).toBeCloseTo(3.4, 6);
     expect(r.itemStrings).toEqual(['A x3', 'Tax']);
     r.lineItems.forEach((l, i) => expect(r.itemStrings[i].startsWith(l.name)).toBe(true));
+  });
+});
+
+describe('Phase 18: points reward', () => {
+  const redeemBody = (over = {}) => {
+    const { payment, ...rest } = body();
+    return { ...rest, customerCode: 'NXS-AAAAA-BBBBB', redeem: { rewardId: crypto.randomUUID() }, ...over };
+  };
+  test('redeem is the open action: needs a customer, no payment, no cancel, only rewardId', () => {
+    const ok = parseBill(redeemBody());
+    expect(ok.data.redeem.rewardId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(ok.data.payment).toBeNull();
+    expect(parseBill(redeemBody({ customerCode: undefined })).error).toBeDefined();
+    expect(parseBill(redeemBody({ payment: { method: 'card' } })).error).toBeDefined();
+    expect(parseBill(redeemBody({ redeem: { rewardId: 'x' } })).error).toBeDefined();
+    expect(parseBill(redeemBody({ redeem: { rewardId: crypto.randomUUID(), extra: 1 } })).error).toBeDefined();
+  });
+  test('a pay body still needs payment, and discountFils or a line kind is an unknown key (S48)', () => {
+    expect(parseBill(body({ payment: undefined })).error).toBeDefined();
+    expect(parseBill(body({ discountFils: 5000 })).error).toBeDefined();
+    expect(parseBill(body({ lines: [lineOf({ kind: 'credit' })] })).error).toBeDefined();
+  });
+  test('parsePayOpen takes only payment, totalFils and emailCopy', () => {
+    const { parsePayOpen } = require('../../src/lib/posBill');
+    expect(parsePayOpen({ payment: { method: 'card' }, totalFils: 5 }).data.totalFils).toBe(5);
+    for (const k of ['lines', 'discountFils', 'rewardId', 'loyaltySpent', 'redeem', 'customerCode', 'cancel']) {
+      expect(parsePayOpen({ payment: { method: 'card' }, totalFils: 5, [k]: 1 }).error).toBeDefined();
+    }
+  });
+  test('priceBill: credit after tax, too big refused; billToReceipt adds one last credit line that sums up', () => {
+    const items = new Map([[ID, { priceFils: 1000, taxRateBp: null, name: 'A' }]]);
+    const biz = { taxRateBp: 1600, pricesIncludeTax: false };
+    const p = priceBill([{ itemId: ID, qty: 2, voided: false }], items, biz, 500);
+    expect(p).toMatchObject({ taxFils: 320, discountFils: 500, totalFils: 1820 });
+    expect(priceBill([{ itemId: ID, qty: 1, voided: false }], items, biz, 5000)).toMatchObject({ code: 'reward_too_big' });
+    const r = billToReceipt({ totalFils: p.totalFils, taxFils: p.taxFils, pricesIncludeTax: false, discountFils: 500 },
+      [{ name: 'A', qty: 2, unitPriceFils: 1000 }]);
+    expect(r.lineItems.at(-1)).toEqual({ name: 'Points reward', qty: 1, unitPrice: -0.5, kind: 'credit' });
+    expect(r.itemStrings).toHaveLength(r.lineItems.length);
+    expect(r.lineItems.reduce((s, l) => s + l.qty * l.unitPrice, 0)).toBeCloseTo(r.totalAmount, 6);
   });
 });

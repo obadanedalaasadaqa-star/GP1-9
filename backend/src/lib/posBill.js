@@ -9,7 +9,8 @@ const MAX_TENDERED_FILS = 1_000_000_000;
 const MAX_LINES = 300;
 const MAX_QTY = 9999;
 const SERIAL_RE = /^[\x20-\x7E]{1,64}$/;
-const TOP_KEYS = ['clientId', 'cancel', 'customerCode', 'lines', 'payment', 'totalFils', 'emailCopy'];
+const TOP_KEYS = ['clientId', 'cancel', 'customerCode', 'lines', 'payment', 'totalFils', 'emailCopy', 'redeem'];
+const PAY_OPEN_KEYS = ['payment', 'totalFils', 'emailCopy'];
 const LINE_KEYS = ['itemId', 'qty', 'maxQty', 'unitPriceFils', 'serial', 'voided'];
 
 const isInt = (v, min, max) => Number.isSafeInteger(v) && v >= min && v <= max;
@@ -48,6 +49,15 @@ function parseBill(body) {
   if (body.emailCopy !== undefined && typeof body.emailCopy !== 'boolean') return BAD;
   const cancel = body.cancel === true;
 
+  // redeem makes this the OPEN action (Phase 18): a customer, no payment, no cancel.
+  let redeem = null;
+  if (body.redeem !== undefined) {
+    if (!isPlainObject(body.redeem) || Object.keys(body.redeem).some((k) => k !== 'rewardId')
+      || typeof body.redeem.rewardId !== 'string' || !UUID_RE.test(body.redeem.rewardId)) return BAD;
+    if (cancel || body.payment !== undefined || !body.customerCode || body.emailCopy !== undefined) return BAD;
+    redeem = { rewardId: body.redeem.rewardId.toLowerCase() };
+  }
+
   let serial = null;
   if (body.customerCode !== undefined && body.customerCode !== null) {
     serial = customerSerial(body.customerCode);
@@ -76,22 +86,36 @@ function parseBill(body) {
   let payment = null;
   if (cancel) {
     if (body.payment !== undefined || serial) return BAD;
-  } else {
-    const p = body.payment;
-    if (!isPlainObject(p) || Object.keys(p).some((k) => k !== 'method' && k !== 'tenderedFils')) {
-      return { error: 'Choose cash or card.' };
-    }
-    if (p.method === 'cash') {
-      if (!isInt(p.tenderedFils, 0, MAX_TENDERED_FILS)) return { error: 'Enter the cash received.' };
-      if (p.tenderedFils < body.totalFils) return { error: 'The cash received is less than the total.' };
-      payment = { method: 'cash', tenderedFils: p.tenderedFils };
-    } else if (p.method === 'card' && p.tenderedFils === undefined) {
-      payment = { method: 'card', tenderedFils: null };
-    } else {
-      return { error: 'Choose cash or card.' };
-    }
+  } else if (!redeem) {
+    const p = parsePayment(body.payment, body.totalFils);
+    if (p.error) return p;
+    payment = p.payment;
   }
-  return { data: { clientId: body.clientId.toLowerCase(), cancel, customerSerial: serial, lines, payment, totalFils: body.totalFils, emailCopy: body.emailCopy === true } };
+  return { data: { clientId: body.clientId.toLowerCase(), cancel, redeem, customerSerial: serial, lines, payment, totalFils: body.totalFils, emailCopy: body.emailCopy === true } };
+}
+
+/** { payment } or { error }: cash needs the amount received, card takes none. */
+function parsePayment(p, totalFils) {
+  if (!isPlainObject(p) || Object.keys(p).some((k) => k !== 'method' && k !== 'tenderedFils')) {
+    return { error: 'Choose cash or card.' };
+  }
+  if (p.method === 'cash') {
+    if (!isInt(p.tenderedFils, 0, MAX_TENDERED_FILS)) return { error: 'Enter the cash received.' };
+    if (p.tenderedFils < totalFils) return { error: 'The cash received is less than the total.' };
+    return { payment: { method: 'cash', tenderedFils: p.tenderedFils } };
+  }
+  if (p.method === 'card' && p.tenderedFils === undefined) return { payment: { method: 'card', tenderedFils: null } };
+  return { error: 'Choose cash or card.' };
+}
+
+/** POST /bills/:id/pay body (S48): only payment, totalFils and emailCopy. { data } or { error }. */
+function parsePayOpen(body) {
+  if (!isPlainObject(body) || Object.keys(body).some((k) => !PAY_OPEN_KEYS.includes(k))) return BAD;
+  if (!isInt(body.totalFils, 0, MAX_FILS)) return body.totalFils > MAX_FILS ? TOO_BIG : BAD;
+  if (body.emailCopy !== undefined && typeof body.emailCopy !== 'boolean') return BAD;
+  const p = parsePayment(body.payment, body.totalFils);
+  if (p.error) return p;
+  return { data: { payment: p.payment, totalFils: body.totalFils, emailCopy: body.emailCopy === true } };
 }
 
 // Round half up of a / b for non-negative integers (a <= 1e8 * 1e4, safe).
@@ -101,10 +125,11 @@ const divRound = (a, b) => Math.floor((2 * a + b) / (2 * b));
  * Prices a bill on the SERVER's numbers. lines: [{ itemId, qty, voided }],
  * items: Map itemId -> { priceFils, taxRateBp (null = the business rate), name },
  * business: { taxRateBp, pricesIncludeTax }. Voided lines count for nothing.
+ * creditFils (a points reward) comes off the total AFTER tax, so taxFils doesn't change.
  * Returns { lines: [{ itemId, unitPriceFils, taxRateBp, lineTotalFils }], subtotalFils,
- * taxFils, discountFils, totalFils } or { error } past a cap (S30).
+ * taxFils, discountFils, totalFils } or { error } past a cap (S30), or { error, code: 'reward_too_big' }.
  */
-function priceBill(lines, items, business) {
+function priceBill(lines, items, business, creditFils = 0) {
   let subtotal = 0;
   let tax = 0;
   const priced = lines.map((l) => {
@@ -118,11 +143,12 @@ function priceBill(lines, items, business) {
     }
     return { itemId: l.itemId, unitPriceFils: item.priceFils, taxRateBp: bp, lineTotalFils };
   });
-  const total = business.pricesIncludeTax ? subtotal : subtotal + tax;
-  if (priced.some((p) => p.error) || subtotal > MAX_FILS || tax > MAX_FILS || total > MAX_FILS) {
+  const gross = business.pricesIncludeTax ? subtotal : subtotal + tax;
+  if (priced.some((p) => p.error) || subtotal > MAX_FILS || tax > MAX_FILS || gross > MAX_FILS) {
     return { error: 'This bill is too large.' };
   }
-  return { lines: priced, subtotalFils: subtotal, taxFils: tax, discountFils: 0, totalFils: total };
+  if (creditFils > gross) return { error: 'This reward is worth more than the bill.', code: 'reward_too_big' };
+  return { lines: priced, subtotalFils: subtotal, taxFils: tax, discountFils: creditFils, totalFils: gross - creditFils };
 }
 
 /**
@@ -130,11 +156,13 @@ function priceBill(lines, items, business) {
  * lines { name, qty, unitPriceFils }. With prices EXCLUDING tax one qty-1 Tax
  * line (kind 'tax') makes the lines add up to the total. itemStrings and
  * lineItems are built from one list in one order, so items[i] and lineItems[i]
- * describe the same line.
+ * describe the same line. A points reward (bill.discountFils) adds one last negative
+ * 'credit' line after the tax line, so the lines still add up to the paid total.
  */
 function billToReceipt(bill, lines) {
   const list = lines.map((l) => ({ name: l.name, qty: l.qty, unitPrice: l.unitPriceFils / 1000 }));
   if (!bill.pricesIncludeTax && bill.taxFils > 0) list.push({ name: 'Tax', qty: 1, unitPrice: bill.taxFils / 1000, kind: 'tax' });
+  if (bill.discountFils > 0) list.push({ name: 'Points reward', qty: 1, unitPrice: -bill.discountFils / 1000, kind: 'credit' });
   return {
     totalAmount: bill.totalFils / 1000,
     itemStrings: list.map((it) => (it.qty > 1 ? `${it.name} x${it.qty}` : it.name)),
@@ -142,4 +170,4 @@ function billToReceipt(bill, lines) {
   };
 }
 
-module.exports = { MAX_FILS, MAX_LINES, MAX_QTY, parseBill, priceBill, billToReceipt, customerSerial };
+module.exports = { MAX_FILS, MAX_LINES, MAX_QTY, parseBill, parsePayOpen, priceBill, billToReceipt, customerSerial };

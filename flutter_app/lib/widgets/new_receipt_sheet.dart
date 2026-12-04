@@ -43,10 +43,11 @@ class _NewReceiptSheetState extends State<NewReceiptSheet> {
   }
 
   /// The server builds items[i] and lineItems[i] from one list, so when the two
-  /// line up, row [i] is the tax line of a POS bill and shows our word for it.
-  static bool _isTax(Receipt r, int i) {
+  /// line up, row [i] is the tax or points-reward line of a POS bill and shows our word for it.
+  static String? _ownLine(Receipt r, int i, AppLocalizations l) {
     final lines = r.lineItems;
-    return lines != null && lines.length == r.items.length && lines[i].kind == 'tax';
+    if (lines == null || lines.length != r.items.length) return null;
+    return switch (lines[i].kind) { 'tax' => l.receiptTaxLine, 'credit' => l.receiptRewardLine, _ => null };
   }
 
   @override
@@ -127,7 +128,7 @@ class _NewReceiptSheetState extends State<NewReceiptSheet> {
                                 for (var i = 0; i < shown.length; i++)
                                   Padding(
                                     padding: const EdgeInsets.symmetric(vertical: 2),
-                                    child: Text(_isTax(r, i) ? l.receiptTaxLine : context.asSent(shown[i]),
+                                    child: Text(_ownLine(r, i, l) ?? context.asSent(shown[i]),
                                       style: NxType.mono(13, color: ink)),
                                   ),
                                 if (more > 0)
