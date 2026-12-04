@@ -20,10 +20,11 @@ const { parseStock } = require('../lib/posStock');
 const stockQueries = require('../lib/stockQueries');
 const posBillRoutes = require('./posBills');
 const posRewardRoutes = require('./posRewards');
+const posDashboardRoutes = require('./posDashboard');
 const { parseEarnRule } = require('../lib/loyalty');
 
-// Pending-only caps (D11): an active business is never stopped by them.
-const DEFAULT_POS_CAPS = { staff: 50, items: 5000, serials: 20000, bills: 500, rewards: 100 };
+// Pending-only caps (D11), except refundsPerBill, which bounds every bill's refund list (S70).
+const DEFAULT_POS_CAPS = { staff: 50, items: 5000, serials: 20000, bills: 500, rewards: 100, refunds: 500, refundsPerBill: 50 };
 const TYPES = ['retail', 'restaurant', 'services'];
 const CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTVWXYZ]{6}$/;
 const LOGIN_FAILED = 'Invalid business code, username or password.';
@@ -36,14 +37,14 @@ const DUMMY_HASH = bcrypt.hash(crypto.randomBytes(16).toString('hex'), 12);
 const STAFF_COLS = Prisma.sql`id, "businessId", role, username, "firstName", "lastName", email, language,
   "emailVerified", active, "tokenVersion"`;
 const ITEM_COLS = Prisma.sql`id, kind, name, category, "priceFils", "taxRateBp", barcode, "trackStock",
-  "serialTracked", "stockMilli", active, "createdAt", "updatedAt"`;
+  "serialTracked", "stockMilli", "lowStockMilli", active, "createdAt", "updatedAt"`;
 const BUSINESS_COLS = Prisma.sql`id, code, name, type, category, specialty, status, "taxRateBp", "pricesIncludeTax",
   "loyaltyEarnPoints", "loyaltyEarnPerJd"`;
 
 const safeItem = (r) => ({
   id: r.id, kind: r.kind, name: r.name, category: r.category, priceFils: r.priceFils, taxRateBp: r.taxRateBp,
   barcode: r.barcode, trackStock: r.trackStock, serialTracked: r.serialTracked, stockMilli: r.stockMilli,
-  active: r.active, createdAt: r.createdAt, updatedAt: r.updatedAt,
+  lowStockQty: r.lowStockMilli == null ? null : r.lowStockMilli / 1000, active: r.active, createdAt: r.createdAt, updatedAt: r.updatedAt,
 });
 const len = (s) => [...s].length;
 
@@ -56,7 +57,7 @@ const UNIQUE_KEYS = {
   '\x22businessId\x22, username': 'nexus_business_staff_username_key',
   '\x22businessId\x22, barcode': 'nexus_catalog_items_barcode_key',
   '\x22businessId\x22, serial': 'nexus_item_serials_serial_key',
-  '\x22businessId\x22, \x22clientId\x22': 'nexus_bills_client_key',
+  '\x22businessId\x22, \x22clientId\x22': 'nexus_bills_client_key', // the refund key has the same columns (see posBills.js)
 };
 function uniqueViolation(err) {
   if (err?.code !== 'P2010' || err.meta?.code !== '23505') return null;
@@ -196,6 +197,8 @@ module.exports = function posRoutes(limiters, { caps } = {}) {
   router.use(posBillRoutes(limiters, { posCaps, handle, uniqueViolation }));
   // Phase 18: rewards (owner writes, staff reads).
   router.use(posRewardRoutes({ posCaps, handle }));
+  // Phase 19: the owner's dashboard.
+  router.use(posDashboardRoutes(limiters, { handle }));
 
   // Answers "already verified" and the resend wait before posSendCode, so they
   // don't use up the hourly cap (like sendCodePrecheck in user.js).
@@ -410,9 +413,9 @@ module.exports = function posRoutes(limiters, { caps } = {}) {
     try {
       row = await firstRow(prisma.$queryRaw`
         INSERT INTO nexus_catalog_items
-          ("businessId", name, category, "priceFils", "taxRateBp", barcode, "trackStock", "serialTracked")
+          ("businessId", name, category, "priceFils", "taxRateBp", barcode, "trackStock", "serialTracked", "lowStockMilli")
         SELECT ${bid}, ${d.name}, ${d.category}::text, ${d.priceFils}::int, ${d.taxRateBp}::int, ${d.barcode}::text,
-               ${d.trackStock}::boolean, ${d.serialTracked}::boolean
+               ${d.trackStock}::boolean, ${d.serialTracked}::boolean, ${d.lowStockQty === null ? null : d.lowStockQty * 1000}::int
          WHERE NOT ${pending}::boolean
             OR (SELECT count(*) FROM nexus_catalog_items WHERE "businessId" = ${bid}) < ${posCaps.items}::int
         RETURNING ${ITEM_COLS}`, { pending, bid });
@@ -441,6 +444,7 @@ module.exports = function posRoutes(limiters, { caps } = {}) {
       barcode: (v) => Prisma.sql`barcode = ${v}::text`,
       trackStock: (v) => Prisma.sql`"trackStock" = ${v}::boolean`,
       serialTracked: (v) => Prisma.sql`"serialTracked" = ${v}::boolean`,
+      lowStockQty: (v) => Prisma.sql`"lowStockMilli" = ${v === null ? null : v * 1000}::int`,
       active: (v) => Prisma.sql`active = ${v}::boolean`,
     };
     const sets = Object.entries(d).map(([k, v]) => COLS[k](v));

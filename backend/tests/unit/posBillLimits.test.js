@@ -23,6 +23,7 @@ afterEach(() => jest.restoreAllMocks());
 test('the planned numbers', () => {
   expect(DEFAULT_LIMITS.posEmailCopy).toMatchObject({ byBusiness: true, limit: 50, windowMs: 24 * 3600 * 1000 });
   expect(DEFAULT_LIMITS.posCatalog).toMatchObject({ byStaff: true, limit: 30, windowMs: 10 * 60 * 1000 });
+  expect(DEFAULT_LIMITS.posDashboard).toMatchObject({ byStaff: true, limit: 30, windowMs: 10 * 60 * 1000 });
   expect(DEFAULT_LIMITS.posCustomer).toMatchObject({ byStaff: true, limit: 30, windowMs: 60 * 1000 });
   expect(DEFAULT_LIMITS.claimIp).toMatchObject({ byUser: false, limit: 30, windowMs: 15 * 60 * 1000 });
   expect(DEFAULT_LIMITS.claim).toMatchObject({ byUser: true, limit: 10, windowMs: 15 * 60 * 1000 });
@@ -42,6 +43,13 @@ test('S34: posEmailCopy is keyed by business and skips bills without emailCopy',
 
 test('S35: posCatalog is keyed by staff', async () => {
   const app = miniApp(makeLimiters({ posCatalog: { limit: 1 } }).posCatalog);
+  expect((await post(app, { 'x-staff': 's1', 'x-business': 'b1' })).status).toBe(200);
+  expect((await post(app, { 'x-staff': 's1', 'x-business': 'b1' })).status).toBe(429);
+  expect((await post(app, { 'x-staff': 's2', 'x-business': 'b1' })).status).toBe(200);
+});
+
+test('S69: posDashboard is keyed by staff', async () => {
+  const app = miniApp(makeLimiters({ posDashboard: { limit: 1 } }).posDashboard);
   expect((await post(app, { 'x-staff': 's1', 'x-business': 'b1' })).status).toBe(200);
   expect((await post(app, { 'x-staff': 's1', 'x-business': 'b1' })).status).toBe(429);
   expect((await post(app, { 'x-staff': 's2', 'x-business': 'b1' })).status).toBe(200);

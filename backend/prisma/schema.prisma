@@ -103,6 +103,8 @@ model Receipt {
   addedAt     DateTime @default(now())
   // Phase 17: the business specialty copied at sale time (null for older receipts)
   storeSpecialty String?
+  // Phase 19: the refunded part of totalAmount (set from the bill's integer fils)
+  refundedAmount Float @default(0)
 
   user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   store Store? @relation(fields: [storeId], references: [id], onDelete: SetNull)
@@ -320,6 +322,8 @@ model CatalogItem {
   serialTracked Boolean  @default(false)
   // Cached sum of the item's ledger rows (thousandths of a unit)
   stockMilli    Int      @default(0)
+  // Phase 19: low-stock alert level (thousandths); NULL = no alert
+  lowStockMilli Int?
   active        Boolean  @default(true)
   createdAt     DateTime @default(now()) @db.Timestamptz(6)
   updatedAt     DateTime @default(now()) @db.Timestamptz(6)
@@ -392,6 +396,8 @@ model Bill {
   loyaltyEarned    Int       @default(0)
   approval         String?
   approvalUntil    DateTime? @db.Timestamptz(6)
+  // Phase 19: the sum of the bill's refunds (written only by the refund statement)
+  refundedFils     Int       @default(0)
 
   lines BillLine[]
 
@@ -415,11 +421,41 @@ model BillLine {
   lineTotalFils Int
   serialId      String?
   voided        Boolean @default(false)
+  // Phase 19: refunded quantity of this line (thousandths)
+  refundedQtyMilli Int  @default(0)
 
   bill Bill @relation(fields: [billId], references: [id], onDelete: Cascade)
 
   @@unique([billId, position], map: "nexus_bill_lines_position_key")
   @@map("nexus_bill_lines")
+}
+
+// Phase 19: one row per refund action. Append-only (trigger); composite FKs live in SQL.
+model BillRefund {
+  id               String   @id
+  businessId       String
+  billId           String
+  clientId         String
+  staffId          String
+  amountFils       Int
+  loyaltyDelta     Int      @default(0)
+  nexusPointsTaken Int      @default(0)
+  createdAt        DateTime @default(now()) @db.Timestamptz(6)
+
+  @@unique([businessId, clientId], map: "nexus_bill_refunds_client_key")
+  @@map("nexus_bill_refunds")
+}
+
+// Phase 19: what each refund took back, by bill line position.
+model BillRefundLine {
+  refundId   String
+  businessId String
+  billId     String
+  position   Int
+  qtyMilli   Int
+
+  @@id([refundId, position])
+  @@map("nexus_bill_refund_lines")
 }
 
 // Phase 18: what a business's points buy. kind 'credit' (valueFils off the bill) or 'item' (one unit free).

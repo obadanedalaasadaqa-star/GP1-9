@@ -86,9 +86,19 @@ function parseItem(body, { partial = false } = {}) {
     if (typeof body[k] !== 'boolean') return { error: 'Invalid item settings.' };
     data[k] = body[k];
   }
+  // Low-stock alert level in whole units, or null for none (Phase 19).
+  if (body.lowStockQty !== undefined) {
+    const q = body.lowStockQty;
+    if (q !== null && (!Number.isSafeInteger(q) || q < 0 || q > 1_000_000)) {
+      return { error: 'Low-stock level must be a whole number from 0 to 1,000,000.' };
+    }
+    data.lowStockQty = q;
+  }
   // Serial numbers need stock tracking, and no tracking means no serials.
   if (data.serialTracked === true) data.trackStock = true;
   if (data.trackStock === false) data.serialTracked = false;
+  // No tracking means no stock level to alert on.
+  if (data.trackStock === false) data.lowStockQty = null;
 
   if (partial) {
     if (Object.keys(data).length === 0) return { error: 'Nothing to change.' };
@@ -96,7 +106,7 @@ function parseItem(body, { partial = false } = {}) {
   }
   return {
     data: {
-      category: null, taxRateBp: null, barcode: null, trackStock: true, serialTracked: false, ...data,
+      category: null, taxRateBp: null, barcode: null, trackStock: true, serialTracked: false, lowStockQty: null, ...data,
     },
   };
 }

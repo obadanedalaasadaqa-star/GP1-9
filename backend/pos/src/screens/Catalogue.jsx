@@ -10,7 +10,7 @@ import { formatFils, formatInt, milliToUnits } from '../lib/money.js';
 import { initialList, listReducer } from '../lib/paging.js';
 import { ErrorCard, FormError, LoadingCard, Ltr, Sent, Spinner, errorText, isPlainEnter, rich } from '../ui.jsx';
 import { PageHead } from './Shell.jsx';
-import { ItemFormDialog } from './Item.jsx';
+import { ItemFormDialog, isLow } from './Item.jsx';
 
 const PAGE = 50;
 
@@ -130,6 +130,7 @@ export function Catalogue({ session }) {
                     <td>
                       <Link to={`/pos/items/${item.id}`} className="nx-w600"><Sent>{item.name}</Sent></Link>
                       {!item.active && <> <span className="nx-badge">{t('catalogue.archived')}</span></>}
+                      {isLow(item) && <> <span className="nx-badge nx-badge--low">{t('item.low')}</span></>}
                       {item.category && <p className="nx-fs-13 nx-muted"><Sent>{item.category}</Sent></p>}
                     </td>
                     <td className="nx-nowrap">

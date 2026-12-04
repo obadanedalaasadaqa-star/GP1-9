@@ -124,6 +124,19 @@ void main() {
     expect(service.refreshTick.value, 1);
   });
 
+  test('receipt:refunded adds 1 to refreshTick and emits nothing', () async {
+    await service.start();
+    final events = <ReceiptEvent>[];
+    service.receipts.listen(events.add);
+    socket().fire('connect');
+    final before = service.refreshTick.value;
+
+    socket().fire('receipt:refunded', {'receiptId': 'r1', 'refundedAmount': 4});
+    await flush();
+    expect(events, isEmpty);
+    expect(service.refreshTick.value, before + 1);
+  });
+
   group('budget:alert', () {
     test('arrives on budgetAlerts and does not touch refreshTick', () async {
       await service.start();

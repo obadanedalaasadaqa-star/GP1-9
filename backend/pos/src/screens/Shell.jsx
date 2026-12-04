@@ -45,6 +45,7 @@ function useOnline() {
 }
 
 const NAV = [
+  ['dashboard', '/pos/dashboard', 'chart'],
   ['sell', '/pos/sell', 'cart'],
   ['bills', '/pos/bills', 'receipt'],
   ['catalogue', '/pos', 'box'],
@@ -69,7 +70,7 @@ export function Shell({ session, active, onLang, fill, children }) {
           {business.specialty && <p className="nx-side-one nx-mt-2" title={business.specialty}><Sent>{business.specialty}</Sent></p>}
           {!suspended && (
             <nav className="nx-nav" aria-label={t('nav.label')}>
-              {NAV.filter(([k]) => owner || !['loyalty', 'staff', 'settings'].includes(k)).map(([k, to, icon]) => (
+              {NAV.filter(([k]) => owner || !['dashboard', 'loyalty', 'staff', 'settings'].includes(k)).map(([k, to, icon]) => (
                 <Link key={k} to={to} aria-current={active === k ? 'page' : undefined}><Icon name={icon} />{t(`nav.${k}`)}</Link>
               ))}
             </nav>

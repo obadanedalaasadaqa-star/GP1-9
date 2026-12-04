@@ -3,7 +3,7 @@ import { toLatinDigits } from './digits.js';
 const group = (n) => n.toLocaleString('en-US');
 
 // Whole number with thousands commas and a real minus sign: -3 → "−3".
-export const formatInt = (n) => (n < 0 ? `−${group(-n)}` : group(n));
+export const formatInt = (n) => (n < 0 ? `−${group(-n)}` : group(n || 0));
 
 // Signed for the stock history: +5 / −2.
 export const formatSigned = (n) => (n > 0 ? `+${group(n)}` : formatInt(n));

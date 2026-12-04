@@ -18,7 +18,7 @@ const SUGGEST_MONTHS = 6;
 function queryBudgets(userId, fromUtc, toUtc, db = prisma) {
   return db.$queryRaw`
     SELECT b.category, b."monthlyLimit",
-           COALESCE(SUM(r."totalAmount"), 0)::float8 AS spent
+           COALESCE(SUM(r."totalAmount" - r."refundedAmount"), 0)::float8 AS spent
       FROM nexus_budgets b
       LEFT JOIN nexus_receipts r
         ON r."userId" = b."userId" AND r.category = b.category

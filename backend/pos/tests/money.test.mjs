@@ -37,4 +37,6 @@ test('integers and signed changes', () => {
   assert.equal(formatSigned(5), '+5');
   assert.equal(formatSigned(-2), '−2');
   assert.equal(formatSigned(0), '0');
+  assert.equal(formatSigned(-0), '0');
+  assert.equal(formatInt(-0), '0');
 });

@@ -5,25 +5,29 @@ import { t } from '../i18n/index.js';
 import { Link } from '../nav.jsx';
 import { Icon } from '../icons.jsx';
 import { rewardLabel } from './Redeem.jsx';
-import { formatFils } from '../lib/money.js';
+import { formatFils, formatSigned } from '../lib/money.js';
 import { initialList, listReducer } from '../lib/paging.js';
 import { formatWhen } from '../lib/when.js';
 import { Dialog, ErrorCard, LoadingCard, Ltr, Sent, Spinner, errorText, useToast } from '../ui.jsx';
 import { PageHead } from './Shell.jsx';
 import { PrintBill, printNow } from './PrintBill.jsx';
+import { Refund } from './Refund.jsx';
 
+// A bill that was paid, even if it has been refunded since.
+const PAID = ['paid', 'partly_refunded', 'refunded'];
 const methodText = (m) => (m === 'cash' ? t('pay.cash') : m === 'card' ? t('pay.card') : '');
 
 // An open reward bill reads by what the customer did; a declined one is cancelled with a reason.
 const statusKey = (b) => (b.status === 'open' ? { pending: 'bills.waiting', expired: 'bills.expired', approved: 'bills.approvedOpen' }[b.approval] ?? 'bills.waiting'
-  : b.status === 'cancelled' ? (b.approval === 'declined' ? 'bills.declined' : 'bills.cancelled') : 'bills.paid');
+  : b.status === 'cancelled' ? (b.approval === 'declined' ? 'bills.declined' : 'bills.cancelled')
+    : b.status === 'partly_refunded' ? 'bills.partlyRefunded' : b.status === 'refunded' ? 'bills.refunded' : 'bills.paid');
 
 function Badges({ b }) {
   return (
     <>
       <span className="nx-badge">{t(statusKey(b))}</span>
-      {b.status === 'paid' && b.reward && <> <span className="nx-badge">{t('bills.reward')}</span></>}
-      {b.status === 'paid' && (b.customerAttached
+      {PAID.includes(b.status) && b.reward && <> <span className="nx-badge">{t('bills.reward')}</span></>}
+      {PAID.includes(b.status) && (b.customerAttached
         ? <> <span className="nx-badge">{t('bills.sentApp')}</span></>
         : b.claimed ? <> <span className="nx-badge">{t('bills.claimed')}</span></>
           : b.claimable ? <> <span className="nx-badge">{t('bills.claimQr')}</span></> : null)}
@@ -80,7 +84,10 @@ export function Bills({ session }) {
                     <td className="nx-nowrap"><Link to={`/pos/bills/${b.id}`} className="nx-w600"><Ltr className="nx-mono nx-latin">#{b.number}</Ltr></Link></td>
                     <td className="nx-nowrap"><span className="nx-mono nx-latin nx-fs-13">{formatWhen(b.createdAt)}</span></td>
                     {owner && <td className="nx-fs-14"><Sent>{b.staffName}</Sent></td>}
-                    <td className="nx-end nx-nowrap"><Ltr className="nx-mono nx-latin">{formatFils(b.totalFils)}</Ltr></td>
+                    <td className="nx-end nx-nowrap">
+                      <Ltr className="nx-mono nx-latin">{formatFils(b.totalFils)}</Ltr>
+                      {b.refundedFils > 0 && <p className="nx-mono nx-latin nx-fs-13 nx-muted">{t('bills.refundedLine', { amount: `\u2066${formatFils(-b.refundedFils)}\u2069` })}</p>}
+                    </td>
                     <td className="nx-fs-14">{methodText(b.paymentMethod)}</td>
                     <td><Badges b={b} /></td>
                     <td className="nx-muted"><Icon name="chevron" /></td>
@@ -169,6 +176,7 @@ export function BillDetail({ id, session }) {
   const [bill, setBill] = useState(null);
   const [error, setError] = useState(null);
   const [confirm, setConfirm] = useState(false);
+  const [refunding, setRefunding] = useState(false);
   const load = () => {
     setError(null);
     api(`/api/pos/bills/${encodeURIComponent(id)}`).then((d) => setBill(d.bill), setError);
@@ -184,7 +192,8 @@ export function BillDetail({ id, session }) {
 
   const cancelled = bill.status === 'cancelled';
   const open = bill.status === 'open';
-  const paid = bill.status === 'paid';
+  const paid = PAID.includes(bill.status);
+  const canRefund = owner && (bill.status === 'paid' || bill.status === 'partly_refunded');
   const cash = bill.paymentMethod === 'cash';
   const name = bill.customer?.firstName ?? '';
   return (
@@ -198,7 +207,10 @@ export function BillDetail({ id, session }) {
       </div>
       {open && <div><button type="button" className="nx-btn nx-btn--outline" onClick={() => setConfirm(true)}>{t('sell.cancelBill')}</button></div>}
       {paid && (
-        <div><button type="button" className="nx-btn" onClick={printNow}><Icon name="printer" />{t('bill.reprint')}</button></div>
+        <div className="nx-row nx-gap-12">
+          <button type="button" className="nx-btn" onClick={printNow}><Icon name="printer" />{t('bill.reprint')}</button>
+          {canRefund && <button type="button" className="nx-btn nx-btn--outline" onClick={() => setRefunding(true)}>{t('bill.refund')}</button>}
+        </div>
       )}
       <div className="nx-two">
         <section className="nx-card nx-card--flush" aria-labelledby="bill-items">
@@ -223,6 +235,7 @@ export function BillDetail({ id, session }) {
                   <td className="nx-end nx-nowrap">
                     <Ltr className="nx-mono nx-latin">{l.qty}</Ltr>
                     {owner && l.maxQty > l.qty && <p className="nx-mono nx-fs-13 nx-muted">{t('sell.wasQty', { n: l.maxQty })}</p>}
+                    {l.refundedQty > 0 && <p className="nx-mono nx-latin nx-fs-13 nx-muted"><Ltr>{t('bill.refundedQty', { n: l.refundedQty })}</Ltr></p>}
                   </td>
                   <td className="nx-end nx-nowrap"><Ltr className="nx-mono nx-latin">{formatFils(l.unitPriceFils)}</Ltr></td>
                   <td className="nx-end nx-nowrap"><Ltr className="nx-mono nx-latin">{formatFils(l.lineTotalFils)}</Ltr></td>
@@ -248,6 +261,10 @@ export function BillDetail({ id, session }) {
                   </>)}
                 {bill.discountFils > 0 && <div><dt>{t('reward.creditLine')}</dt><dd><Ltr className="nx-mono nx-latin">{formatFils(-bill.discountFils)}</Ltr></dd></div>}
                 <div><dt>{t('bills.colTotal')}</dt><dd><Ltr className="nx-mono nx-latin">{formatFils(bill.totalFils)}</Ltr></dd></div>
+                {bill.refundedFils > 0 && <>
+                  <div><dt>{t('bill.refundedRow')}</dt><dd><Ltr className="nx-mono nx-latin">{formatFils(-bill.refundedFils)}</Ltr></dd></div>
+                  <div><dt>{t('bill.netPaid')}</dt><dd><Ltr className="nx-mono nx-latin nx-w700">{formatFils(bill.totalFils - bill.refundedFils)}</Ltr></dd></div>
+                </>}
                 {bill.reward && <div><dt>{t('bill.reward')}</dt><dd><Sent>{rewardLabel(bill.reward)}</Sent></dd></div>}
                 {bill.loyaltySpent > 0 && <div><dt>{t('bill.pointsUsed')}</dt><dd><Ltr className="nx-mono nx-latin">{bill.loyaltySpent}</Ltr></dd></div>}
                 {paid && bill.loyaltyEarned > 0 && <div><dt>{t(bill.customer ? 'bill.pointsEarned' : 'bill.pointsClaim')}</dt><dd><Ltr className="nx-mono nx-latin">{bill.loyaltyEarned}</Ltr></dd></div>}
@@ -271,7 +288,41 @@ export function BillDetail({ id, session }) {
           )}
         </section>
       </div>
+      {bill.refunds.length > 0 && (
+        <section className="nx-card nx-card--flush" role="region" tabIndex={0} aria-labelledby="bill-refunds">
+          <h2 id="bill-refunds" className="nx-label nx-pad-22">{t('refunds.title')}</h2>
+          <table className="nx-table">
+            <thead>
+              <tr className="nx-label">
+                <th scope="col">{t('refunds.colDate')}</th>
+                {owner && <th scope="col">{t('refunds.colBy')}</th>}
+                <th scope="col">{t('refunds.colItems')}</th>
+                {owner && <th scope="col" className="nx-end">{t('refunds.colPoints')}</th>}
+                <th scope="col" className="nx-end">{t('refunds.colAmount')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {bill.refunds.map((r) => (
+                <tr key={r.id}>
+                  <td className="nx-nowrap"><span className="nx-mono nx-latin nx-fs-13">{formatWhen(r.createdAt)}</span></td>
+                  {owner && <td className="nx-fs-14"><Sent>{r.staffName}</Sent></td>}
+                  <td className="nx-fs-14">
+                    {r.lines.map((l) => <p key={l.position}><Sent>{l.name}</Sent> × <Ltr className="nx-mono nx-latin">{l.qty}</Ltr></p>)}
+                  </td>
+                  {owner && (
+                    <td className="nx-end nx-nowrap">
+                      {bill.receiptSent || bill.claimed ? <Ltr className="nx-mono nx-latin">{formatSigned(r.loyaltyDelta)}</Ltr> : <span className="nx-muted">—</span>}
+                    </td>
+                  )}
+                  <td className="nx-end nx-nowrap"><Ltr className="nx-mono nx-latin">{formatFils(-r.amountFils)}</Ltr></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
       {paid && <PrintBill business={session.business} bill={bill} />}
+      {refunding && <Refund bill={bill} onClose={() => setRefunding(false)} onDone={(b) => { setBill(b); setRefunding(false); }} />}
       {confirm && <CancelOpen id={bill.id} onKeep={() => setConfirm(false)} onDone={(b) => { setBill(b); setConfirm(false); }} />}
     </>
   );

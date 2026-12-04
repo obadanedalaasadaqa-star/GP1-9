@@ -47,6 +47,7 @@ function toReceipt(row) {
     storeSpecialty: row.storeSpecialty ?? null,
     category: row.category,
     totalAmount: row.totalAmount,
+    refundedAmount: row.refundedAmount ?? 0,
     items: row.items,
     lineItems: row.lineItems,
     pointsEarned: row.pointsEarned,

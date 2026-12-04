@@ -1,5 +1,6 @@
 // Phase 18: S58, deleting a business or a user with loyalty rows works and cleans up.
 jest.mock('../src/lib/mailer', () => require('./mailerMock'));
+const request = require('supertest');
 const prisma = require('../src/lib/prisma');
 const { createApp } = require('../src/app');
 const { cleanup } = require('./helpers');
@@ -50,4 +51,28 @@ test('deleting a user with accounts at two businesses succeeds; bills stay with 
   const bills = await prisma.bill.findMany({ where: { businessId: { in: [A.bid, B.bid] } } });
   expect(bills).toHaveLength(2);
   expect(bills.every((b) => b.customerId === null)).toBe(true);
+});
+
+test('S68: deleting a business with refunds, refund lines, refund movements and refund entries succeeds and removes them', async () => {
+  const S = await L.shop(app);
+  const c = await L.customer(app);
+  const res = await sell(app, S.till, payBody([line(S.item, 2)], { customerCode: c.user.serialNumber }));
+  const r = await request(app).post(`/api/pos/bills/${res.body.bill.id}/refund`).set(P.bearer(S.biz.token))
+    .send({ clientId: require('crypto').randomUUID(), lines: [{ position: 0, qty: 1 }], totalFils: 8000 });
+  expect(r.status).toBe(201);
+  expect(await count('nexus_bill_refunds', 'businessId', S.bid)).toBe(1);
+  expect(await count('nexus_bill_refund_lines', 'businessId', S.bid)).toBe(1);
+  expect(await prisma.loyaltyEntry.count({ where: { businessId: S.bid, kind: 'refund' } })).toBe(1);
+  await prisma.business.delete({ where: { id: S.bid } });
+  for (const t of ['nexus_bill_refunds', 'nexus_bill_refund_lines', 'nexus_stock_movements', 'nexus_loyalty_entries', 'nexus_bills']) {
+    expect(await count(t, 'businessId', S.bid)).toBe(0);
+  }
+});
+
+test('nexus_bill_refunds refuses UPDATE (append-only)', async () => {
+  const S = await L.shop(app);
+  const res = await sell(app, S.till, payBody([line(S.item, 1)]));
+  await request(app).post(`/api/pos/bills/${res.body.bill.id}/refund`).set(P.bearer(S.biz.token))
+    .send({ clientId: require('crypto').randomUUID(), lines: [{ position: 0, qty: 1 }], totalFils: 8000 });
+  await expect(prisma.$executeRaw`UPDATE nexus_bill_refunds SET "amountFils" = 1 WHERE "businessId" = ${S.bid}`).rejects.toThrow();
 });

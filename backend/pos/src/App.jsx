@@ -9,6 +9,7 @@ import { Catalogue } from './screens/Catalogue.jsx';
 import { Item } from './screens/Item.jsx';
 import { Sell } from './screens/Sell.jsx';
 import { BillDetail, Bills } from './screens/Bills.jsx';
+import { Dashboard } from './screens/Dashboard.jsx';
 import { Staff } from './screens/Staff.jsx';
 import { Loyalty } from './screens/Loyalty.jsx';
 import { Settings } from './screens/Settings.jsx';
@@ -32,7 +33,7 @@ export default function App() {
     if (token) store(localStorage, TOKEN_KEY, token);
     setSession({ staff, business });
     const verify = staff.role === 'owner' && !staff.emailVerified;
-    navigate(verify ? '/pos/verify' : staff.role === 'owner' ? '/pos' : '/pos/sell', true);
+    navigate(verify ? '/pos/verify' : staff.role === 'owner' ? '/pos/dashboard' : '/pos/sell', true);
   };
 
   useEffect(() => {
@@ -58,7 +59,7 @@ export default function App() {
   let redirect = null;
   if (session && needsSession) {
     if (verifying && path !== '/pos/verify') redirect = '/pos/verify';
-    else if (!verifying && path === '/pos/verify') redirect = '/pos';
+    else if (!verifying && path === '/pos/verify') redirect = '/pos/dashboard';
   }
   useEffect(() => {
     if (redirect) navigate(redirect, true);
@@ -82,6 +83,7 @@ export default function App() {
     else if (billId) { active = 'bills'; body = <BillDetail key={billId} id={billId} session={session} />; }
     else if (path === '/pos/bills') { active = 'bills'; body = <Bills session={session} />; }
     else if (itemId) body = <Item key={itemId} id={itemId} session={session} />;
+    else if (owner && path === '/pos/dashboard') { active = 'dashboard'; body = <Dashboard session={session} />; }
     else if (owner && path === '/pos/loyalty') { active = 'loyalty'; body = <Loyalty session={session} onSaved={(business) => setSession({ ...session, business })} />; }
     else if (owner && path === '/pos/staff') { active = 'staff'; body = <Staff session={session} />; }
     else if (owner && path === '/pos/settings') {

@@ -15,6 +15,7 @@ import '../widgets/add_receipt_sheet.dart';
 import '../widgets/charts/chart_anim.dart';
 import '../widgets/offline_banner.dart';
 import '../widgets/own_receipt_tag.dart';
+import '../widgets/refund_tag.dart';
 import 'receipt_detail_screen.dart';
 
 class ArchiveScreen extends StatefulWidget {
@@ -390,7 +391,7 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
   List<Widget> _buildContent(Nx nx) {
     final l      = context.l10n;
     final totals = Receipt.totalsByCategory(_receipts);
-    final total  = _receipts.fold<double>(0, (s, r) => s + r.totalAmount);
+    final total  = _receipts.fold<double>(0, (s, r) => s + r.spent);
     final shown  = _shown;
 
     // Group the shown receipts by day, newest first (the API order).
@@ -632,6 +633,14 @@ class _ReceiptTile extends StatelessWidget {
                           ],
                         ]);
                       })
+                    else if (receipt.refunded)
+                      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        RefundTag(color: nx.text, full: receipt.fullyRefunded),
+                        const SizedBox(height: 4),
+                        Text(items.isEmpty ? time : '$time · $items',
+                          maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: NxType.mono(12, color: nx.muted)),
+                      ])
                     else
                       Text(items.isEmpty ? time : '$time · $items',
                         maxLines: 2, overflow: TextOverflow.ellipsis,
@@ -641,9 +650,9 @@ class _ReceiptTile extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Text.rich(
-                semanticsLabel: context.fmt.amountSemantics(receipt.totalAmount),
+                semanticsLabel: context.fmt.amountSemantics(receipt.spent),
                 TextSpan(children: [
-                TextSpan(text: formatJd(receipt.totalAmount),
+                TextSpan(text: formatJd(receipt.spent),
                   style: NxType.mono(17, color: nx.text,
                     weight: FontWeight.w500)),
                 TextSpan(text: context.l10n.unitSuffix,

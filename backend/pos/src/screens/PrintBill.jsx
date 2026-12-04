@@ -51,6 +51,23 @@ export function PrintBill({ business, bill }) {
         <Row label={t('sell.total')} strong>{formatFils(bill.totalFils)}</Row>
         <Row label={t(cash ? 'pay.cash' : 'pay.card')}>{formatFils(cash ? bill.tenderedFils : bill.totalFils)}</Row>
         {cash && <Row label={t('bill.change')}>{formatFils(bill.changeFils)}</Row>}
+        {bill.refunds?.length > 0 && (
+          <>
+            <hr className="nx-print-rule" />
+            <p className="nx-w600">{t('print.refunded')}</p>
+            {bill.refunds.map((r) => (
+              <div key={r.id} className="nx-print-line">
+                <div className="nx-print-row">
+                  <span className="nx-mono nx-latin nx-fs-13">{formatWhen(r.createdAt)}</span>
+                  <Ltr className="nx-mono nx-latin">{`-${formatFils(r.amountFils)}`}</Ltr>
+                </div>
+                {r.lines.map((l) => <p key={l.position} className="nx-fs-13"><Sent>{l.name}</Sent> × <Ltr className="nx-mono nx-latin">{l.qty}</Ltr></p>)}
+              </div>
+            ))}
+            <hr className="nx-print-rule" />
+            <Row label={t('print.netPaid')} strong>{formatFils(bill.totalFils - bill.refundedFils)}</Row>
+          </>
+        )}
         {bill.receiptSent && bill.customer && (
           <>
             <hr className="nx-print-rule" />

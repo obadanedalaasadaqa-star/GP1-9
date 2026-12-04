@@ -22,7 +22,7 @@ test('toReceipt has the app shape plus storeSpecialty (null when missing)', () =
   expect(toReceipt(row)).toMatchObject({ id: 'r1', storeSpecialty: 'Pets', pointsEarned: 2 });
   expect(toReceipt({ ...row, storeSpecialty: undefined }).storeSpecialty).toBeNull();
   expect(Object.keys(toReceipt(row)).sort()).toEqual(['category', 'createdAt', 'id', 'items', 'lineItems', 'pointsEarned',
-    'storeId', 'storeName', 'storeSpecialty', 'totalAmount', 'userId']);
+    'refundedAmount', 'storeId', 'storeName', 'storeSpecialty', 'totalAmount', 'userId']);
 });
 
 test('afterReceipt pushes live now, emails only when asked and verified, then checks the budget', async () => {

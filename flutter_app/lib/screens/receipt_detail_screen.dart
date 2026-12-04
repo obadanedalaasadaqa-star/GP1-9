@@ -333,6 +333,33 @@ class _ReceiptDetailScreenState extends State<ReceiptDetailScreen> {
                                                 letterSpacing: -2, height: 1)),
                                     ),
                                   ),
+                                  if (receipt.refunded) ...[
+                                    const SizedBox(height: 10),
+                                    const DashedRule(color: ink),
+                                    const SizedBox(height: 12),
+                                    _LineRow(
+                                      name: l10n.receiptRefundedLine,
+                                      amount: '${context.ltr(formatJd(-receipt.refundedAmount))}${l10n.unitSuffix}',
+                                    ),
+                                    Text(l10n.receiptYouPaid, style: NxType.label(muted)),
+                                    const SizedBox(height: 2),
+                                    Align(
+                                      alignment: AlignmentDirectional.centerStart,
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Text.rich(
+                                          key: const ValueKey('receipt-spent'),
+                                          semanticsLabel: fmt.amountSemantics(receipt.spent),
+                                          TextSpan(children: [
+                                            TextSpan(text: formatJd(receipt.spent),
+                                              style: NxType.mono(20, color: ink,
+                                                weight: FontWeight.w500, latin: true)),
+                                            TextSpan(text: l10n.unitSuffix,
+                                              style: NxType.mono(13, color: muted)),
+                                          ])),
+                                      ),
+                                    ),
+                                  ],
                                   const SizedBox(height: 16),
                                   if (own)
                                     // The barcode and the till footer are about stores.

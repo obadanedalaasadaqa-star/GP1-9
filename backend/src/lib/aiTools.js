@@ -304,7 +304,8 @@ async function listReceipts(userId, input, tz, queries) {
       date: localDateOf(r.createdAt, tz),
       store: cleanLabel(r.storeName),
       category: cleanLabel(r.category),
-      total: formatAmount(r.totalAmount),
+      total: formatAmount(r.totalAmount - (r.refundedAmount ?? 0)),
+      ...(r.refundedAmount > 0 && { refunded: formatAmount(r.refundedAmount) }),
       itemCount: Array.isArray(r.lineItems) ? r.lineItems.length
         : Array.isArray(r.items) ? r.items.length : 0,
     })),
@@ -343,7 +344,8 @@ async function lineItems(userId, input, tz, queries) {
       return {
         date: localDateOf(r.createdAt, tz),
         store: cleanLabel(r.storeName),
-        total: formatAmount(r.totalAmount),
+        total: formatAmount(r.totalAmount - (r.refundedAmount ?? 0)),
+        ...(r.refundedAmount > 0 && { refunded: formatAmount(r.refundedAmount) }),
         items: all.slice(0, MAX_LINE_ITEMS).map(lineItem),
         ...(all.length > MAX_LINE_ITEMS && { truncated: true }),
       };

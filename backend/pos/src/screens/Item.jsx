@@ -49,6 +49,16 @@ const wholeOrRaw = (text) => {
   return /^\d{1,9}$/.test(s) ? Number(s) : s;
 };
 
+// The "Low stock" mark: an active, tracked item at or below its alert level.
+export const isLow = (item) => item.trackStock && item.active && item.lowStockQty != null && item.stockMilli <= item.lowStockQty * 1000;
+
+// The alert level field: '' is none (null), else a whole number 0..1,000,000, or NaN.
+const parseLevel = (text) => {
+  const s = toLatinDigits(text).trim().replace(/,/g, '');
+  if (s === '') return null;
+  return /^\d{1,7}$/.test(s) && Number(s) <= 1_000_000 ? Number(s) : NaN;
+};
+
 export function ItemFormDialog({ business, item, initial, onClose, onSaved }) {
   const toast = useToast();
   const [f, setF] = useState(() => ({
@@ -60,7 +70,9 @@ export function ItemFormDialog({ business, item, initial, onClose, onSaved }) {
     barcode: item?.barcode ?? initial?.barcode ?? '',
     trackStock: item?.trackStock ?? true,
     serialTracked: item?.serialTracked ?? false,
+    low: item?.lowStockQty != null ? String(item.lowStockQty) : '',
   }));
+  const [lowTouched, setLowTouched] = useState(false);
   const [barcodeNote, setBarcodeNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -71,12 +83,16 @@ export function ItemFormDialog({ business, item, initial, onClose, onSaved }) {
   const submit = async (e) => {
     e.preventDefault();
     if (busy) return;
+    const tracked = f.trackStock || f.serialTracked;
+    const level = tracked ? parseLevel(f.low) : null;
+    if (Number.isNaN(level)) return setLowTouched(true);
     const body = {
       name: f.name,
       category: f.category.trim() || null,
       priceFils: parseFils(f.price) ?? f.price,
       taxRateBp: f.own ? parseBp(f.rate) ?? f.rate : null,
       barcode: toLatinDigits(f.barcode).trim() || null,
+      lowStockQty: level,
     };
     if (!locked) {
       body.serialTracked = f.serialTracked;
@@ -92,6 +108,7 @@ export function ItemFormDialog({ business, item, initial, onClose, onSaved }) {
       setError(errorText(err));
       setBusy(false);
     }
+    return undefined;
   };
 
   // A scanner's Enter in the barcode field keeps the value and moves on.
@@ -160,6 +177,16 @@ export function ItemFormDialog({ business, item, initial, onClose, onSaved }) {
           </label>
           {locked && <p className="nx-help">{t('form.trackLocked')}</p>}
         </div>
+        {(f.trackStock || f.serialTracked) && (
+          <Field label={t('form.lowStock')} help={t('form.lowStockHelp')} error={lowTouched && Number.isNaN(parseLevel(f.low)) ? t('form.lowStockBad') : null} optional>
+            {(a) => (
+              <input
+                {...a} className="nx-input nx-mono nx-latin" name="lowStock" inputMode="numeric" dir="ltr" autoComplete="off"
+                value={f.low} onChange={set('low')} onBlur={() => setLowTouched(true)}
+              />
+            )}
+          </Field>
+        )}
         <FormError text={error} />
         <div className="nx-dialog-foot">
           <CancelButton />
@@ -364,10 +391,19 @@ export function Item({ id, session }) {
               <dt>{t('item.stock')}</dt>
               <dd>{t(serial ? 'item.trackedSerial' : item.trackStock ? 'item.tracked' : 'catalogue.notTracked')}</dd>
             </div>
+            {owner && item.trackStock && (
+              <div>
+                <dt>{t('item.lowStock')}</dt>
+                <dd>{item.lowStockQty == null ? <span className="nx-muted">{t('item.lowStockOff')}</span> : <Ltr className="nx-mono nx-latin">{formatInt(item.lowStockQty)}</Ltr>}</dd>
+              </div>
+            )}
           </dl>
         </section>
         <section className="nx-card nx-stack nx-gap-12" aria-labelledby="stock-h">
-          <h2 id="stock-h" className="nx-label nx-muted">{t('item.inStock')}</h2>
+          <div className="nx-row nx-spread nx-gap-12">
+            <h2 id="stock-h" className="nx-label nx-muted">{t('item.inStock')}</h2>
+            {isLow(item) && <span className="nx-badge nx-badge--low">{t('item.low')}</span>}
+          </div>
           {!item.trackStock ? <p className="nx-display nx-fs-22 nx-muted">{t('catalogue.notTracked')}</p> : (
             <>
               <p className={`nx-big nx-latin${units < 0 ? ' nx-danger' : ''}`}><Ltr>{formatInt(shown)}</Ltr></p>

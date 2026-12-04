@@ -382,7 +382,7 @@ function catalogRows(bid, ids) {
 const BILL_SELECT = Prisma.sql`
   SELECT b.id, b."businessId", b.number, b."createdAt", b.status, b."staffId", b."customerId", b."receiptId", b."claimedAt",
          b."claimCodeHash", b."pricesIncludeTax", b."subtotalFils", b."taxFils", b."discountFils", b."totalFils",
-         b."paymentMethod", b."tenderedFils", b."changeFils", b."rewardId", b."loyaltySpent", b."loyaltyEarned",
+         b."paymentMethod", b."tenderedFils", b."changeFils", b."rewardId", b."loyaltySpent", b."loyaltyEarned", b."refundedFils",
          b.approval, b."approvalUntil", rw.kind AS "rewardKind", rw."pointsCost" AS "rewardCost", rw."valueFils" AS "rewardValueFils",
          ri.name AS "rewardItemName",
          st."firstName" || ' ' || st."lastName" AS "staffName", cu."firstName" AS "customerFirstName",
@@ -390,9 +390,17 @@ const BILL_SELECT = Prisma.sql`
          (SELECT coalesce(json_agg(json_build_object(
                   'position', l.position, 'kind', l.kind, 'itemId', l."itemId", 'name', l.name, 'qtyMilli', l."qtyMilli", 'maxQtyMilli', l."maxQtyMilli",
                   'unitPriceFils', l."unitPriceFils", 'taxRateBp', l."taxRateBp", 'lineTotalFils', l."lineTotalFils",
-                  'serial', s.serial, 'voided', l.voided) ORDER BY l.position), '[]'::json)
+                  'serial', s.serial, 'voided', l.voided, 'refundedQtyMilli', l."refundedQtyMilli") ORDER BY l.position), '[]'::json)
             FROM nexus_bill_lines l LEFT JOIN nexus_item_serials s ON s.id = l."serialId" AND s."businessId" = l."businessId"
-           WHERE l."billId" = b.id AND l."businessId" = b."businessId") AS lines
+           WHERE l."billId" = b.id AND l."businessId" = b."businessId") AS lines,
+         (SELECT coalesce(json_agg(json_build_object(
+                  'id', rf.id, 'createdAt', rf."createdAt", 'amountFils', rf."amountFils", 'staffName', rs."firstName" || ' ' || rs."lastName",
+                  'loyaltyDelta', rf."loyaltyDelta",
+                  'lines', (SELECT coalesce(json_agg(json_build_object('position', rl.position, 'name', bl.name, 'qtyMilli', rl."qtyMilli") ORDER BY rl.position), '[]'::json)
+                              FROM nexus_bill_refund_lines rl JOIN nexus_bill_lines bl ON bl."billId" = rl."billId" AND bl.position = rl.position
+                             WHERE rl."refundId" = rf.id)) ORDER BY rf."createdAt", rf.id), '[]'::json)
+            FROM nexus_bill_refunds rf JOIN nexus_business_staff rs ON rs.id = rf."staffId" AND rs."businessId" = rf."businessId"
+           WHERE rf."billId" = b.id AND rf."businessId" = b."businessId") AS refunds
     FROM nexus_bills b
     JOIN nexus_business_staff st ON st.id = b."staffId" AND st."businessId" = b."businessId"
     JOIN nexus_businesses biz ON biz.id = b."businessId"
@@ -415,7 +423,7 @@ async function loadBill({ bid, id = null, clientId = null, staffId = null }) {
 function listBills({ bid, staffId, cursor, limit }) {
   const after = cursor ? Prisma.sql` AND (b."createdAt", b.id) < (${cursor.t}::timestamptz, ${cursor.id})` : Prisma.empty;
   return prisma.$queryRaw`
-    SELECT b.id, b.number, b."createdAt", b."createdAt"::text AS "createdAtRaw", b.status, b."totalFils", b."paymentMethod",
+    SELECT b.id, b.number, b."createdAt", b."createdAt"::text AS "createdAtRaw", b.status, b."totalFils", b."refundedFils", b."paymentMethod",
            st."firstName" || ' ' || st."lastName" AS "staffName",
            (b."customerId" IS NOT NULL) AS "customerAttached", (b."claimedAt" IS NOT NULL) AS claimed,
            (b."claimCodeHash" IS NOT NULL AND b."customerId" IS NULL AND b."claimedAt" IS NULL) AS claimable,
@@ -475,4 +483,4 @@ function claim({ hash, userId, windowDays, receipt }) {
     SELECT chk.*, ${RECEIPT_ROW_COLS} FROM chk LEFT JOIN u ON true LEFT JOIN r ON r."userId" = u.id`;
 }
 
-module.exports = { pay, open, cancel, cancelOpen, readForPay, catalogRows, loadBill, listBills, findForClaim, claim, CATALOG_COLS };
+module.exports = { lockBusiness, MAX_POINTS, pay, open, cancel, cancelOpen, readForPay, catalogRows, loadBill, listBills, findForClaim, claim, CATALOG_COLS };

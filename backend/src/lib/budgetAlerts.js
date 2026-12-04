@@ -44,7 +44,7 @@ async function runCheck({ id, userId, category, createdAt }) {
   const w = monthWindow(createdAt, user.tzOffsetMinutes);
   if (w.month !== monthWindow(new Date(), user.tzOffsetMinutes).month) return null;
   const [{ spent }] = await prisma.$queryRaw`
-    SELECT COALESCE(SUM("totalAmount"), 0)::float8 AS spent
+    SELECT COALESCE(SUM("totalAmount" - "refundedAmount"), 0)::float8 AS spent
       FROM nexus_receipts
      WHERE "userId" = ${userId} AND category = ${category}
        AND "createdAt" >= ${w.fromUtc} AND "createdAt" < ${w.toUtc}

@@ -15,6 +15,7 @@ import '../widgets/add_receipt_sheet.dart';
 import '../widgets/insight_card.dart';
 import '../widgets/offline_banner.dart';
 import '../widgets/own_receipt_tag.dart';
+import '../widgets/refund_tag.dart';
 import 'ai_screen.dart';
 import 'points_cards_screen.dart';
 import 'receipt_detail_screen.dart';
@@ -87,7 +88,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final now = DateTime.now();
     return _receipts
         .where((r) => r.date.year == now.year && r.date.month == now.month)
-        .fold(0.0, (sum, r) => sum + r.totalAmount);
+        .fold(0.0, (sum, r) => sum + r.spent);
   }
 
   int get _monthCount {
@@ -99,7 +100,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   double _totalFor(int year, int month) => _receipts
       .where((r) => r.date.year == year && r.date.month == month)
-      .fold(0.0, (sum, r) => sum + r.totalAmount);
+      .fold(0.0, (sum, r) => sum + r.spent);
 
   /// Last month's total, for the "x% less than October" chip.
   double get _lastMonthTotal {
@@ -726,6 +727,15 @@ class _CompactReceiptTile extends StatelessWidget {
                         ),
                       ],
                     ])
+                  else if (receipt.refunded)
+                    Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      RefundTag(color: nx.text, full: receipt.fullyRefunded),
+                      const SizedBox(height: 4),
+                      Text(meta,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: NxType.mono(12, color: nx.muted)),
+                    ])
                   else
                     Text(
                       meta,
@@ -738,11 +748,11 @@ class _CompactReceiptTile extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             Text.rich(
-              semanticsLabel: context.fmt.amountSemantics(receipt.totalAmount),
+              semanticsLabel: context.fmt.amountSemantics(receipt.spent),
               TextSpan(
                 children: [
                   TextSpan(
-                    text: formatJd(receipt.totalAmount),
+                    text: formatJd(receipt.spent),
                     style: NxType.mono(
                       17,
                       color: nx.text,

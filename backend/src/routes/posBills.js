@@ -2,14 +2,16 @@ const crypto = require('crypto');
 const express = require('express');
 const { Prisma } = require('@prisma/client');
 const { UUID_RE } = require('../lib/posItems');
-const { ready } = require('../middleware/posAuth');
+const { ready, ownerOnly } = require('../middleware/posAuth');
 const { parseBill, parsePayOpen, priceBill, billToReceipt, customerSerial } = require('../lib/posBill');
 const { rewardCredit } = require('../lib/loyalty');
 const { presentRequest } = require('../lib/loyaltyQueries');
 const { emitToUser } = require('../lib/realtime');
 const { CLAIM_WINDOW_DAYS, claimCodeFor, hashClaimCode } = require('../lib/claimCode');
 const { afterReceipt } = require('../lib/receiptInsert');
+const { parseRefund, refundAmount, pointsBack, nexusPointsBack } = require('../lib/posRefund');
 const billQueries = require('../lib/billQueries');
+const refundQueries = require('../lib/refundQueries');
 const prisma = require('../lib/prisma');
 
 const CATALOG_MAX = 50_000;
@@ -20,7 +22,10 @@ const NO_CUSTOMER = 'No Nexus customer with this serial.';
 const SERIAL_FORMAT = 'Enter a valid Nexus serial (NXS-XXXXX-XXXXX).';
 const REWARD_404 = 'Reward not found.';
 const ITEM_MISSING = 'Add one whole unit of the reward item to the bill first.';
+const REFUND_TOO_MUCH = "You can't refund more than was sold.";
 const POINTS_SHORT = "This customer doesn't have enough points for this reward.";
+// A bill that was paid, even if it was refunded since (a pay retry still gets its bill back).
+const PAID = ['paid', 'partly_refunded', 'refunded'];
 
 const PG_TIMESTAMP = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}(:?\d{2})?)$/;
 const isOwner = (req) => req.staff.role === 'owner';
@@ -60,6 +65,7 @@ function presentBill(r, { owner }) {
     approvalUntil: r.approvalUntil ? new Date(r.approvalUntil).toISOString() : null,
     loyaltyEarned: r.loyaltyEarned ?? 0,
     loyaltySpent: r.loyaltySpent ?? 0,
+    refundedFils: r.refundedFils ?? 0,
     reward: r.rewardId ? { kind: r.rewardKind, pointsCost: r.rewardCost, valueFils: r.rewardValueFils ?? null, itemName: r.rewardItemName ?? null } : null,
     lines: r.lines.map((l) => ({
       position: l.position,
@@ -72,6 +78,12 @@ function presentBill(r, { owner }) {
       lineTotalFils: l.lineTotalFils,
       serial: l.serial ?? null,
       voided: l.voided,
+      refundedQty: (l.refundedQtyMilli ?? 0) / 1000,
+    })),
+    // No staffId, clientId or customerId here (S66).
+    refunds: (r.refunds ?? []).map((f) => ({
+      id: f.id, createdAt: new Date(f.createdAt).toISOString(), amountFils: f.amountFils, staffName: f.staffName,
+      loyaltyDelta: f.loyaltyDelta, lines: f.lines.map((l) => ({ position: l.position, name: l.name, qty: l.qtyMilli / 1000 })),
     })),
   };
 }
@@ -138,7 +150,7 @@ module.exports = function posBillRoutes(limiters, { posCaps, handle, uniqueViola
     if (!rec || (!owner && rec.staffId !== req.staff.id)) {
       return res.status(409).json({ error: 'This bill was already sent from another till. Start a new bill.', code: 'client_id_used' });
     }
-    const same = action === 'open' ? !!rec.rewardId : rec.status === (action === 'cancel' ? 'cancelled' : 'paid');
+    const same = action === 'open' ? !!rec.rewardId : action === 'cancel' ? rec.status === 'cancelled' : PAID.includes(rec.status);
     if (!same) {
       return res.status(409).json({ error: 'This bill was already ' + rec.status + '.', code: 'client_id_used', status: rec.status });
     }
@@ -321,7 +333,7 @@ module.exports = function posBillRoutes(limiters, { posCaps, handle, uniqueViola
     const owner = isOwner(req);
     const rec = await ownOpenable(req);
     if (!rec) return res.status(404).json({ error: BILL_404 });
-    if (rec.status === 'paid') return res.status(200).json({ bill: presentBill(rec, { owner }), replayed: true });
+    if (PAID.includes(rec.status)) return res.status(200).json({ bill: presentBill(rec, { owner }), replayed: true });
     if (rec.status !== 'open') return res.status(409).json({ error: 'This bill is not open.', code: 'not_open', status: rec.status });
     if (biz.status !== 'active') return res.status(403).json({ error: NOT_ACTIVE, code: 'not_active' });
     if (!rec.customerId) return res.status(404).json({ error: NO_CUSTOMER, code: 'customer_not_found' });
@@ -364,7 +376,7 @@ module.exports = function posBillRoutes(limiters, { posCaps, handle, uniqueViola
     if (row.billRowId == null) {
       // Zero rows written: the reason comes from a re-read AFTER the write and never decides whether to write (S49, S51).
       const now = await billQueries.loadBill({ bid, id: rec.id });
-      if (now?.status === 'paid') return res.status(200).json({ bill: presentBill(now, { owner }), replayed: true });
+      if (PAID.includes(now?.status)) return res.status(200).json({ bill: presentBill(now, { owner }), replayed: true });
       if (row.suspended) return res.status(403).json({ error: 'This business is suspended.', code: 'suspended' });
       if (row.notActive) return res.status(403).json({ error: NOT_ACTIVE, code: 'not_active' });
       if (row.noCustomer) return res.status(404).json({ error: NO_CUSTOMER, code: 'customer_not_found' });
@@ -404,6 +416,99 @@ module.exports = function posBillRoutes(limiters, { posCaps, handle, uniqueViola
     res.json({ bill: presentBill(now, { owner }) });
   }));
 
+  // POST /api/pos/bills/:id/refund — owner only. { clientId, lines: [{ position, qty }], totalFils } (Phase 19).
+  router.post('/bills/:id/refund', ready, ownerOnly, handle('bills/refund', async (req, res) => {
+    const parsed = parseRefund(req.body);
+    if (parsed.error) return res.status(400).json({ error: parsed.error });
+    const d = parsed.data;
+    const bid = req.staff.businessId;
+    // One body for a bad id and another business's bill (S32, S64).
+    if (!UUID_RE.test(req.params.id)) return res.status(404).json({ error: BILL_404 });
+    const id = req.params.id.toLowerCase();
+
+    // The stored refund of this clientId, answered on EVERY path (S63): the same bill is a replay,
+    // another bill is refused with nothing of the first one in the reply. A replay never writes or emits.
+    const replayRefund = async (existing) => {
+      if (existing.billId !== id) {
+        return res.status(409).json({ error: 'This request was already used for another bill.', code: 'client_id_used' });
+      }
+      const bill = presentBill(await billQueries.loadBill({ bid, id }), { owner: true });
+      return res.status(200).json({ bill, refund: bill.refunds.find((f) => f.id === existing.id), replayed: true });
+    };
+
+    const first = await refundQueries.readForRefund({ bid, id, clientId: d.clientId });
+    if (!first.bill) return res.status(404).json({ error: BILL_404 });
+    if (first.existing) return replayRefund(first.existing);
+    const { bill } = first;
+    if (!['paid', 'partly_refunded'].includes(bill.status)) {
+      return res.status(409).json({ error: 'Only a paid bill can be refunded.', code: 'not_refundable', status: bill.status });
+    }
+    const byPos = new Map(first.lines.map((l) => [l.position, l]));
+    const tooMuch = d.lines.some((r) => {
+      const l = byPos.get(r.position);
+      return !l || l.kind !== 'item' || l.voided || r.qty * 1000 > l.qtyMilli - l.refundedQtyMilli
+        || (l.serialId != null && r.qty * 1000 !== l.qtyMilli);
+    });
+    if (tooMuch) return res.status(409).json({ error: REFUND_TOO_MUCH, code: 'refund_too_much' });
+
+    const live = first.lines.filter((l) => l.kind === 'item' && !l.voided);
+    const { amountFils, full } = refundAmount(bill, live, d.lines);
+    if (d.totalFils !== amountFils) {
+      return res.status(409).json({ error: 'The refund amount changed. Check it and confirm again.', code: 'total_mismatch', amountFils });
+    }
+    // The points to take back come from the bill's own fixed fields, whether or not this read saw a customer (S62).
+    const before = bill.refundedFils;
+    const after = before + amountFils;
+    const refundId = crypto.randomUUID();
+
+    let row;
+    try {
+      [row] = await refundQueries.refund({
+        bid, id, staffId: req.staff.id, clientId: d.clientId, refundId, amountFils, full,
+        positions: d.lines.map((r) => r.position), qtyMilli: d.lines.map((r) => r.qty * 1000),
+        expectedMilli: d.lines.map((r) => byPos.get(r.position).refundedQtyMilli), expectedRefundedFils: before,
+        due: pointsBack(bill.loyaltyEarned, bill.totalFils, before, after), dueNexus: nexusPointsBack(bill.totalFils, before, after),
+        returned: full ? bill.loyaltySpent : 0, refundCap: posCaps.refunds, refundsPerBill: posCaps.refundsPerBill,
+      });
+    } catch (err) {
+      // same columns as the bill key: here it is nexus_bill_refunds_client_key
+      if (uniqueViolation(err) === 'nexus_bills_client_key') {
+        const again = await refundQueries.readForRefund({ bid, id, clientId: d.clientId });
+        if (again.existing) return replayRefund(again.existing);
+      }
+      throw err;
+    }
+
+    if (row.refundRowId == null) {
+      // A retry that waited on the business lock sees the first refund as "stale": it is a replay, not a refusal (S49).
+      const again = await refundQueries.readForRefund({ bid, id, clientId: d.clientId });
+      if (again.existing) return replayRefund(again.existing);
+      if (row.notFound) return res.status(404).json({ error: BILL_404 });
+      if (row.suspended) return res.status(403).json({ error: 'This business is suspended.', code: 'suspended' });
+      if (row.refundCap) {
+        return res.status(409).json({ error: 'This business has reached its refund limit. It lifts once Nexus approves the business.', code: 'refund_cap' });
+      }
+      if (row.billRefundCap) return res.status(409).json({ error: 'This bill has too many refunds.', code: 'bill_refund_cap' });
+      if (row.notRefundable) return res.status(409).json({ error: 'Only a paid bill can be refunded.', code: 'not_refundable' });
+      if (row.stale) return res.status(409).json({ error: 'This bill changed. Open it again.', code: 'bill_changed' });
+      if (row.tooMuch) return res.status(409).json({ error: REFUND_TOO_MUCH, code: 'refund_too_much' });
+      if (row.outOfRange) return res.status(409).json({ error: 'Stock must stay between -1,000,000 and 1,000,000.', code: 'stock_range' });
+      if (row.pointsFull) return res.status(409).json({ error: "This customer can't collect any more points.", code: 'points_full' });
+      return res.status(409).json({ error: 'This bill could not be saved. Try again.', code: 'refused' });
+    }
+
+    // The target is the customer of the LOCKED bill (S62); only two keys go out (S55, S66).
+    if (row.receiptId && row.customerId) {
+      try {
+        emitToUser(row.customerId, 'receipt:refunded', { receiptId: row.receiptId, refundedAmount: Number(row.refundedAmount) });
+      } catch (err) {
+        console.error('[pos/bills/refund] push failed', err?.code ?? err?.name);
+      }
+    }
+    const saved = presentBill(await billQueries.loadBill({ bid, id }), { owner: true });
+    res.status(201).json({ bill: saved, refund: saved.refunds.find((f) => f.id === refundId) });
+  }));
+
   // GET /api/pos/bills?cursor=&limit= — the owner sees every bill, a cashier only their own.
   router.get('/bills', ready, handle('bills/list', async (req, res) => {
     const limit = req.query.limit === undefined ? 50 : Number(req.query.limit);
@@ -421,7 +526,7 @@ module.exports = function posBillRoutes(limiters, { posCaps, handle, uniqueViola
     res.json({
       bills: page.map((r) => ({
         id: r.id, number: r.number, createdAt: new Date(r.createdAt).toISOString(), status: r.status,
-        staffName: r.staffName, totalFils: r.totalFils, paymentMethod: r.paymentMethod,
+        staffName: r.staffName, totalFils: r.totalFils, refundedFils: r.refundedFils, paymentMethod: r.paymentMethod,
         customerAttached: r.customerAttached, claimed: r.claimed, claimable: r.claimable, reward: r.reward,
         approval: r.approval === 'pending' && r.status === 'open' && new Date(r.approvalUntil) <= new Date() ? 'expired' : (r.approval ?? null),
       })),

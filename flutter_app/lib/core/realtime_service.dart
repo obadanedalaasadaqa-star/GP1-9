@@ -139,6 +139,7 @@ class RealtimeService extends ChangeNotifier with WidgetsBindingObserver {
     socket.on('disconnect', (reason) => _onDisconnect(socket, reason));
     socket.on('connect_error', (data) => _onConnectError(socket, data));
     socket.on('receipt:new', (data) => _onReceipt(socket, data));
+    socket.on('receipt:refunded', (_) => _onRefunded(socket));
     socket.on('budget:alert', (data) => _onBudgetAlert(socket, data));
     socket.on('loyalty:request', (data) => _onRedeemRequest(socket, data));
     socket.connect();
@@ -225,6 +226,12 @@ class RealtimeService extends ChangeNotifier with WidgetsBindingObserver {
     } catch (e) {
       debugPrint('[realtime] bad receipt:new payload: $e');
     }
+    _refreshTick.value++;
+  }
+
+  // A refund changes a receipt the lists already show: reload them, no popup.
+  void _onRefunded(RealtimeSocket socket) {
+    if (!_isLive(socket)) return;
     _refreshTick.value++;
   }
 

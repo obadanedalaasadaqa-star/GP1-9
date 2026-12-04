@@ -42,7 +42,7 @@ describe('parseItem', () => {
     expect(parseItem({}, { partial: true }).error).toBe('Nothing to change.');
     expect(parseItem({ active: false }, { partial: true }).data).toEqual({ active: false });
     expect(parseItem({ name: 'A', priceFils: 1, active: false }).data.active).toBeUndefined();
-    expect(parseItem({ trackStock: false }, { partial: true }).data).toEqual({ trackStock: false, serialTracked: false });
+    expect(parseItem({ trackStock: false }, { partial: true }).data).toEqual({ trackStock: false, serialTracked: false, lowStockQty: null });
     expect(parseItem({ active: 'no' }, { partial: true }).error).toBe('Invalid item settings.');
     expect(parseItem({ barcode: '' }, { partial: true }).data).toEqual({ barcode: null });
   });
@@ -107,5 +107,21 @@ describe('paging query and cursor', () => {
     expect(decodeCursor(encodeCursor('Milk %', UUID))).toEqual({ name: 'Milk %', id: UUID });
     expect(decodeCursor(Buffer.from('[1,2]').toString('base64url'))).toBeNull();
     expect(escapeLike('50%_a\\b')).toBe('50\\%\\_a\\\\b');
+  });
+});
+
+describe('lowStockQty (Phase 19)', () => {
+  test('a whole number from 0 to 1,000,000, or null', () => {
+    expect(parseItem({ lowStockQty: 8 }, { partial: true }).data).toEqual({ lowStockQty: 8 });
+    expect(parseItem({ lowStockQty: 0 }, { partial: true }).data).toEqual({ lowStockQty: 0 });
+    expect(parseItem({ lowStockQty: null }, { partial: true }).data).toEqual({ lowStockQty: null });
+    for (const bad of [-1, 1.5, 1_000_001, '5', NaN]) {
+      expect(parseItem({ lowStockQty: bad }, { partial: true }).error).toMatch(/Low-stock level/);
+    }
+  });
+  test('POST defaults to none, and no tracking clears the level', () => {
+    expect(parseItem({ name: 'A', priceFils: 1 }).data.lowStockQty).toBeNull();
+    expect(parseItem({ name: 'A', priceFils: 1, trackStock: false, lowStockQty: 5 }).data.lowStockQty).toBeNull();
+    expect(parseItem({ trackStock: false, lowStockQty: 5 }, { partial: true }).data.lowStockQty).toBeNull();
   });
 });

@@ -204,6 +204,7 @@ textarea.nx-input { resize: block; min-block-size: 0; }
   padding-inline: var(--nx-s10); font-family: var(--nx-font-body); font-size: var(--nx-fs-12); font-weight: 700; letter-spacing: 0; line-height: 1;
   white-space: nowrap; vertical-align: middle;
 }
+.nx-badge--low { background: var(--nx-amber); color: var(--nx-ink); border-color: var(--nx-ink); }
 .nx-banner {
   display: flex; gap: var(--nx-s12); align-items: flex-start; border-radius: 14px; border: 2px solid var(--nx-ink);
   padding: var(--nx-s12) var(--nx-s16); background: var(--nx-amber); color: var(--nx-ink); font-size: var(--nx-fs-14); font-weight: 600;
@@ -426,3 +427,14 @@ dialog.nx-dialog::backdrop { background: var(--nx-backdrop); }
 .nx-wait { display: grid; grid-template-columns: auto 1fr auto; gap: var(--nx-s12); align-items: start; padding: var(--nx-s16); }
 .nx-wait-end { align-items: flex-end; }
 .nx-sell-aside { overflow-y: auto; max-block-size: 100%; gap: var(--nx-s8); padding-block: var(--nx-s12); } /* tighter so a customer plus one message still shows Pay and Cancel bill at 1024x640 */
+
+/* Phase 19: single-line names in tables, and the refund dialog's line list */
+.nx-clip { display: block; max-inline-size: 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-refund-lines { border: 2px solid var(--nx-line); border-radius: 14px; max-block-size: 30dvh; overflow-y: auto; overscroll-behavior: contain; }
+.nx-refund-line {
+  display: grid; grid-template-columns: 1fr auto; gap: var(--nx-s12); align-items: center; min-block-size: 52px;
+  padding: var(--nx-s12) var(--nx-s14); border-block-end: 2px dotted var(--nx-hairline);
+}
+.nx-refund-line:last-child { border-block-end: 0; }
+.nx-refund-check { display: grid; place-items: center; inline-size: 44px; block-size: 44px; cursor: pointer; }
+.nx-refund-check input { inline-size: 20px; block-size: 20px; }

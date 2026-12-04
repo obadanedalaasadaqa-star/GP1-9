@@ -705,6 +705,93 @@ async function ensurePosSchema() {
   await prisma.$executeRawUnsafe(`
     CREATE INDEX IF NOT EXISTS nexus_bills_open_user_idx ON nexus_bills ("customerId") WHERE status = 'open';
   `);
+  // Phase 19 (refunds, low-stock level). Additive; old rows hold 0 / NULL and pass every CHECK.
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE nexus_bills ADD COLUMN IF NOT EXISTS "refundedFils" INTEGER NOT NULL DEFAULT 0;
+  `);
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE nexus_bill_lines ADD COLUMN IF NOT EXISTS "refundedQtyMilli" INTEGER NOT NULL DEFAULT 0;
+  `);
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE nexus_receipts ADD COLUMN IF NOT EXISTS "refundedAmount" DOUBLE PRECISION NOT NULL DEFAULT 0;
+  `);
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE nexus_catalog_items ADD COLUMN IF NOT EXISTS "lowStockMilli" INTEGER;
+  `);
+  // No FK on nexus_bill_refunds may be ON DELETE SET NULL, staffId included (S68): that would be an UPDATE,
+  // and the trigger below refuses updates. A DELETE only happens through the business or bill cascade.
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS nexus_bill_refunds (
+      id                 TEXT        PRIMARY KEY,
+      "businessId"       TEXT        NOT NULL REFERENCES nexus_businesses(id) ON DELETE CASCADE,
+      "billId"           TEXT        NOT NULL,
+      "clientId"         TEXT        NOT NULL,
+      "staffId"          TEXT        NOT NULL,
+      "amountFils"       INTEGER     NOT NULL CHECK ("amountFils" BETWEEN 0 AND 100000000),
+      "loyaltyDelta"     INTEGER     NOT NULL DEFAULT 0,
+      "nexusPointsTaken" INTEGER     NOT NULL DEFAULT 0 CHECK ("nexusPointsTaken" >= 0),
+      "createdAt"        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT nexus_bill_refunds_bill_fkey FOREIGN KEY ("billId", "businessId")
+        REFERENCES nexus_bills (id, "businessId") ON DELETE CASCADE,
+      CONSTRAINT nexus_bill_refunds_staff_fkey FOREIGN KEY ("staffId", "businessId")
+        REFERENCES nexus_business_staff (id, "businessId") DEFERRABLE INITIALLY DEFERRED,
+      CONSTRAINT nexus_bill_refunds_client_key UNIQUE ("businessId", "clientId"),
+      CONSTRAINT nexus_bill_refunds_id_bill_business_key UNIQUE (id, "billId", "businessId")
+    );
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS nexus_bill_refunds_business_created_idx ON nexus_bill_refunds ("businessId", "createdAt" DESC);
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS nexus_bill_refunds_bill_idx ON nexus_bill_refunds ("billId");
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE OR REPLACE FUNCTION nexus_bill_refunds_no_update() RETURNS trigger
+      LANGUAGE plpgsql AS $$
+    BEGIN
+      RAISE EXCEPTION 'nexus_bill_refunds is append-only';
+    END $$;
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE OR REPLACE TRIGGER nexus_bill_refunds_no_update
+      BEFORE UPDATE ON nexus_bill_refunds
+      FOR EACH ROW EXECUTE FUNCTION nexus_bill_refunds_no_update();
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS nexus_bill_refund_lines (
+      "refundId"   TEXT    NOT NULL,
+      "businessId" TEXT    NOT NULL,
+      "billId"     TEXT    NOT NULL,
+      position     INTEGER NOT NULL,
+      "qtyMilli"   INTEGER NOT NULL CHECK ("qtyMilli" > 0),
+      PRIMARY KEY ("refundId", position),
+      CONSTRAINT nexus_bill_refund_lines_refund_fkey FOREIGN KEY ("refundId", "billId", "businessId")
+        REFERENCES nexus_bill_refunds (id, "billId", "businessId") ON DELETE CASCADE,
+      CONSTRAINT nexus_bill_refund_lines_line_fkey FOREIGN KEY ("billId", position)
+        REFERENCES nexus_bill_lines ("billId", position) ON DELETE CASCADE
+    );
+  `);
+  const phase19Checks = [
+    ['nexus_bills', 'nexus_bills_refunded_check', `CHECK ("refundedFils" BETWEEN 0 AND "totalFils")`],
+    ['nexus_bills', 'nexus_bills_refund_status_check', `CHECK ("refundedFils" = 0 OR status IN ('partly_refunded', 'refunded'))`],
+    ['nexus_bill_lines', 'nexus_bill_lines_refunded_check', `CHECK ("refundedQtyMilli" BETWEEN 0 AND "qtyMilli")`],
+    ['nexus_receipts', 'nexus_receipts_refunded_check', `CHECK ("refundedAmount" >= 0 AND "refundedAmount" <= "totalAmount" + 0.0005)`],
+    ['nexus_catalog_items', 'nexus_catalog_items_low_check', `CHECK ("lowStockMilli" IS NULL OR "lowStockMilli" BETWEEN 0 AND 1000000000)`],
+  ];
+  for (const [table, name, def] of phase19Checks) {
+    await prisma.$executeRawUnsafe(`
+      DO $$
+      BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = '${name}' AND conrelid = '${table}'::regclass) THEN
+          ALTER TABLE ${table} ADD CONSTRAINT ${name} ${def};
+        END IF;
+      END $$;
+    `);
+  }
+  await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS nexus_catalog_items_low_idx ON nexus_catalog_items ("businessId", "stockMilli")
+      WHERE "lowStockMilli" IS NOT NULL AND active AND "trackStock";
+  `);
   console.log('   DB: POS tables ready');
 }
 

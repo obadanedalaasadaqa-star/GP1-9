@@ -170,4 +170,4 @@ function billToReceipt(bill, lines) {
   };
 }
 
-module.exports = { MAX_FILS, MAX_LINES, MAX_QTY, parseBill, parsePayOpen, priceBill, billToReceipt, customerSerial };
+module.exports = { divRound, MAX_FILS, MAX_LINES, MAX_QTY, parseBill, parsePayOpen, priceBill, billToReceipt, customerSerial };

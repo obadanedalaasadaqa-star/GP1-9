@@ -305,6 +305,21 @@ const EXACT = {
   'This receipt has already been claimed.': 'تم استلام هذا الإيصال من قبل.',
   "This store can't send receipts to Nexus right now.": 'لا يستطيع هذا المتجر إرسال إيصالات إلى Nexus حاليًا.',
   "You can't collect any more points.": 'لا يمكنك جمع مزيد من النقاط.',
+  // Phase 19 (refunds, dashboard, low stock): routes/posBills.js, posDashboard.js, lib/posRefund.js, posItems.js,
+  // rateLimit.js. Arabic drafts for Obada's sign-off.
+  'A refund needs 1 to 300 lines.': 'يلزم أن يضم الاسترداد من 1 إلى 300 سطر.',
+  'Only a paid bill can be refunded.': 'لا يمكن استرداد إلا الفاتورة المدفوعة.',
+  "You can't refund more than was sold.": 'لا يمكن استرداد أكثر مما بيع.',
+  'This bill changed. Open it again.': 'تغيّرت هذه الفاتورة. يلزم فتحها من جديد.',
+  'The refund amount changed. Check it and confirm again.': 'تغيّر مبلغ الاسترداد. يلزم التحقق منه ثم التأكيد مرة أخرى.',
+  'This business has reached its refund limit. It lifts once Nexus approves the business.':
+    'بلغت المنشأة الحد الأقصى للاستردادات. يُرفع هذا الحد بعد اعتماد Nexus للمنشأة.',
+  'This bill has too many refunds.': 'لهذه الفاتورة استردادات كثيرة جدًا.',
+  'This request was already used for another bill.': 'استُخدم هذا الطلب من قبل لفاتورة أخرى.',
+  'Low-stock level must be a whole number from 0 to 1,000,000.':
+    'يلزم أن يكون حد المخزون المنخفض عددًا صحيحًا من 0 إلى 1,000,000.',
+  'Choose a valid period.': 'يلزم اختيار فترة صالحة.',
+  'Too many dashboard requests. Try again in a few minutes.': 'طلبات كثيرة للوحة المتابعة. يمكنك المحاولة بعد دقائق.',
   // Phase 18 (per-business loyalty): routes/posBills.js, posRewards.js, loyalty.js, lib/loyalty.js, posBill.js,
   // the new limiters. Arabic drafts for Obada's sign-off.
   'This reward is worth more than the bill.': 'قيمة هذه المكافأة أكبر من الفاتورة.',

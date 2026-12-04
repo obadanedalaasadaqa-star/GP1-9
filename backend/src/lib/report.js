@@ -129,7 +129,7 @@ async function buildReportNumbers(userId, r, tz, queries = spendingQueries) {
       date: new Date(b.createdAt).toISOString(),
       storeName: b.storeName,
       category: b.category,
-      total: round3(b.totalAmount),
+      total: round3(b.totalAmount - (b.refundedAmount ?? 0)),
     })),
   };
 }

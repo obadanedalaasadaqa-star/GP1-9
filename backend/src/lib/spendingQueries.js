@@ -24,7 +24,7 @@ function queryStats(userId, bounds) {
            GROUPING(r."storeName")::int  AS "noStore",
            r.category,
            r."storeName",
-           SUM(r."totalAmount")::float8  AS total,
+           SUM(r."totalAmount" - r."refundedAmount")::float8  AS total,
            COUNT(*)::int                 AS count
       FROM b
       JOIN nexus_receipts r
@@ -45,7 +45,7 @@ async function queryRange(userId, fromUtc, toUtc) {
 
 // Only these fields leave the query: never ids or userId.
 const RECEIPT_SELECT = {
-  createdAt: true, storeName: true, category: true, totalAmount: true, items: true, lineItems: true,
+  createdAt: true, storeName: true, category: true, totalAmount: true, refundedAmount: true, items: true, lineItems: true,
 };
 
 /**

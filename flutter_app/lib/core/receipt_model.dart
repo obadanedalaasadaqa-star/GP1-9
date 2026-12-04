@@ -33,6 +33,9 @@ class Receipt {
   /// The store's own line under its name ("Pet shop"), or null. Plain text from the store.
   final String? storeSpecialty;
   final double totalAmount;
+
+  /// Money handed back by refunds (Phase 19), 0 for most receipts.
+  final double refundedAmount;
   final List<String> items;
   final DateTime date;
   final int pointsEarned;
@@ -54,12 +57,18 @@ class Receipt {
   /// "Added by you", Edit and Delete depend on this only, never on storeId.
   bool get isOwn => source == 'user';
 
+  /// What the shopper really paid: the total minus refunds. Every sum uses this.
+  double get spent => totalAmount - refundedAmount;
+  bool get refunded => refundedAmount > 0;
+  bool get fullyRefunded => refunded && spent <= 0.0005;
+
   const Receipt({
     required this.id,
     required this.storeName,
     required this.category,
     this.storeSpecialty,
     required this.totalAmount,
+    this.refundedAmount = 0,
     required this.items,
     required this.date,
     this.pointsEarned = 0,
@@ -75,6 +84,7 @@ class Receipt {
     category: json['category'] as String,
     storeSpecialty: json['storeSpecialty'] as String?,
     totalAmount: (json['totalAmount'] as num).toDouble(),
+    refundedAmount: (json['refundedAmount'] as num?)?.toDouble() ?? 0,
     items: (json['items'] as List<dynamic>).map((e) => e as String).toList(),
     // Local time, so month/day grouping and shown dates follow the phone (Jordan), not UTC.
     date: DateTime.parse(json['createdAt'] as String).toLocal(),
@@ -93,6 +103,7 @@ class Receipt {
     'category': category,
     if (storeSpecialty != null) 'storeSpecialty': storeSpecialty,
     'totalAmount': totalAmount,
+    'refundedAmount': refundedAmount,
     'items': items,
     'createdAt': date.toUtc().toIso8601String(),
     'pointsEarned': pointsEarned,
@@ -106,7 +117,7 @@ class Receipt {
   static Map<String, double> totalsByCategory(List<Receipt> receipts) {
     final map = <String, double>{};
     for (final r in receipts) {
-      map[r.category] = (map[r.category] ?? 0) + r.totalAmount;
+      map[r.category] = (map[r.category] ?? 0) + r.spent;
     }
     return map;
   }

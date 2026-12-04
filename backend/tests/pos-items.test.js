@@ -120,3 +120,18 @@ test('PATCH /business sets and clears specialty, renames the store and checks ta
   expect((await request(app).patch('/api/pos/business').set(P.bearer(owner.token)).send({ taxRateBp: 10001 })).status).toBe(400);
   expect((await request(app).patch('/api/pos/business').set(P.bearer(owner.token)).send({})).status).toBe(400);
 });
+
+test('lowStockQty (Phase 19): set on create, edit, clear with null, bounds, and PATCH trackStock:false clears it', async () => {
+  const made = await post(owner, { name: 'Low item', priceFils: 1000, lowStockQty: 8 });
+  expect(made.status).toBe(201);
+  expect(made.body.item.lowStockQty).toBe(8);
+  const id = made.body.item.id;
+  expect((await patch(owner, id, { lowStockQty: 0 })).body.item.lowStockQty).toBe(0);
+  expect((await patch(owner, id, { lowStockQty: null })).body.item.lowStockQty).toBeNull();
+  for (const bad of [-1, 1.5, 1_000_001, '5']) expect((await patch(owner, id, { lowStockQty: bad })).status).toBe(400);
+  await patch(owner, id, { lowStockQty: 3 });
+  const listed = await request(app).get('/api/pos/items').set(P.bearer(owner.token)).query({ q: 'Low item' });
+  expect(listed.body.items[0].lowStockQty).toBe(3);
+  const off = await patch(owner, id, { trackStock: false });
+  expect(off.body.item).toMatchObject({ trackStock: false, lowStockQty: null });
+});
