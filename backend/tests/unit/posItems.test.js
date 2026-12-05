@@ -1,6 +1,6 @@
 // Phase 16, T12: pure POS validation (S11, S22, S24, S26).
 const {
-  parseItem, parseUsername, parseSpecialty, parseListQuery, encodeCursor, decodeCursor, escapeLike,
+  parseItem, parseUsername, parseSpecialty, parseListQuery, encodeCursor, decodeCursor, escapeLike, parseRecipe,
 } = require('../../src/lib/posItems');
 const { generateBusinessCode, BUSINESS_CODE_ALPHABET } = require('../../src/lib/storeKeys');
 const { BUSINESS_CATEGORIES } = require('../../src/lib/categories');
@@ -123,5 +123,54 @@ describe('lowStockQty (Phase 19)', () => {
     expect(parseItem({ name: 'A', priceFils: 1 }).data.lowStockQty).toBeNull();
     expect(parseItem({ name: 'A', priceFils: 1, trackStock: false, lowStockQty: 5 }).data.lowStockQty).toBeNull();
     expect(parseItem({ trackStock: false, lowStockQty: 5 }, { partial: true }).data.lowStockQty).toBeNull();
+  });
+});
+
+describe('menu items and recipes (Phase 20)', () => {
+  const A = UUID;
+  test('parseItem: menu_item forces no stock, service is refused, PATCH refuses a kind', () => {
+    expect(parseItem({ name: 'A', priceFils: 1, kind: 'menu_item', lowStockQty: 4 }).data)
+      .toMatchObject({ kind: 'menu_item', trackStock: false, serialTracked: false, lowStockQty: null });
+    expect(parseItem({ name: 'A', priceFils: 1 }).data.kind).toBe('product');
+    for (const f of ['trackStock', 'serialTracked']) {
+      expect(parseItem({ name: 'A', priceFils: 1, kind: 'menu_item', [f]: true }).error).toMatch(/Menu items don't keep stock/);
+    }
+    expect(parseItem({ name: 'A', priceFils: 1, kind: 'menu_item', trackStock: false }).data.trackStock).toBe(false);
+    expect(parseItem({ name: 'A', priceFils: 1, kind: 'service' }).error).toBe("This item type isn't available yet.");
+    expect(parseItem({ kind: 'product' }, { partial: true }).error).toBe("An item's type can't be changed.");
+  });
+
+  test('parseListQuery: kind filter', () => {
+    expect(parseListQuery({ kind: 'product' }).kind).toBe('product');
+    expect(parseListQuery({}).kind).toBeUndefined();
+    expect(parseListQuery({ kind: 'x' }).error).toBe('Invalid request.');
+  });
+
+  test('parseRecipe: good, empty and every bad body (S78)', () => {
+    expect(parseRecipe({ lines: [{ itemId: A.toUpperCase(), qty: 2 }] })).toEqual({ ids: [A], qtyMilli: [2000] });
+    expect(parseRecipe({ lines: [] })).toEqual({ ids: [], qtyMilli: [] });
+    expect(parseRecipe({ lines: [{ itemId: A, qty: 100_000 }] }).qtyMilli).toEqual([100_000_000]);
+    const bad = [
+      [null], [[]], [{}], [{ lines: {} }], [{ lines: [], extra: 1 }], [{ lines: [[A, 1]] }],
+      [{ lines: [{ itemId: A, qty: 1, x: 1 }] }], [{ lines: [{ itemId: 'nope', qty: 1 }] }], [{ lines: [{ itemId: 5, qty: 1 }] }],
+      [{ lines: [{ itemId: A }] }],
+      [{ lines: [{ itemId: A, qty: 1 }, { itemId: A.toUpperCase(), qty: 2 }] }],
+    ];
+    for (const [b] of bad) expect(parseRecipe(b).error).toBe('Invalid request.');
+    for (const qty of [0, 100_001, 1.5, '1', true, NaN, -1]) {
+      expect(parseRecipe({ lines: [{ itemId: A, qty }] }).error).toBe('Each ingredient amount must be a whole number from 1 to 100,000.');
+    }
+    const ids = Array.from({ length: 31 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
+    expect(parseRecipe({ lines: ids.map((itemId) => ({ itemId, qty: 1 })) }).error).toBe('A recipe can have up to 30 ingredients.');
+    expect(parseRecipe({ lines: ids.slice(0, 30).map((itemId) => ({ itemId, qty: 1 })) }).ids).toHaveLength(30);
+  });
+
+  test('every new text has an Arabic entry', () => {
+    for (const t of ["An item's type can't be changed.", "Menu items don't keep stock. Their recipe does.",
+      'A recipe can have up to 30 ingredients.', 'Each ingredient amount must be a whole number from 1 to 100,000.',
+      'Only menu items have a recipe.', 'This bill uses too many different ingredients.',
+      'Ingredients must be active stock items of this business, tracked and without serial numbers.']) {
+      expect(Object.hasOwn(EXACT, t)).toBe(true);
+    }
   });
 });

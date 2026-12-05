@@ -14,17 +14,19 @@ const { sendEmailCode, resendWaitSeconds, checkEmailCode, waitError } = require(
 const { posAuth, ready, ownerOnly, safeStaff, safeBusiness } = require('../middleware/posAuth');
 const {
   USERNAME_RE, UUID_RE, isPlainObject, cleanText, isTaxBp, parseUsername, parseSpecialty, parseItem,
-  parseListQuery, encodeCursor, escapeLike,
+  parseListQuery, encodeCursor, escapeLike, parseRecipe,
 } = require('../lib/posItems');
 const { parseStock } = require('../lib/posStock');
 const stockQueries = require('../lib/stockQueries');
+const recipeQueries = require('../lib/recipeQueries');
 const posBillRoutes = require('./posBills');
 const posRewardRoutes = require('./posRewards');
 const posDashboardRoutes = require('./posDashboard');
 const { parseEarnRule } = require('../lib/loyalty');
 
-// Pending-only caps (D11), except refundsPerBill, which bounds every bill's refund list (S70).
-const DEFAULT_POS_CAPS = { staff: 50, items: 5000, serials: 20000, bills: 500, rewards: 100, refunds: 500, refundsPerBill: 50 };
+// Pending-only caps (D11), except refundsPerBill and recipeIngredientsPerBill, which bound every bill (S70, S79).
+const DEFAULT_POS_CAPS = { staff: 50, items: 5000, serials: 20000, bills: 500, rewards: 100, refunds: 500, refundsPerBill: 50,
+  recipeIngredientsPerBill: 300 };
 const TYPES = ['retail', 'restaurant', 'services'];
 const CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTVWXYZ]{6}$/;
 const LOGIN_FAILED = 'Invalid business code, username or password.';
@@ -95,7 +97,7 @@ const handle = (tag, fn) => async (req, res, next) => {
 module.exports = function posRoutes(limiters, { caps } = {}) {
   const posCaps = { ...DEFAULT_POS_CAPS, ...caps };
   const router = express.Router();
-  // posWrite / posWriteDay count POST and PATCH only; reads stay unlimited.
+  // posWrite / posWriteDay count every method except GET and HEAD; reads stay unlimited.
   const onWrites = (mw) => (req, res, next) => (req.method === 'GET' || req.method === 'HEAD' ? next() : mw(req, res, next));
 
   // POST /api/pos/auth/register — a new business (pending), its store row and
@@ -373,7 +375,8 @@ module.exports = function posRoutes(limiters, { caps } = {}) {
       return res.json({ items: rows.map(safeItem), nextCursor: null, total: rows.length });
     }
     const like = p.q && `%${escapeLike(p.q)}%`;
-    const filter = Prisma.sql`"businessId" = ${bid} AND active = ${!p.archived}${p.q
+    const filter = Prisma.sql`"businessId" = ${bid} AND active = ${!p.archived}${p.kind
+      ? Prisma.sql` AND kind = ${p.kind}` : Prisma.empty}${p.q
       ? Prisma.sql` AND (name ILIKE ${like} OR category ILIKE ${like} OR barcode LIKE ${`${escapeLike(p.q)}%`})`
       : Prisma.empty}`;
     const after = p.cursor ? Prisma.sql` AND (name, id) > (${p.cursor.name}, ${p.cursor.id})` : Prisma.empty;
@@ -413,8 +416,8 @@ module.exports = function posRoutes(limiters, { caps } = {}) {
     try {
       row = await firstRow(prisma.$queryRaw`
         INSERT INTO nexus_catalog_items
-          ("businessId", name, category, "priceFils", "taxRateBp", barcode, "trackStock", "serialTracked", "lowStockMilli")
-        SELECT ${bid}, ${d.name}, ${d.category}::text, ${d.priceFils}::int, ${d.taxRateBp}::int, ${d.barcode}::text,
+          ("businessId", kind, name, category, "priceFils", "taxRateBp", barcode, "trackStock", "serialTracked", "lowStockMilli")
+        SELECT ${bid}, ${d.kind}::text, ${d.name}, ${d.category}::text, ${d.priceFils}::int, ${d.taxRateBp}::int, ${d.barcode}::text,
                ${d.trackStock}::boolean, ${d.serialTracked}::boolean, ${d.lowStockQty === null ? null : d.lowStockQty * 1000}::int
          WHERE NOT ${pending}::boolean
             OR (SELECT count(*) FROM nexus_catalog_items WHERE "businessId" = ${bid}) < ${posCaps.items}::int
@@ -451,7 +454,8 @@ module.exports = function posRoutes(limiters, { caps } = {}) {
     // Stock tracking only changes while stock is 0 (checked in the same UPDATE).
     const guard = Prisma.sql`${d.trackStock === undefined ? Prisma.empty
       : Prisma.sql` AND ("stockMilli" = 0 OR "trackStock" = ${d.trackStock}::boolean)`}${d.serialTracked === undefined
-      ? Prisma.empty : Prisma.sql` AND ("stockMilli" = 0 OR "serialTracked" = ${d.serialTracked}::boolean)`}`;
+      ? Prisma.empty : Prisma.sql` AND ("stockMilli" = 0 OR "serialTracked" = ${d.serialTracked}::boolean)`}${d.trackStock === true
+      || d.serialTracked === true ? Prisma.sql` AND kind = 'product'` : Prisma.empty}`;
     const bid = req.staff.businessId;
     let rows;
     try {
@@ -466,9 +470,39 @@ module.exports = function posRoutes(limiters, { caps } = {}) {
       throw err;
     }
     if (rows[0]) return res.json({ item: safeItem(rows[0]) });
-    const found = await prisma.$queryRaw`SELECT 1 FROM nexus_catalog_items WHERE id = ${id} AND "businessId" = ${bid}`;
+    const found = await prisma.$queryRaw`SELECT kind FROM nexus_catalog_items WHERE id = ${id} AND "businessId" = ${bid}`;
+    if (found[0]?.kind === 'menu_item') return res.status(400).json({ error: "Menu items don't keep stock. Their recipe does." });
     if (found.length) return res.status(409).json({ error: 'Stock tracking can only change when stock is 0.' });
     res.status(404).json({ error: 'Item not found.' });
+  }));
+
+  // GET /api/pos/items/:id/recipe — a product has none ([]). One 404 for a bad, unknown or foreign id (S76).
+  router.get('/items/:id/recipe', ready, handle('recipe', async (req, res) => {
+    const { id } = req.params;
+    const bid = req.staff.businessId;
+    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'Item not found.' });
+    const found = await prisma.$queryRaw`SELECT 1 FROM nexus_catalog_items WHERE id = ${id} AND "businessId" = ${bid}`;
+    if (!found.length) return res.status(404).json({ error: 'Item not found.' });
+    res.json({ recipe: await recipeQueries.readRecipe(bid, id) });
+  }));
+
+  // PUT /api/pos/items/:id/recipe — { lines: [{ itemId, qty }] } replaces the whole recipe.
+  router.put('/items/:id/recipe', ready, ownerOnly, handle('recipe/save', async (req, res) => {
+    const parsed = parseRecipe(req.body);
+    if (parsed.error) return res.status(400).json({ error: parsed.error });
+    const { id } = req.params;
+    const bid = req.staff.businessId;
+    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'Item not found.' });
+    const row = await recipeQueries.saveRecipe({ bid, id, ids: parsed.ids, qtyMilli: parsed.qtyMilli });
+    if (row.notFound) return res.status(404).json({ error: 'Item not found.' });
+    if (row.notMenu) return res.status(409).json({ error: 'Only menu items have a recipe.', code: 'not_menu_item' });
+    if (row.badIds) {
+      return res.status(409).json({
+        error: 'Ingredients must be active stock items of this business, tracked and without serial numbers.',
+        code: 'bad_ingredient', itemIds: row.badIds,
+      });
+    }
+    res.json({ recipe: await recipeQueries.readRecipe(bid, id) });
   }));
 
   // POST /api/pos/items/:id/stock — restock / count / add serials / remove serials.

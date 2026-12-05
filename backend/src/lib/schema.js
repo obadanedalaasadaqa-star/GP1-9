@@ -792,6 +792,38 @@ async function ensurePosSchema() {
     CREATE INDEX IF NOT EXISTS nexus_catalog_items_low_idx ON nexus_catalog_items ("businessId", "stockMilli")
       WHERE "lowStockMilli" IS NOT NULL AND active AND "trackStock";
   `);
+  // Phase 20: recipes. Both items live in one business (composite FKs); the kinds are checked by the save statement.
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS nexus_recipe_lines (
+      "businessId"  TEXT        NOT NULL REFERENCES nexus_businesses(id) ON DELETE CASCADE,
+      "menuItemId"  TEXT        NOT NULL,
+      "stockItemId" TEXT        NOT NULL,
+      "qtyMilli"    INTEGER     NOT NULL CHECK ("qtyMilli" BETWEEN 1 AND 100000000),
+      "createdAt"   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY ("menuItemId", "stockItemId"),
+      CONSTRAINT nexus_recipe_lines_menu_fkey FOREIGN KEY ("menuItemId", "businessId")
+        REFERENCES nexus_catalog_items (id, "businessId") ON DELETE CASCADE,
+      CONSTRAINT nexus_recipe_lines_stock_fkey FOREIGN KEY ("stockItemId", "businessId")
+        REFERENCES nexus_catalog_items (id, "businessId") ON DELETE CASCADE,
+      CONSTRAINT nexus_recipe_lines_self_check CHECK ("menuItemId" <> "stockItemId")
+    );
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS nexus_recipe_lines_stock_idx ON nexus_recipe_lines ("stockItemId");
+  `);
+  // A menu item never holds stock (its recipe does). The UPDATE clears any stray row so the ADD can't stop the server.
+  await prisma.$executeRawUnsafe(`
+    DO $$
+    BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                      WHERE conname = 'nexus_catalog_items_menu_stock_check'
+                        AND conrelid = 'nexus_catalog_items'::regclass) THEN
+        UPDATE nexus_catalog_items SET "trackStock" = false WHERE kind = 'menu_item' AND "trackStock";
+        ALTER TABLE nexus_catalog_items
+          ADD CONSTRAINT nexus_catalog_items_menu_stock_check CHECK (kind <> 'menu_item' OR NOT "trackStock");
+      END IF;
+    END $$;
+  `);
   console.log('   DB: POS tables ready');
 }
 

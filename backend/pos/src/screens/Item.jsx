@@ -7,7 +7,7 @@ import { Icon } from '../icons.jsx';
 import { toLatinDigits } from '../lib/digits.js';
 import { formatBp, formatFils, formatInt, formatSigned, milliToUnits, parseBp, parseFils } from '../lib/money.js';
 import {
-  CancelButton, Dialog, ErrorCard, Field, FormError, LoadingCard, Ltr, Sent, SubmitButton, errorText, isPlainEnter, rich, useToast,
+  CancelButton, Dialog, ErrorCard, Field, FormError, LoadingCard, Ltr, Sent, Spinner, SubmitButton, errorText, isPlainEnter, rich, useToast,
 } from '../ui.jsx';
 
 // "03 Dec 2026 14:05", 24-hour, Gregorian months with 0-9 in both languages.
@@ -71,7 +71,11 @@ export function ItemFormDialog({ business, item, initial, onClose, onSaved }) {
     trackStock: item?.trackStock ?? true,
     serialTracked: item?.serialTracked ?? false,
     low: item?.lowStockQty != null ? String(item.lowStockQty) : '',
+    // A scanned barcode is a packaged product, so Sell's "Add item" starts as a stock item.
+    kind: item?.kind ?? (business.type === 'restaurant' && !initial?.barcode ? 'menu_item' : 'product'),
   }));
+  const menu = f.kind === 'menu_item';
+  const pickType = !item && business.type === 'restaurant';
   const [lowTouched, setLowTouched] = useState(false);
   const [barcodeNote, setBarcodeNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -83,7 +87,7 @@ export function ItemFormDialog({ business, item, initial, onClose, onSaved }) {
   const submit = async (e) => {
     e.preventDefault();
     if (busy) return;
-    const tracked = f.trackStock || f.serialTracked;
+    const tracked = !menu && (f.trackStock || f.serialTracked);
     const level = tracked ? parseLevel(f.low) : null;
     if (Number.isNaN(level)) return setLowTouched(true);
     const body = {
@@ -92,9 +96,10 @@ export function ItemFormDialog({ business, item, initial, onClose, onSaved }) {
       priceFils: parseFils(f.price) ?? f.price,
       taxRateBp: f.own ? parseBp(f.rate) ?? f.rate : null,
       barcode: toLatinDigits(f.barcode).trim() || null,
-      lowStockQty: level,
     };
-    if (!locked) {
+    if (pickType) body.kind = f.kind;
+    if (!menu) body.lowStockQty = level;
+    if (!menu && !locked) {
       body.serialTracked = f.serialTracked;
       body.trackStock = f.trackStock || f.serialTracked;
     }
@@ -123,10 +128,24 @@ export function ItemFormDialog({ business, item, initial, onClose, onSaved }) {
   return (
     <Dialog title={t(item ? 'form.editTitle' : 'form.addTitle')} onClose={onClose}>
       <form className="nx-stack nx-gap-16" onSubmit={submit}>
+        {pickType && (
+          <fieldset className="nx-stack nx-gap-6">
+            <legend className="nx-field-label">{t('form.type')}</legend>
+            <div className="nx-segment nx-w-440">
+              {['menu_item', 'product'].map((k) => (
+                <label key={k}>
+                  <input className="nx-visually-hidden" type="radio" name="kind" value={k} checked={f.kind === k} onChange={() => setF((o) => ({ ...o, kind: k }))} />
+                  {t(k === 'menu_item' ? 'form.typeMenu' : 'form.typeStock')}
+                </label>
+              ))}
+            </div>
+            <p className="nx-help" aria-live="polite">{t(menu ? 'form.typeMenuHelp' : 'form.typeStockHelp')}</p>
+          </fieldset>
+        )}
         <Field label={t('form.name')}>
           {(a) => <input {...a} className="nx-input" name="name" required maxLength={80} dir="auto" autoComplete="off" autoFocus value={f.name} onChange={set('name')} />}
         </Field>
-        <Field label={t('form.group')} help={t('form.groupHelp')} optional>
+        <Field label={t(menu ? 'form.section' : 'form.group')} help={t(menu ? 'form.sectionHelp' : 'form.groupHelp')} optional>
           {(a) => <input {...a} className="nx-input" name="category" maxLength={40} dir="auto" autoComplete="off" value={f.category} onChange={set('category')} />}
         </Field>
         <Field label={t('form.price')} help={t('form.priceHelp')}>
@@ -166,7 +185,7 @@ export function ItemFormDialog({ business, item, initial, onClose, onSaved }) {
             />
           )}
         </Field>
-        <div className="nx-stack">
+        {!menu && <div className="nx-stack">
           <label className="nx-check-row">
             <input ref={nextRef} type="checkbox" name="trackStock" disabled={locked} checked={f.trackStock || f.serialTracked} onChange={set('trackStock')} />
             {t('form.trackStock')}
@@ -176,8 +195,8 @@ export function ItemFormDialog({ business, item, initial, onClose, onSaved }) {
             {t('form.serialTracked')}
           </label>
           {locked && <p className="nx-help">{t('form.trackLocked')}</p>}
-        </div>
-        {(f.trackStock || f.serialTracked) && (
+        </div>}
+        {!menu && (f.trackStock || f.serialTracked) && (
           <Field label={t('form.lowStock')} help={t('form.lowStockHelp')} error={lowTouched && Number.isNaN(parseLevel(f.low)) ? t('form.lowStockBad') : null} optional>
             {(a) => (
               <input
@@ -291,10 +310,239 @@ function StockDialog({ mode, item, onClose, onDone }) {
   );
 }
 
+const MAX_RECIPE = 30;
+// A whole amount from 1 to 100,000, or NaN.
+const parseAmount = (text) => {
+  const s = toLatinDigits(text).trim().replace(/,/g, '');
+  return /^\d{1,6}$/.test(s) && Number(s) >= 1 && Number(s) <= 100_000 ? Number(s) : NaN;
+};
+// An ingredient that a recipe can't take as a new or changed line (D-Q1: an unchanged one is kept).
+const unusable = (r) => !r.active || !r.trackStock || r.serialTracked;
+
+function RecipeDialog({ item, recipe, onClose, onSaved }) {
+  const toast = useToast();
+  const [rows, setRows] = useState(() => recipe.map((r) => ({ ...r, text: String(r.qty), orig: r.qty })));
+  const [query, setQuery] = useState('');
+  const [debounced, setDebounced] = useState('');
+  const [found, setFound] = useState({ state: 'idle', items: [] });
+  const [touched, setTouched] = useState(false);
+  const [serverBad, setServerBad] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [focusId, setFocusId] = useState(null);
+  const inputs = useRef({});
+  const searchRef = useRef(null);
+  const full = rows.length >= MAX_RECIPE;
+  const searching = debounced !== '' && debounced === query.trim();
+
+  useEffect(() => {
+    const id = setTimeout(() => setDebounced(query.trim()), 250);
+    return () => clearTimeout(id);
+  }, [query]);
+  const search = async (text) => {
+    setFound({ state: 'loading', items: [] });
+    try {
+      const d = await api(`/api/pos/items?kind=product&limit=20&q=${encodeURIComponent(text)}`);
+      setFound({ state: 'ready', items: d.items });
+    } catch {
+      setFound({ state: 'failed', items: [] });
+    }
+  };
+  useEffect(() => { if (debounced) search(debounced); }, [debounced]);
+  useEffect(() => {
+    if (!focusId) return;
+    const el = inputs.current[focusId];
+    if (el) { el.focus(); el.select(); }
+    setFocusId(null);
+  }, [focusId]);
+
+  const badLine = (r) => (unusable(r) && (r.orig == null || parseAmount(r.text) !== r.orig)) || serverBad.includes(r.itemId);
+  const bad = (r) => Number.isNaN(parseAmount(r.text)) || badLine(r);
+  const add = (it) => {
+    setRows((o) => [...o, {
+      itemId: it.id, name: it.name, qty: 1, text: '1', orig: null, active: it.active, trackStock: it.trackStock,
+      serialTracked: it.serialTracked, stockQty: milliToUnits(it.stockMilli),
+    }]);
+    setQuery('');
+    setDebounced('');
+    setFocusId(it.id);
+  };
+  const remove = (i) => {
+    const prev = rows[i - 1]?.itemId;
+    setRows((o) => o.filter((_, k) => k !== i));
+    if (prev) setFocusId(prev); else searchRef.current?.focus();
+  };
+  const reason = (it) => {
+    if (rows.some((r) => r.itemId === it.id)) return 'recipe.alreadyAdded';
+    if (!it.trackStock) return 'catalogue.notTracked';
+    if (it.serialTracked) return 'recipe.noSerials';
+    return null;
+  };
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (busy) return;
+    setTouched(true);
+    setError(null);
+    const first = rows.find((r) => bad(r));
+    if (first) {
+      if (rows.some(badLine)) setError(t('recipe.fixLines'));
+      inputs.current[first.itemId]?.focus();
+      return;
+    }
+    setBusy(true);
+    try {
+      await api(`/api/pos/items/${item.id}/recipe`, { method: 'PUT', body: { lines: rows.map((r) => ({ itemId: r.itemId, qty: parseAmount(r.text) })) } });
+      toast(t(rows.length ? 'recipe.savedToast' : 'recipe.clearedToast'));
+      onSaved();
+    } catch (err) {
+      const ids = err.body?.code === 'bad_ingredient' ? err.body.itemIds ?? [] : [];
+      setServerBad(ids);
+      setError(ids.length ? t('recipe.fixLines') : errorText(err));
+      setBusy(false);
+      if (ids.length) setFocusId(ids[0]);
+    }
+  };
+
+  return (
+    <Dialog title={t('recipe.dialogTitle', { name: item.name })} onClose={onClose} busy={busy}>
+      <form className="nx-stack nx-gap-16" onSubmit={submit} noValidate>
+        <Field label={t('recipe.searchLabel')} help={full ? t('recipe.full') : undefined}>
+          {(a) => (
+            <div className="nx-search">
+              <Icon name="search" />
+              <input
+                {...a} ref={searchRef} className="nx-input" type="search" placeholder={t('recipe.search')} dir="auto" autoComplete="off"
+                data-autofocus disabled={full} value={query} onChange={(e) => setQuery(e.target.value)}
+              />
+            </div>
+          )}
+        </Field>
+        <p className="nx-label nx-muted" aria-live="polite">
+          {searching ? t('recipe.resultsHead', { q: debounced }) : t('recipe.listHead', { n: rows.length })}
+        </p>
+        <div className="nx-refund-lines" role="region" tabIndex={0} aria-label={searching ? t('recipe.resultsHead', { q: debounced }) : t('recipe.listHead', { n: rows.length })}>
+          {searching && found.state === 'loading' && <p className="nx-pad-22"><Spinner small /></p>}
+          {searching && found.state === 'failed' && (
+            <p className="nx-pad-22 nx-error"><Icon name="alert" size={18} />{t('error.network')} <button type="button" className="nx-text-btn" onClick={() => search(debounced)}>{t('msg.retry')}</button></p>
+          )}
+          {searching && found.state === 'ready' && found.items.length === 0 && <p className="nx-muted nx-pad-22">{t('catalogue.noMatch', { q: debounced })}</p>}
+          {searching && found.state === 'ready' && found.items.map((it) => {
+            const why = reason(it);
+            return (
+              <div key={it.id} className="nx-refund-line">
+                <div className="nx-stack nx-gap-6">
+                  <span className="nx-w600"><Sent>{it.name}</Sent></span>
+                  <span id={`res-${it.id}`} className="nx-mono nx-fs-13 nx-muted">{why ? t(why) : t('recipe.stockLine', { n: formatInt(milliToUnits(it.stockMilli)) })}</span>
+                </div>
+                <button
+                  type="button" className="nx-btn nx-btn--outline nx-btn--compact" aria-disabled={Boolean(why || full) || undefined}
+                  aria-describedby={`res-${it.id}`} onClick={() => !why && !full && add(it)}
+                >
+                  {t('recipe.addBtn')}
+                </button>
+              </div>
+            );
+          })}
+          {!searching && rows.length === 0 && <p className="nx-muted nx-pad-22">{t('recipe.listEmpty')}</p>}
+          {!searching && rows.map((r, i) => {
+            const invalid = (touched || serverBad.length > 0) && bad(r);
+            const errId = `recipe-err-${r.itemId}`;
+            return (
+              <div key={r.itemId} className="nx-refund-line">
+                <div className="nx-stack nx-gap-6">
+                  <span className="nx-w600">
+                    <Sent>{r.name}</Sent>
+                    {!r.active && <> <span className="nx-badge">{t('catalogue.archived')}</span></>}
+                    {r.active && !r.trackStock && <> <span className="nx-badge">{t('catalogue.notTracked')}</span></>}
+                    {r.serialTracked && <> <span className="nx-badge">{t('recipe.noSerials')}</span></>}
+                  </span>
+                  <span className="nx-mono nx-fs-13 nx-muted"><Ltr>{t('recipe.stockLine', { n: formatInt(r.stockQty) })}</Ltr></span>
+                  {invalid && <p id={errId} className="nx-error"><Icon name="alert" size={18} />{t(Number.isNaN(parseAmount(r.text)) ? 'recipe.amountBad' : 'recipe.badLine')}</p>}
+                </div>
+                <div className="nx-row nx-gap-6 nx-no-wrap">
+                  <input
+                    ref={(el) => { inputs.current[r.itemId] = el; }} className="nx-input nx-qty nx-mono nx-latin" inputMode="numeric" dir="ltr"
+                    autoComplete="off" aria-label={t('recipe.amount', { name: r.name })} aria-invalid={invalid || undefined}
+                    aria-describedby={invalid ? errId : undefined} value={r.text}
+                    onChange={(e) => { setServerBad([]); setRows((o) => o.map((x) => (x.itemId === r.itemId ? { ...x, text: e.target.value } : x))); }}
+                  />
+                  <button type="button" className="nx-icon-btn" aria-label={t('recipe.remove', { name: r.name })} title={t('recipe.remove', { name: r.name })} onClick={() => remove(i)}>
+                    <Icon name="close" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <FormError text={error} />
+        <div className="nx-dialog-foot">
+          <CancelButton disabled={busy} />
+          <SubmitButton busy={busy}>{t('recipe.save')}</SubmitButton>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function RecipeCard({ recipe, owner }) {
+  const archived = recipe.some((r) => !r.active);
+  const untracked = recipe.some((r) => !r.trackStock);
+  const serial = recipe.some((r) => r.serialTracked);
+  return (
+    <section className="nx-card nx-card--flush" role="region" tabIndex={0} aria-labelledby="recipe-h">
+      <div className="nx-row nx-spread nx-pad-22">
+        <h2 id="recipe-h" className="nx-label nx-muted">{t('recipe.title')}</h2>
+        <span className="nx-mono nx-fs-13 nx-muted">{t('recipe.count', { n: recipe.length })}</span>
+      </div>
+      {recipe.length === 0 && (
+        <div className="nx-pad-22 nx-stack nx-gap-6">
+          <p className="nx-display nx-fs-18">{t('recipe.emptyTitle')}</p>
+          <p className="nx-fs-13 nx-muted">{t(owner ? 'recipe.emptyOwner' : 'recipe.emptyCashier')}</p>
+        </div>
+      )}
+      {recipe.length > 0 && (
+        <table className="nx-table">
+          <thead>
+            <tr className="nx-label">
+              <th scope="col">{t('recipe.colIngredient')}</th>
+              <th scope="col" className="nx-end">{t('recipe.colPer')}</th>
+              <th scope="col" className="nx-end">{t('item.inStock')}</th>
+              <td aria-hidden="true" />
+            </tr>
+          </thead>
+          <tbody>
+            {recipe.map((r) => (
+              <tr key={r.itemId} className="nx-row-link">
+                <td>
+                  <Link to={`/pos/items/${r.itemId}`} className="nx-w600 nx-clip" title={r.name}><Sent>{r.name}</Sent></Link>
+                  {!r.active && <> <span className="nx-badge">{t('catalogue.archived')}</span></>}
+                  {!r.trackStock && <> <span className="nx-badge">{t('catalogue.notTracked')}</span></>}
+                  {r.serialTracked && <> <span className="nx-badge">{t('recipe.serialBadge')}</span></>}
+                </td>
+                <td className="nx-end nx-nowrap"><Ltr className="nx-mono nx-latin">{formatInt(r.qty)}</Ltr></td>
+                <td className="nx-end nx-nowrap">
+                  {r.trackStock
+                    ? <Ltr className={`nx-mono nx-latin${r.stockQty < 0 ? ' nx-danger' : ''}`}>{formatInt(r.stockQty)}</Ltr>
+                    : <span className="nx-fs-13 nx-muted">{t('catalogue.notTracked')}</span>}
+                </td>
+                <td className="nx-muted"><Icon name="chevron" /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {archived && <p className="nx-fs-13 nx-muted nx-pad-22">{t('recipe.noteArchived')}</p>}
+      {untracked && <p className="nx-fs-13 nx-muted nx-pad-22">{t('recipe.noteUntracked')}</p>}
+      {serial && <p className="nx-fs-13 nx-muted nx-pad-22">{t('recipe.noteSerial')}</p>}
+    </section>
+  );
+}
+
 function changeLabel(m) {
   if (m.kind === 'restock') return t('item.kindRestock');
   if (m.kind === 'adjustment') return t(m.serial ? 'item.kindRemoved' : 'item.kindCount');
-  return m.kind;
+  return t({ sale: 'item.kindSale', refund: 'item.kindRefund', recipe_use: 'item.kindRecipe' }[m.kind] ?? 'item.kindCount');
 }
 
 export function Item({ id, session }) {
@@ -308,11 +556,13 @@ export function Item({ id, session }) {
     setError(null);
     try {
       const { item } = await api(`/api/pos/items/${id}`);
-      const [{ movements }, serials] = await Promise.all([
-        api(`/api/pos/items/${id}/movements`),
+      const isMenu = item.kind === 'menu_item';
+      const [{ movements }, serials, recipe] = await Promise.all([
+        isMenu ? { movements: [] } : api(`/api/pos/items/${id}/movements`),
         item.serialTracked ? api(`/api/pos/items/${id}/serials`) : null,
+        isMenu ? api(`/api/pos/items/${id}/recipe`).then((d) => d.recipe) : null,
       ]);
-      setData({ item, movements, serials });
+      setData({ item, movements, serials, recipe });
     } catch (err) {
       setError(err);
     }
@@ -345,6 +595,7 @@ export function Item({ id, session }) {
   };
 
   const serial = item.serialTracked;
+  const isMenu = item.kind === 'menu_item';
   const taxRate = item.taxRateBp ?? session.business.taxRateBp;
 
   return (
@@ -354,6 +605,7 @@ export function Item({ id, session }) {
         <div className="nx-stack nx-gap-6">
           <h1 className="nx-display nx-fs-36">
             <Sent>{item.name}</Sent>
+            {isMenu && <> <span className="nx-badge">{t('catalogue.menuMark')}</span></>}
             {serial && <> <span className="nx-badge">{t('catalogue.serials')}</span></>}
             {!item.active && <> <span className="nx-badge">{t('catalogue.archived')}</span></>}
           </h1>
@@ -362,6 +614,7 @@ export function Item({ id, session }) {
       </div>
       {owner && (
         <div className="nx-row nx-gap-12">
+          {isMenu && <button type="button" className="nx-btn" onClick={() => setDialog('recipe')}>{t(data.recipe.length ? 'recipe.edit' : 'recipe.add')}</button>}
           {item.trackStock && !serial && <>
             <button type="button" className="nx-btn" onClick={() => setDialog('in')}>{t('item.stockIn')}</button>
             <button type="button" className="nx-btn nx-btn--outline" onClick={() => setDialog('count')}>{t('item.count')}</button>
@@ -387,9 +640,12 @@ export function Item({ id, session }) {
               <dt>{t('item.barcode')}</dt>
               <dd>{item.barcode ? <Ltr className="nx-mono nx-latin">{item.barcode}</Ltr> : <span className="nx-muted">{t('catalogue.none')}</span>}</dd>
             </div>
+            {(isMenu || session.business.type === 'restaurant') && (
+              <div><dt>{t('item.type')}</dt><dd>{t(isMenu ? 'form.typeMenu' : 'form.typeStock')}</dd></div>
+            )}
             <div>
               <dt>{t('item.stock')}</dt>
-              <dd>{t(serial ? 'item.trackedSerial' : item.trackStock ? 'item.tracked' : 'catalogue.notTracked')}</dd>
+              <dd>{t(isMenu ? 'item.usesRecipe' : serial ? 'item.trackedSerial' : item.trackStock ? 'item.tracked' : 'catalogue.notTracked')}</dd>
             </div>
             {owner && item.trackStock && (
               <div>
@@ -399,7 +655,7 @@ export function Item({ id, session }) {
             )}
           </dl>
         </section>
-        <section className="nx-card nx-stack nx-gap-12" aria-labelledby="stock-h">
+        {isMenu ? <RecipeCard recipe={data.recipe} owner={owner} /> : <section className="nx-card nx-stack nx-gap-12" aria-labelledby="stock-h">
           <div className="nx-row nx-spread nx-gap-12">
             <h2 id="stock-h" className="nx-label nx-muted">{t('item.inStock')}</h2>
             {isLow(item) && <span className="nx-badge nx-badge--low">{t('item.low')}</span>}
@@ -427,9 +683,9 @@ export function Item({ id, session }) {
               )}
             </>
           )}
-        </section>
+        </section>}
       </div>
-      <section className="nx-card nx-stack nx-gap-12" aria-labelledby="history-h">
+      {!isMenu && <section className="nx-card nx-stack nx-gap-12" aria-labelledby="history-h">
         <h2 id="history-h" className="nx-label nx-muted">{t('item.history')}</h2>
         <hr className="nx-rule" />
         {data.movements.length === 0 ? <p className="nx-muted">{t('item.historyEmpty')}</p> : (
@@ -460,14 +716,15 @@ export function Item({ id, session }) {
             </table>
           </div>
         )}
-      </section>
+      </section>}
+      {dialog === 'recipe' && <RecipeDialog item={item} recipe={data.recipe} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); }} />}
       {dialog === 'edit' && (
         <ItemFormDialog
           business={session.business} item={item} onClose={() => setDialog(null)}
           onSaved={(updated) => { setDialog(null); setData({ ...data, item: updated }); if (updated.serialTracked !== item.serialTracked) load(); }}
         />
       )}
-      {dialog && dialog !== 'edit' && <StockDialog mode={dialog} item={item} onClose={() => setDialog(null)} onDone={afterStock} />}
+      {dialog && dialog !== 'edit' && dialog !== 'recipe' && <StockDialog mode={dialog} item={item} onClose={() => setDialog(null)} onDone={afterStock} />}
     </>
   );
 }

@@ -49,7 +49,15 @@ function parseBarcode(v) {
  */
 function parseItem(body, { partial = false } = {}) {
   if (!isPlainObject(body)) return { error: 'Invalid request.' };
-  if (body.kind !== undefined && body.kind !== 'product') return { error: "This item type isn't available yet." };
+  // The kind is fixed at creation (S77): it keeps recipes one level deep.
+  if (partial && body.kind !== undefined) return { error: "An item's type can't be changed." };
+  if (body.kind !== undefined && body.kind !== 'product' && body.kind !== 'menu_item') {
+    return { error: "This item type isn't available yet." };
+  }
+  const menu = body.kind === 'menu_item';
+  if (menu && (body.trackStock === true || body.serialTracked === true)) {
+    return { error: "Menu items don't keep stock. Their recipe does." };
+  }
   const data = {};
 
   if (!partial || body.name !== undefined) {
@@ -99,6 +107,7 @@ function parseItem(body, { partial = false } = {}) {
   if (data.trackStock === false) data.serialTracked = false;
   // No tracking means no stock level to alert on.
   if (data.trackStock === false) data.lowStockQty = null;
+  if (menu) Object.assign(data, { kind: 'menu_item', trackStock: false, serialTracked: false, lowStockQty: null });
 
   if (partial) {
     if (Object.keys(data).length === 0) return { error: 'Nothing to change.' };
@@ -106,7 +115,8 @@ function parseItem(body, { partial = false } = {}) {
   }
   return {
     data: {
-      category: null, taxRateBp: null, barcode: null, trackStock: true, serialTracked: false, lowStockQty: null, ...data,
+      kind: 'product', category: null, taxRateBp: null, barcode: null, trackStock: true, serialTracked: false,
+      lowStockQty: null, ...data,
     },
   };
 }
@@ -127,11 +137,11 @@ function decodeCursor(s) {
 }
 
 /**
- * GET /items query → { archived, q, limit, cursor, barcode } or { error }.
+ * GET /items query → { archived, q, limit, cursor, barcode, kind } or { error }.
  * With barcode the others are ignored (exact lookup for scanner Enter).
  */
 function parseListQuery(query) {
-  const { barcode, q, limit, cursor, archived } = query ?? {};
+  const { barcode, q, limit, cursor, archived, kind } = query ?? {};
   if (barcode !== undefined) {
     const b = typeof barcode === 'string' ? barcode.trim() : '';
     return BARCODE_RE.test(b) ? { barcode: b } : { error: 'Invalid barcode.' };
@@ -153,7 +163,35 @@ function parseListQuery(query) {
     after = decodeCursor(cursor);
     if (!after) return { error: 'Invalid page.' };
   }
-  return { archived: archived === '1', q: text, limit: size, cursor: after, barcode: null };
+  if (kind !== undefined && kind !== 'product' && kind !== 'menu_item') return { error: 'Invalid request.' };
+  return { archived: archived === '1', q: text, limit: size, cursor: after, barcode: null, ...(kind ? { kind } : {}) };
+}
+
+const MAX_RECIPE_LINES = 30;
+const MAX_RECIPE_QTY = 100_000;
+
+/**
+ * PUT /items/:id/recipe body → { ids, qtyMilli } (parallel arrays, ids lowercased) or { error } (S78).
+ * Amounts are whole units; qtyMilli = qty * 1000 stays inside the column CHECK.
+ */
+function parseRecipe(body) {
+  const keys = (o, k) => Object.keys(o).length === k.length && k.every((x) => Object.hasOwn(o, x));
+  if (!isPlainObject(body) || !keys(body, ['lines']) || !Array.isArray(body.lines)) return { error: 'Invalid request.' };
+  if (body.lines.length > MAX_RECIPE_LINES) return { error: 'A recipe can have up to 30 ingredients.' };
+  const ids = [];
+  const qtyMilli = [];
+  for (const l of body.lines) {
+    if (!isPlainObject(l) || !keys(l, ['itemId', 'qty']) || typeof l.itemId !== 'string' || !UUID_RE.test(l.itemId)) {
+      return { error: 'Invalid request.' };
+    }
+    if (!Number.isSafeInteger(l.qty) || l.qty < 1 || l.qty > MAX_RECIPE_QTY) {
+      return { error: 'Each ingredient amount must be a whole number from 1 to 100,000.' };
+    }
+    ids.push(l.itemId.toLowerCase());
+    qtyMilli.push(l.qty * 1000);
+  }
+  if (new Set(ids).size !== ids.length) return { error: 'Invalid request.' };
+  return { ids, qtyMilli };
 }
 
 // q inside ILIKE/LIKE: %, _ and \ match themselves.
@@ -162,5 +200,5 @@ const escapeLike = (s) => s.replace(/[\\%_]/g, '\\$&');
 module.exports = {
   MAX_PRICE_FILS, USERNAME_RE, BARCODE_RE, UUID_RE, PAGE_DEFAULT, PAGE_MAX,
   isPlainObject, cleanText, isTaxBp, parseUsername, parseSpecialty, parseItem,
-  encodeCursor, decodeCursor, parseListQuery, escapeLike,
+  encodeCursor, decodeCursor, parseListQuery, escapeLike, parseRecipe,
 };

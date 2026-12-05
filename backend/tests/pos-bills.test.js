@@ -234,7 +234,7 @@ describe('S28: every refusal writes nothing', () => {
     const lines = over.lines ?? [l];
     return billQueries.pay({
       bid: biz.business.id, billId: crypto.randomUUID(), clientId: crypto.randomUUID(), staffId: till.staff.id, lines,
-      billCap: 500, business: { taxRateBp: 1600, pricesIncludeTax: true },
+      billCap: 500, recipeCap: 300, business: { taxRateBp: 1600, pricesIncludeTax: true },
       totals: { subtotalFils: 1250, taxFils: 172, totalFils: 1250 }, payment: { method: 'card', tenderedFils: null },
       customerSerial: customer.user.serialNumber, emailCopy: false, claimHash: null,
       receipt: { store: { id: 'x', name: 'Mart', category: 'Supermarket', specialty: null }, totalAmount: 1.25, itemStrings: ['A'], lineItems: [{ name: 'A', qty: 1, unitPrice: 1.25 }] },

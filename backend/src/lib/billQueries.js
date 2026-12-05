@@ -16,7 +16,7 @@ const MAX_POINTS = 2147483647;
 const OK = Prisma.sql`EXISTS (SELECT 1 FROM ok)`;
 
 // The catalogue columns the till caches (also the prices_changed rows).
-const CATALOG_COLS = Prisma.sql`id, name, category, barcode, "priceFils", "taxRateBp", "trackStock", "serialTracked", active`;
+const CATALOG_COLS = Prisma.sql`id, name, category, barcode, "priceFils", "taxRateBp", "trackStock", "serialTracked", active, kind`;
 
 const lockBusiness = (bid) => Prisma.sql`
   biz AS (
@@ -43,11 +43,15 @@ function inputCte(lines) {
 
 // The items, serials and flags that pay and open compute alike, from the locked rows.
 // [after] is the CTE the lock order hangs on: biz, or ob in open mode.
+// The recipe ingredients of the sold menu items join the same ordered lock (S73): rec in pay uses the same predicate.
 const itemCte = (bid, after) => Prisma.sql`
     items AS (
       SELECT i.id, i.name, i.active, i."priceFils", i."taxRateBp", i."trackStock", i."serialTracked", i."stockMilli"
         FROM nexus_catalog_items i
-       WHERE i."businessId" = ${bid} AND i.id IN (SELECT "itemId" FROM input)
+       WHERE i."businessId" = ${bid}
+         AND (i.id IN (SELECT "itemId" FROM input)
+              OR i.id IN (SELECT r."stockItemId" FROM nexus_recipe_lines r
+                           WHERE r."businessId" = ${bid} AND r."menuItemId" IN (SELECT "itemId" FROM input WHERE NOT voided)))
          AND (SELECT count(*) FROM ${Prisma.raw(after)}) >= 0
        ORDER BY i.id FOR UPDATE
     ), ser AS (
@@ -77,7 +81,7 @@ const priceChanged = (business, extra = Prisma.sql`false`) => Prisma.sql`
 /**
  * Pay a bill. Returns the flag row { suspended, notActive, billCap, noCustomer, pointsFull,
  * pointsShort, notOpen, approvalPending, approvalExpired, inactiveIds, priceChanged,
- * serialMissing, outOfRange } plus, when written, billRowId, number, billCreatedAt,
+ * serialMissing, outOfRange, recipeTooBig } plus, when written, billRowId, number, billCreatedAt,
  * claimCodeHash, loyaltyEarned and (with a customer) the receipt row columns of RECEIPT_ROW_COLS.
  *
  * Two modes. Phase 17: the lines come in through unnest. Open mode (p.openBillId, Phase 18): the bill was
@@ -174,10 +178,19 @@ function pay(p) {
        FOR UPDATE
     )${acctCte}, earn AS (
       SELECT (${totals.totalFils}::bigint / ("loyaltyEarnPerJd"::bigint * 1000)) * "loyaltyEarnPoints" AS pts FROM biz
+    ), rec AS (
+      SELECT r."menuItemId", r."stockItemId", r."qtyMilli" FROM nexus_recipe_lines r
+       WHERE r."businessId" = ${bid} AND r."menuItemId" IN (SELECT "itemId" FROM input WHERE NOT voided)
+    ), used AS (
+      SELECT x."itemId" AS id, x."qtyMilli"::bigint AS q FROM input x WHERE NOT x.voided
+      UNION ALL
+      SELECT r."stockItemId", x."qtyMilli"::bigint * r."qtyMilli" / 1000
+        FROM input x JOIN rec r ON r."menuItemId" = x."itemId" JOIN items i ON i.id = r."stockItemId"
+       WHERE NOT x.voided AND NOT i."serialTracked"
     ), stockd AS (
-      SELECT i.id, i."stockMilli", sum(x."qtyMilli"::bigint) AS d
-        FROM items i JOIN input x ON x."itemId" = i.id
-       WHERE i."trackStock" AND NOT x.voided
+      SELECT i.id, i."stockMilli", sum(u.q) AS d
+        FROM items i JOIN used u ON u.id = i.id
+       WHERE i."trackStock"
        GROUP BY i.id, i."stockMilli"
     ), chk AS (
       SELECT
@@ -191,12 +204,14 @@ function pay(p) {
         ${INACTIVE_IDS},
         ${priceChanged(p.business, storedChanged)},
         ${SERIAL_MISSING},
-        EXISTS (SELECT 1 FROM stockd WHERE abs("stockMilli"::bigint - d) > ${MAX_STOCK_MILLI}::bigint) AS "outOfRange"
+        EXISTS (SELECT 1 FROM stockd WHERE abs("stockMilli"::bigint - d) > ${MAX_STOCK_MILLI}::bigint) AS "outOfRange",
+        (SELECT count(DISTINCT "stockItemId") FROM rec) > ${p.recipeCap}::int AS "recipeTooBig"
     ), ok AS (
       SELECT 1 AS one FROM chk
        WHERE NOT suspended AND NOT "notActive" AND NOT "billCap" AND NOT "noCustomer" AND NOT "pointsFull"
          AND NOT "notOpen" AND NOT "approvalPending" AND NOT "approvalExpired" AND NOT "pointsShort"
          AND "inactiveIds" IS NULL AND NOT "priceChanged" AND "serialMissing" IS NULL AND NOT "outOfRange"
+         AND NOT "recipeTooBig"
     ), ${nbCte}
     ${customerCtes}
     ${billCte}
@@ -206,6 +221,12 @@ function pay(p) {
         FROM input x JOIN items i ON i.id = x."itemId" JOIN bill ON true
         LEFT JOIN ser s ON s."itemId" = x."itemId" AND s.serial = x.serial
        WHERE NOT x.voided AND i."trackStock" AND ${OK}
+    ), rmv AS (
+      INSERT INTO nexus_stock_movements ("businessId", "itemId", kind, "qtyMilli", "staffId", "billId")
+      SELECT ${bid}, r."stockItemId", 'recipe_use', (-sum(x."qtyMilli"::bigint * r."qtyMilli" / 1000))::int, ${staffId}, ${movedBill}
+        FROM input x JOIN rec r ON r."menuItemId" = x."itemId" JOIN items i ON i.id = r."stockItemId" JOIN bill ON true
+       WHERE NOT x.voided AND i."trackStock" AND NOT i."serialTracked" AND ${OK}
+       GROUP BY r."stockItemId"
     ), up AS (
       UPDATE nexus_catalog_items i SET "stockMilli" = (d."stockMilli" - d.d)::int, "updatedAt" = NOW()
         FROM stockd d JOIN bill ON true WHERE i.id = d.id AND ${OK}

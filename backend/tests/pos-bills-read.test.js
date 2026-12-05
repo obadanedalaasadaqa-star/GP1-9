@@ -193,7 +193,7 @@ test('GET /catalog: every active item; with since, the changed rows including ar
   const all = await get(biz, '/api/pos/catalog');
   expect(all.status).toBe(200);
   expect(all.body.items.map((i) => i.name)).toEqual(['X', 'Y']);
-  expect(Object.keys(all.body.items[0]).sort()).toEqual(['active', 'barcode', 'category', 'id', 'name', 'priceFils', 'serialTracked', 'taxRateBp', 'trackStock']);
+  expect(Object.keys(all.body.items[0]).sort()).toEqual(['active', 'barcode', 'category', 'id', 'kind', 'name', 'priceFils', 'serialTracked', 'taxRateBp', 'trackStock']);
   expect(all.body.at).toEqual(expect.any(String));
   await new Promise((r) => setTimeout(r, 1100));
   const mid = new Date().toISOString();

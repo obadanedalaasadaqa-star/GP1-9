@@ -310,7 +310,7 @@ model StaffCode {
 model CatalogItem {
   id            String   @id @default(uuid())
   businessId    String
-  // 'product' | 'menu_item' | 'service' (only 'product' in Phase 16)
+  // 'product' | 'menu_item' | 'service' ('service' from Phase 21)
   kind          String   @default("product")
   name          String
   category      String?
@@ -350,6 +350,18 @@ model StockMovement {
   createdAt  DateTime @default(now()) @db.Timestamptz(6)
 
   @@map("nexus_stock_movements")
+}
+
+// Phase 20: what one serving of a menu item uses (thousandths). Composite FKs to the items live in SQL only.
+model RecipeLine {
+  businessId  String
+  menuItemId  String
+  stockItemId String
+  qtyMilli    Int
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+
+  @@id([menuItemId, stockItemId])
+  @@map("nexus_recipe_lines")
 }
 
 // Unique ("businessId", serial) in any status; composite FK to the item in SQL.

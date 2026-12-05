@@ -47,14 +47,14 @@ test.each([
   ['an 81-char name', { name: 'x'.repeat(81), priceFils: 1 }],
   ['a barcode with a space', { name: 'A', priceFils: 1, barcode: '12 34' }],
   ['a tax over 100%', { name: 'A', priceFils: 1, taxRateBp: 10001 }],
-  ['kind menu_item', { name: 'A', priceFils: 1, kind: 'menu_item' }],
+  ['kind service', { name: 'A', priceFils: 1, kind: 'service' }],
 ])('400 for %s', async (_label, body) => {
   const res = await post(owner, body);
   expect(res.status).toBe(400);
 });
 
-test('menu_item gives the "not available yet" text', async () => {
-  const res = await post(owner, { name: 'A', priceFils: 1, kind: 'menu_item' });
+test('service gives the "not available yet" text', async () => {
+  const res = await post(owner, { name: 'A', priceFils: 1, kind: 'service' });
   expect(res.body.error).toBe("This item type isn't available yet.");
 });
 

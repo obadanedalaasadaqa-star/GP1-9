@@ -89,7 +89,7 @@ function presentBill(r, { owner }) {
 }
 
 const catalogItem = (r) => ({
-  id: r.id, name: r.name, category: r.category, barcode: r.barcode, priceFils: r.priceFils, taxRateBp: r.taxRateBp,
+  id: r.id, kind: r.kind, name: r.name, category: r.category, barcode: r.barcode, priceFils: r.priceFils, taxRateBp: r.taxRateBp,
   trackStock: r.trackStock, serialTracked: r.serialTracked, active: r.active,
 });
 
@@ -212,7 +212,7 @@ module.exports = function posBillRoutes(limiters, { posCaps, handle, uniqueViola
       unitPriceFils: priced.lines[i].unitPriceFils, taxRateBp: priced.lines[i].taxRateBp,
       lineTotalFils: priced.lines[i].lineTotalFils, voided: l.voided, serial: l.serial,
     }));
-    const common = { bid, billId, clientId: d.clientId, staffId: req.staff.id, lines, billCap: posCaps.bills };
+    const common = { bid, billId, clientId: d.clientId, staffId: req.staff.id, lines, billCap: posCaps.bills, recipeCap: posCaps.recipeIngredientsPerBill };
 
     let row;
     try {
@@ -271,6 +271,7 @@ module.exports = function posBillRoutes(limiters, { posCaps, handle, uniqueViola
         return res.status(409).json({ error: 'Some serial numbers are not in stock.', code: 'serial_not_in_stock', serials: row.serialMissing });
       }
       if (row.outOfRange) return res.status(409).json({ error: 'Stock must stay between -1,000,000 and 1,000,000.', code: 'stock_range' });
+      if (row.recipeTooBig) return res.status(409).json({ error: 'This bill uses too many different ingredients.', code: 'recipe_too_big' });
       if (row.pointsFull) return res.status(409).json({ error: "This customer can't collect any more points.", code: 'points_full' });
       return res.status(409).json({ error: 'This bill could not be saved. Try again.', code: 'refused' });
     }
@@ -363,7 +364,7 @@ module.exports = function posBillRoutes(limiters, { posCaps, handle, uniqueViola
     }
 
     const [row] = await billQueries.pay({
-      bid, billId: rec.id, openBillId: rec.id, clientId: null, staffId: req.staff.id, lines: [], billCap: posCaps.bills,
+      bid, billId: rec.id, openBillId: rec.id, clientId: null, staffId: req.staff.id, lines: [], billCap: posCaps.bills, recipeCap: posCaps.recipeIngredientsPerBill,
       business: { taxRateBp: biz.taxRateBp, pricesIncludeTax: biz.pricesIncludeTax },
       totals: priced, payment: d.payment, emailCopy: d.emailCopy,
       receipt: {
@@ -393,6 +394,7 @@ module.exports = function posBillRoutes(limiters, { posCaps, handle, uniqueViola
         return res.status(409).json({ error: 'Some serial numbers are not in stock.', code: 'serial_not_in_stock', serials: row.serialMissing });
       }
       if (row.outOfRange) return res.status(409).json({ error: 'Stock must stay between -1,000,000 and 1,000,000.', code: 'stock_range' });
+      if (row.recipeTooBig) return res.status(409).json({ error: 'This bill uses too many different ingredients.', code: 'recipe_too_big' });
       if (row.pointsShort) return res.status(409).json({ error: POINTS_SHORT, code: 'points_short' });
       if (row.pointsFull) return res.status(409).json({ error: "This customer can't collect any more points.", code: 'points_full' });
       return res.status(409).json({ error: 'This bill could not be saved. Try again.', code: 'refused' });

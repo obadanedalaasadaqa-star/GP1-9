@@ -15,6 +15,7 @@ import { computeTotals } from '../lib/totals.js';
 import { Dialog, Field, FormError, Ltr, Sent, Spinner, SubmitButton, errorText, isPlainEnter, rich, useToast } from '../ui.jsx';
 import { ReceiptStatus } from './Bills.jsx';
 import { ItemFormDialog } from './Item.jsx';
+import { MenuPanel } from './MenuPanel.jsx';
 import { PrintBill, printNow } from './PrintBill.jsx';
 import { RewardDialog, WaitingPanel } from './Redeem.jsx';
 
@@ -375,6 +376,7 @@ export function Sell({ session }) {
     return cat.all.filter((i) => i.name.toLowerCase().includes(q) || i.category?.toLowerCase().includes(q) || i.barcode?.startsWith(q)).slice(0, 20);
   }, [debounced, cat.all]);
   const showResults = debounced !== '' && debounced === query && ['text', 'barcode'].includes(parseScan(query).kind);
+  const restaurant = business.type === 'restaurant';
   const quick = useMemo(() => cat.all.filter((i) => !i.barcode).slice(0, 40), [cat.all]);
 
   const clearBox = () => { setQuery(''); setDebounced(''); setActive(-1); };
@@ -711,7 +713,13 @@ export function Sell({ session }) {
             <button type="button" className="nx-btn nx-btn--outline nx-btn--compact" onClick={() => cat.reload(false)}>{t('msg.retry')}</button>
           </p>
         )}
-        {quick.length > 0 && !bill.open && (
+        {restaurant && cat.state === 'ready' && !bill.open && (
+          <MenuPanel
+            items={cat.all} owner={owner} onEscape={focusScan}
+            onAdd={(it, keyboard) => { addItem(it); if (!keyboard) focusScan(); }}
+          />
+        )}
+        {!restaurant && quick.length > 0 && !bill.open && (
           <section className="nx-quick" aria-labelledby="quick-h">
             <h2 id="quick-h" className="nx-visually-hidden">{t('sell.quick')}</h2>
             {quick.map((it) => (
@@ -736,7 +744,7 @@ export function Sell({ session }) {
             <div className="nx-lines-empty">
               <Icon name="barcode" size={40} />
               <p className="nx-display nx-fs-18">{t('sell.empty')}</p>
-              <p className="nx-fs-13 nx-muted">{t('sell.emptyHelp')}</p>
+              <p className="nx-fs-13 nx-muted">{t(restaurant ? 'sell.emptyHelpMenu' : 'sell.emptyHelp')}</p>
             </div>
           ) : (
             <ul className="nx-lines-list" ref={listRef} onKeyDown={onListKey}>
@@ -827,8 +835,10 @@ export function Sell({ session }) {
           <p className="nx-label nx-muted">{t('sell.total')}</p>
           <Ltr className="nx-display nx-fs-36 nx-latin nx-nowrap">{formatFils(totals.totalFils)}</Ltr>
         </div>
-        <button type="button" className="nx-btn nx-btn--block" disabled={!payable || (!!bill.open && !approved)} onClick={() => { setPayError(null); setDialog('pay'); }}>{t('sell.pay')}</button>
-        {!bill.open && <button type="button" className="nx-btn nx-btn--outline nx-btn--compact nx-btn--block" disabled={bill.lines.length === 0} onClick={() => setDialog('cancel')}>{t('sell.cancelBill')}</button>}
+        <div className="nx-stack nx-gap-8 nx-sell-pay">
+          <button type="button" className="nx-btn nx-btn--block" disabled={!payable || (!!bill.open && !approved)} onClick={() => { setPayError(null); setDialog('pay'); }}>{t('sell.pay')}</button>
+          {!bill.open && <button type="button" className="nx-btn nx-btn--outline nx-btn--compact nx-btn--block" disabled={bill.lines.length === 0} onClick={() => setDialog('cancel')}>{t('sell.cancelBill')}</button>}
+        </div>
       </aside>
       </div>
       <div role="status" aria-live="polite" className="nx-visually-hidden">{live}</div>

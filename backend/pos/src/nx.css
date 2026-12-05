@@ -184,7 +184,7 @@ textarea.nx-input { resize: block; min-block-size: 0; }
   border: 2px solid var(--nx-line); padding-inline: var(--nx-s16); font-size: var(--nx-fs-14); font-weight: 700;
   background: transparent; cursor: pointer; transition: transform 90ms;
 }
-.nx-chip[aria-pressed="true"], .nx-chip:has(input:checked) { background: var(--nx-text); color: var(--nx-bg); }
+.nx-chip[aria-pressed="true"], .nx-chip[aria-selected="true"], .nx-chip:has(input:checked) { background: var(--nx-text); color: var(--nx-bg); }
 .nx-chip:has(input:focus-visible) { outline: 2.5px solid var(--nx-accent); outline-offset: 2px; }
 .nx-dot { inline-size: 12px; block-size: 12px; border-radius: 999px; border: 1.5px solid var(--nx-line); flex: none; }
 .nx-dot--Supermarket { background: var(--nx-cat-supermarket); } .nx-dot--Food { background: var(--nx-cat-food); }
@@ -321,12 +321,12 @@ dialog.nx-dialog::backdrop { background: var(--nx-backdrop); }
 .nx-admin-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--nx-s12); padding: var(--nx-s12) var(--nx-s20); border-block-end: 2px solid var(--nx-line); }
 
 @media (prefers-reduced-motion: reduce) {
-  .nx-btn, .nx-chip, .nx-row-link { transition: none; }
-  .nx-btn:active, .nx-chip:active, .nx-row-link:active { transform: none !important; }
+  .nx-btn, .nx-chip, .nx-row-link, .nx-tile { transition: none; }
+  .nx-btn:active, .nx-chip:active, .nx-row-link:active, .nx-tile:active { transform: none !important; }
   .nx-spin { animation: none; }
 }
 @media (forced-colors: active) {
-  .nx-nav a[aria-current="page"], .nx-segment > label:has(input:checked), .nx-segment > [aria-pressed="true"] { border: 2px solid Highlight; }
+  .nx-nav a[aria-current="page"], .nx-segment > label:has(input:checked), .nx-segment > [aria-pressed="true"], .nx-chip[aria-selected="true"] { border: 2px solid Highlight; }
 }
 
 /* Sell (Phase 17, design §2): existing tokens only */
@@ -357,6 +357,23 @@ dialog.nx-dialog::backdrop { background: var(--nx-backdrop); }
 .nx-results-none { padding: var(--nx-s12) var(--nx-s14); }
 .nx-quick { display: flex; gap: var(--nx-s8); overflow-x: auto; scroll-snap-type: x proximity; padding-block-end: var(--nx-s4); }
 .nx-quick .nx-chip { flex: none; scroll-snap-align: start; min-block-size: 44px; }
+/* Phase 20: the restaurant menu panel (design §8) */
+.nx-menu { display: flex; flex-direction: column; gap: var(--nx-s8); }
+.nx-menu-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--nx-s8);
+  max-block-size: 24dvh; overflow-y: auto; overscroll-behavior: contain;
+}
+.nx-tile {
+  display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; gap: var(--nx-s4);
+  min-block-size: 72px; padding: 10px var(--nx-s12); border-radius: 14px; border: 2px solid var(--nx-line);
+  background: var(--nx-card); color: var(--nx-text); font-size: var(--nx-fs-14); font-weight: 700; text-align: start;
+  cursor: pointer; transition: transform 90ms;
+}
+.nx-tile:hover { background: var(--nx-bg); }
+.nx-tile:active { transform: translateY(1px) scale(0.975); }
+.nx-tile:focus-visible { outline: 2.5px solid var(--nx-accent); outline-offset: -2.5px; }
+.nx-tile-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.nx-tab-label { max-inline-size: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 899px) { .nx-quick { flex-wrap: wrap; max-block-size: 100px; overflow-y: auto; } }
 .nx-scan-cam { padding: 0; overflow: hidden; }
 .nx-scan-view { position: relative; block-size: 180px; background: var(--nx-ink); }
@@ -427,6 +444,7 @@ dialog.nx-dialog::backdrop { background: var(--nx-backdrop); }
 .nx-wait { display: grid; grid-template-columns: auto 1fr auto; gap: var(--nx-s12); align-items: start; padding: var(--nx-s16); }
 .nx-wait-end { align-items: flex-end; }
 .nx-sell-aside { overflow-y: auto; max-block-size: 100%; gap: var(--nx-s8); padding-block: var(--nx-s12); } /* tighter so a customer plus one message still shows Pay and Cancel bill at 1024x640 */
+.nx-sell-pay { position: sticky; inset-block-end: 0; background: var(--nx-card); padding-block-start: var(--nx-s8); } /* Pay and Cancel bill stay on screen; the customer and total scroll under */
 
 /* Phase 19: single-line names in tables, and the refund dialog's line list */
 .nx-clip { display: block; max-inline-size: 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
