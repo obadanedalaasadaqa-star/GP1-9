@@ -47,15 +47,75 @@ test.each([
   ['an 81-char name', { name: 'x'.repeat(81), priceFils: 1 }],
   ['a barcode with a space', { name: 'A', priceFils: 1, barcode: '12 34' }],
   ['a tax over 100%', { name: 'A', priceFils: 1, taxRateBp: 10001 }],
-  ['kind service', { name: 'A', priceFils: 1, kind: 'service' }],
+  ['kind gift', { name: 'A', priceFils: 1, kind: 'gift' }],
 ])('400 for %s', async (_label, body) => {
   const res = await post(owner, body);
   expect(res.status).toBe(400);
 });
 
-test('service gives the "not available yet" text', async () => {
-  const res = await post(owner, { name: 'A', priceFils: 1, kind: 'service' });
-  expect(res.body.error).toBe("This item type isn't available yet.");
+const SVC = "Services don't keep stock.";
+const svc = (body = {}) => post(owner, { name: `Labour ${P.uniq()}`, priceFils: 5000, kind: 'service', ...body });
+
+test('POST service → 201 with no stock; stock fields are refused (S83)', async () => {
+  const res = await svc({ category: 'Labour' });
+  expect(res.status).toBe(201);
+  expect(res.body.item).toMatchObject({ kind: 'service', trackStock: false, serialTracked: false, stockMilli: 0 });
+  for (const f of ['trackStock', 'serialTracked']) {
+    const bad = await svc({ [f]: true });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error).toBe(SVC);
+  }
+});
+
+test('PATCH a service: stock settings → 400 and nothing changes; price, name, archive → 200 (S84)', async () => {
+  const item = (await svc()).body.item;
+  for (const body of [{ trackStock: true }, { serialTracked: true }, { lowStockQty: 5 }]) {
+    const res = await patch(owner, item.id, body);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe(SVC);
+  }
+  const mixed = await patch(owner, item.id, { name: 'X', trackStock: true });
+  expect(mixed.status).toBe(400);
+  const row = (await request(app).get(`/api/pos/items/${item.id}`).set(P.bearer(owner.token))).body.item;
+  expect(row.name).toBe(item.name);
+  expect(row.lowStockQty).toBeNull();
+  const ok = await patch(owner, item.id, { priceFils: 6000, name: 'Labour 2', active: false });
+  expect(ok.status).toBe(200);
+  expect(ok.body.item).toMatchObject({ priceFils: 6000, name: 'Labour 2', active: false, kind: 'service' });
+});
+
+test('PATCH lowStockQty: menu item → 400 menu text; tracked product → 200', async () => {
+  const menu = await P.addItem(app, owner, { kind: 'menu_item' });
+  const res = await patch(owner, menu.id, { lowStockQty: 5 });
+  expect(res.status).toBe(400);
+  expect(res.body.error).toBe("Menu items don't keep stock. Their recipe does.");
+  const prod = await P.addItem(app, owner);
+  expect((await patch(owner, prod.id, { lowStockQty: 5 })).body.item.lowStockQty).toBe(5);
+});
+
+test('another business gets the same 404 for a service as for a malformed id (S84)', async () => {
+  const item = (await svc()).body.item;
+  const other = await P.ownerReady(app);
+  const foreign = await patch(other, item.id, { trackStock: true });
+  const bad = await patch(other, 'not-a-uuid', { trackStock: true });
+  expect(foreign.status).toBe(404);
+  expect(foreign.body).toEqual(bad.body);
+});
+
+test('GET /items?kind=service lists only services; a cashier cannot create one', async () => {
+  const o = await P.ownerReady(app);
+  await P.addItem(app, o);
+  const s = (await post(o, { name: 'Wash', priceFils: 3000, kind: 'service' })).body.item;
+  const list = await request(app).get('/api/pos/items').set(P.bearer(o.token)).query({ kind: 'service' });
+  expect(list.body.items.map((i) => i.id)).toEqual([s.id]);
+  const cashier = await P.addCashier(app, o);
+  expect((await post(cashier, { name: 'W', priceFils: 1, kind: 'service' })).status).toBe(403);
+});
+
+test('DB rule: a service can never be set to track stock', async () => {
+  const item = (await svc()).body.item;
+  await expect(prisma.$executeRaw`UPDATE nexus_catalog_items SET "trackStock" = true WHERE id = ${item.id}`)
+    .rejects.toThrow(/nexus_catalog_items_service_stock_check/);
 });
 
 test('the same barcode twice in one business → 409; in another business → 201', async () => {

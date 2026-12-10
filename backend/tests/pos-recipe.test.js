@@ -111,6 +111,17 @@ test('refusals: not a menu item, bad ingredients, one 404 (S76)', async () => {
   expect(await prisma.$queryRaw`SELECT 1 FROM nexus_recipe_lines WHERE "menuItemId" = ${burger.id}`).toHaveLength(0);
 });
 
+test('a service has no recipe and is never an ingredient (S85)', async () => {
+  const svc = await P.addItem(app, owner, { name: 'Labour', priceFils: 5000, kind: 'service' });
+  const own = await put(owner, svc.id, lines([bun, 1]));
+  expect(own.status).toBe(409);
+  expect(own.body.code).toBe('not_menu_item');
+  const asIngredient = await put(owner, burger.id, lines([svc, 1]));
+  expect(asIngredient.status).toBe(409);
+  expect(asIngredient.body).toMatchObject({ code: 'bad_ingredient', itemIds: [svc.id] });
+  expect((await get(owner, svc.id)).body.recipe).toEqual([]);
+});
+
 test('400 for bad bodies', async () => {
   const id = bun.id;
   const bodies = [

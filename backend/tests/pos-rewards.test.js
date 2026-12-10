@@ -71,3 +71,11 @@ test('the earn rule is set through PATCH /business and shows in /me', async () =
   expect((await patch({ loyaltyEarnPerJd: 0 })).status).toBe(400);
   expect((await patch({ loyaltyEarnPoints: 0 })).body.business.loyaltyEarnPoints).toBe(0);
 });
+
+test('a reward can be a free service (Phase 21)', async () => {
+  const shop = await L.shop(app);
+  const svc = await P.addItem(app, shop.biz, { name: 'Car wash', priceFils: 3000, kind: 'service' });
+  const res = await post(shop.biz, { kind: 'item', pointsCost: 50, itemId: svc.id });
+  expect(res.status).toBe(201);
+  expect(res.body.reward.item).toMatchObject({ id: svc.id, name: 'Car wash' });
+});

@@ -230,7 +230,7 @@ const EXACT = {
   'Staff member not found.': 'لم يُعثر على هذا الشخص في فريق العمل.',
   "The owner can't be changed here.": 'لا يمكن تعديل حساب المالك من هنا.',
   'Item not found.': 'لم يُعثر على الصنف.',
-  "This item type isn't available yet.": 'هذا النوع من الأصناف غير متاح بعد.',
+  "Services don't keep stock.": 'الخدمات لا تحتفظ بمخزون.',
   'Item name must be 1 to 80 characters.': 'يلزم أن يكون اسم الصنف من 1 إلى 80 حرفًا.',
   'Shelf group must be up to 40 characters.': 'يلزم ألا تتجاوز المجموعة 40 حرفًا.',
   'Price must be between 0 and 100,000 JD.': 'يلزم أن يكون السعر بين 0 و100,000 د.أ.',

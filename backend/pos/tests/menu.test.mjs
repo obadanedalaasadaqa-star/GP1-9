@@ -15,3 +15,10 @@ test('drops products and inactive items; nothing left is an empty list', () => {
   const s = menuSections([it('A', 'X', { kind: 'product' }), it('B', 'X', { active: false }), { id: 'c', name: 'C', active: true }], 'en');
   assert.deepEqual(s, []);
 });
+
+test('kind service lists only active services, grouped; the default is menu items', () => {
+  const list = [it('Labour', 'Labour', { kind: 'service' }), it('Wash', null, { kind: 'service' }), it('Gone', 'Labour', { kind: 'service', active: false }), it('Burger', 'Burgers')];
+  const s = menuSections(list, 'en', 'service');
+  assert.deepEqual(s.map((x) => [x.name, x.items.map((i) => i.name)]), [['Labour', ['Labour']], [null, ['Wash']]]);
+  assert.deepEqual(menuSections(list, 'en').map((x) => x.name), ['Burgers']);
+});

@@ -16,6 +16,7 @@ const PAGE = 50;
 
 export function StockCell({ item }) {
   if (item.kind === 'menu_item') return <span className="nx-badge">{t('catalogue.menuMark')}</span>;
+  if (item.kind === 'service') return <span className="nx-badge">{t('catalogue.serviceMark')}</span>;
   if (!item.trackStock) return <span className="nx-fs-13 nx-muted">{t('catalogue.notTracked')}</span>;
   const units = milliToUnits(item.stockMilli);
   return <Ltr className={`nx-mono nx-latin${units < 0 ? ' nx-danger' : ''}`}>{formatInt(units)}</Ltr>;

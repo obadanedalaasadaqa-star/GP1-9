@@ -455,7 +455,7 @@ module.exports = function posRoutes(limiters, { caps } = {}) {
     const guard = Prisma.sql`${d.trackStock === undefined ? Prisma.empty
       : Prisma.sql` AND ("stockMilli" = 0 OR "trackStock" = ${d.trackStock}::boolean)`}${d.serialTracked === undefined
       ? Prisma.empty : Prisma.sql` AND ("stockMilli" = 0 OR "serialTracked" = ${d.serialTracked}::boolean)`}${d.trackStock === true
-      || d.serialTracked === true ? Prisma.sql` AND kind = 'product'` : Prisma.empty}`;
+      || d.serialTracked === true || (d.lowStockQty ?? null) !== null ? Prisma.sql` AND kind = 'product'` : Prisma.empty}`;
     const bid = req.staff.businessId;
     let rows;
     try {
@@ -472,6 +472,7 @@ module.exports = function posRoutes(limiters, { caps } = {}) {
     if (rows[0]) return res.json({ item: safeItem(rows[0]) });
     const found = await prisma.$queryRaw`SELECT kind FROM nexus_catalog_items WHERE id = ${id} AND "businessId" = ${bid}`;
     if (found[0]?.kind === 'menu_item') return res.status(400).json({ error: "Menu items don't keep stock. Their recipe does." });
+    if (found[0]?.kind === 'service') return res.status(400).json({ error: "Services don't keep stock." });
     if (found.length) return res.status(409).json({ error: 'Stock tracking can only change when stock is 0.' });
     res.status(404).json({ error: 'Item not found.' });
   }));

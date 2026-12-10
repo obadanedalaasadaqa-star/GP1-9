@@ -74,6 +74,19 @@ test('the wrong body for the item → 400; stock on an untracked item → 400', 
   expect((await ledgerSum(plain.id)).n + (await ledgerSum(serial.id)).n + (await ledgerSum(untracked.id)).n).toBe(0);
 });
 
+test('a service refuses all four stock modes (S85)', async () => {
+  const svc = await P.addItem(app, owner, { kind: 'service' });
+  for (const body of [
+    { kind: 'restock', qty: 1 }, { kind: 'adjustment', countedQty: 3 },
+    { kind: 'restock', serials: ['S-1'] }, { kind: 'adjustment', removeSerials: ['S-1'] },
+  ]) {
+    const res = await stock(owner, svc.id, body);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe("This kind of stock change doesn't fit this item.");
+  }
+  expect(await ledgerSum(svc.id)).toEqual({ s: 0, n: 0 });
+});
+
 test.each([
   ['201 serials', { kind: 'restock', serials: Array.from({ length: 201 }, (_, i) => `B-${i}`) }],
   ['qty 100,001', { kind: 'restock', qty: 100_001 }],

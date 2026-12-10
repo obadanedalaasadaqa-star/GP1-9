@@ -43,6 +43,8 @@ function parseBarcode(v) {
   return BARCODE_RE.test(b) ? b : undefined;
 }
 
+const KINDS = ['product', 'menu_item', 'service'];
+
 /**
  * The item body for POST (partial: false) or PATCH (partial: true) /items.
  * { data } or { error }. Unknown fields are ignored.
@@ -51,12 +53,14 @@ function parseItem(body, { partial = false } = {}) {
   if (!isPlainObject(body)) return { error: 'Invalid request.' };
   // The kind is fixed at creation (S77): it keeps recipes one level deep.
   if (partial && body.kind !== undefined) return { error: "An item's type can't be changed." };
-  if (body.kind !== undefined && body.kind !== 'product' && body.kind !== 'menu_item') {
-    return { error: "This item type isn't available yet." };
-  }
+  if (body.kind !== undefined && !KINDS.includes(body.kind)) return { error: 'Invalid request.' };
   const menu = body.kind === 'menu_item';
+  const service = body.kind === 'service';
   if (menu && (body.trackStock === true || body.serialTracked === true)) {
     return { error: "Menu items don't keep stock. Their recipe does." };
+  }
+  if (service && (body.trackStock === true || body.serialTracked === true)) {
+    return { error: "Services don't keep stock." };
   }
   const data = {};
 
@@ -108,6 +112,7 @@ function parseItem(body, { partial = false } = {}) {
   // No tracking means no stock level to alert on.
   if (data.trackStock === false) data.lowStockQty = null;
   if (menu) Object.assign(data, { kind: 'menu_item', trackStock: false, serialTracked: false, lowStockQty: null });
+  if (service) Object.assign(data, { kind: 'service', trackStock: false, serialTracked: false, lowStockQty: null });
 
   if (partial) {
     if (Object.keys(data).length === 0) return { error: 'Nothing to change.' };
@@ -163,7 +168,7 @@ function parseListQuery(query) {
     after = decodeCursor(cursor);
     if (!after) return { error: 'Invalid page.' };
   }
-  if (kind !== undefined && kind !== 'product' && kind !== 'menu_item') return { error: 'Invalid request.' };
+  if (kind !== undefined && !KINDS.includes(kind)) return { error: 'Invalid request.' };
   return { archived: archived === '1', q: text, limit: size, cursor: after, barcode: null, ...(kind ? { kind } : {}) };
 }
 

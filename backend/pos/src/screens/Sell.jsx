@@ -377,6 +377,7 @@ export function Sell({ session }) {
   }, [debounced, cat.all]);
   const showResults = debounced !== '' && debounced === query && ['text', 'barcode'].includes(parseScan(query).kind);
   const restaurant = business.type === 'restaurant';
+  const services = business.type === 'services';
   const quick = useMemo(() => cat.all.filter((i) => !i.barcode).slice(0, 40), [cat.all]);
 
   const clearBox = () => { setQuery(''); setDebounced(''); setActive(-1); };
@@ -713,13 +714,13 @@ export function Sell({ session }) {
             <button type="button" className="nx-btn nx-btn--outline nx-btn--compact" onClick={() => cat.reload(false)}>{t('msg.retry')}</button>
           </p>
         )}
-        {restaurant && cat.state === 'ready' && !bill.open && (
+        {(restaurant || services) && cat.state === 'ready' && !bill.open && (
           <MenuPanel
-            items={cat.all} owner={owner} onEscape={focusScan}
+            kind={services ? 'service' : 'menu_item'} items={cat.all} owner={owner} onEscape={focusScan}
             onAdd={(it, keyboard) => { addItem(it); if (!keyboard) focusScan(); }}
           />
         )}
-        {!restaurant && quick.length > 0 && !bill.open && (
+        {!restaurant && !services && quick.length > 0 && !bill.open && (
           <section className="nx-quick" aria-labelledby="quick-h">
             <h2 id="quick-h" className="nx-visually-hidden">{t('sell.quick')}</h2>
             {quick.map((it) => (
@@ -744,7 +745,7 @@ export function Sell({ session }) {
             <div className="nx-lines-empty">
               <Icon name="barcode" size={40} />
               <p className="nx-display nx-fs-18">{t('sell.empty')}</p>
-              <p className="nx-fs-13 nx-muted">{t(restaurant ? 'sell.emptyHelpMenu' : 'sell.emptyHelp')}</p>
+              <p className="nx-fs-13 nx-muted">{t(restaurant ? 'sell.emptyHelpMenu' : services ? 'sell.emptyHelpServices' : 'sell.emptyHelp')}</p>
             </div>
           ) : (
             <ul className="nx-lines-list" ref={listRef} onKeyDown={onListKey}>

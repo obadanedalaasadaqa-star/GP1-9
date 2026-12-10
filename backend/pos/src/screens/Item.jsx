@@ -59,6 +59,9 @@ const parseLevel = (text) => {
   return /^\d{1,7}$/.test(s) && Number(s) <= 1_000_000 ? Number(s) : NaN;
 };
 
+// The no-stock kind a business type can add from the form's Type picker.
+const NO_STOCK_KIND = { restaurant: 'menu_item', services: 'service' };
+
 export function ItemFormDialog({ business, item, initial, onClose, onSaved }) {
   const toast = useToast();
   const [f, setF] = useState(() => ({
@@ -72,10 +75,13 @@ export function ItemFormDialog({ business, item, initial, onClose, onSaved }) {
     serialTracked: item?.serialTracked ?? false,
     low: item?.lowStockQty != null ? String(item.lowStockQty) : '',
     // A scanned barcode is a packaged product, so Sell's "Add item" starts as a stock item.
-    kind: item?.kind ?? (business.type === 'restaurant' && !initial?.barcode ? 'menu_item' : 'product'),
+    kind: (item?.kind ?? (!initial?.barcode && NO_STOCK_KIND[business.type])) || 'product',
   }));
   const menu = f.kind === 'menu_item';
-  const pickType = !item && business.type === 'restaurant';
+  const service = f.kind === 'service';
+  const noStock = menu || service;
+  const noStockKind = NO_STOCK_KIND[business.type];
+  const pickType = !item && !!noStockKind;
   const [lowTouched, setLowTouched] = useState(false);
   const [barcodeNote, setBarcodeNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -87,7 +93,7 @@ export function ItemFormDialog({ business, item, initial, onClose, onSaved }) {
   const submit = async (e) => {
     e.preventDefault();
     if (busy) return;
-    const tracked = !menu && (f.trackStock || f.serialTracked);
+    const tracked = !noStock && (f.trackStock || f.serialTracked);
     const level = tracked ? parseLevel(f.low) : null;
     if (Number.isNaN(level)) return setLowTouched(true);
     const body = {
@@ -98,8 +104,8 @@ export function ItemFormDialog({ business, item, initial, onClose, onSaved }) {
       barcode: toLatinDigits(f.barcode).trim() || null,
     };
     if (pickType) body.kind = f.kind;
-    if (!menu) body.lowStockQty = level;
-    if (!menu && !locked) {
+    if (!noStock) body.lowStockQty = level;
+    if (!noStock && !locked) {
       body.serialTracked = f.serialTracked;
       body.trackStock = f.trackStock || f.serialTracked;
     }
@@ -132,20 +138,25 @@ export function ItemFormDialog({ business, item, initial, onClose, onSaved }) {
           <fieldset className="nx-stack nx-gap-6">
             <legend className="nx-field-label">{t('form.type')}</legend>
             <div className="nx-segment nx-w-440">
-              {['menu_item', 'product'].map((k) => (
+              {[noStockKind, 'product'].map((k) => (
                 <label key={k}>
                   <input className="nx-visually-hidden" type="radio" name="kind" value={k} checked={f.kind === k} onChange={() => setF((o) => ({ ...o, kind: k }))} />
-                  {t(k === 'menu_item' ? 'form.typeMenu' : 'form.typeStock')}
+                  {t(k === 'menu_item' ? 'form.typeMenu' : k === 'service' ? 'form.typeService' : 'form.typeStock')}
                 </label>
               ))}
             </div>
-            <p className="nx-help" aria-live="polite">{t(menu ? 'form.typeMenuHelp' : 'form.typeStockHelp')}</p>
+            <p className="nx-help" aria-live="polite">
+              {t(menu ? 'form.typeMenuHelp' : service ? 'form.typeServiceHelp' : noStockKind === 'service' ? 'form.typeStockHelpServices' : 'form.typeStockHelp')}
+            </p>
           </fieldset>
         )}
         <Field label={t('form.name')}>
           {(a) => <input {...a} className="nx-input" name="name" required maxLength={80} dir="auto" autoComplete="off" autoFocus value={f.name} onChange={set('name')} />}
         </Field>
-        <Field label={t(menu ? 'form.section' : 'form.group')} help={t(menu ? 'form.sectionHelp' : 'form.groupHelp')} optional>
+        <Field
+          label={t(menu ? 'form.section' : service ? 'form.serviceGroup' : 'form.group')}
+          help={t(menu ? 'form.sectionHelp' : service ? 'form.serviceGroupHelp' : 'form.groupHelp')} optional
+        >
           {(a) => <input {...a} className="nx-input" name="category" maxLength={40} dir="auto" autoComplete="off" value={f.category} onChange={set('category')} />}
         </Field>
         <Field label={t('form.price')} help={t('form.priceHelp')}>
@@ -185,7 +196,7 @@ export function ItemFormDialog({ business, item, initial, onClose, onSaved }) {
             />
           )}
         </Field>
-        {!menu && <div className="nx-stack">
+        {!noStock && <div className="nx-stack">
           <label className="nx-check-row">
             <input ref={nextRef} type="checkbox" name="trackStock" disabled={locked} checked={f.trackStock || f.serialTracked} onChange={set('trackStock')} />
             {t('form.trackStock')}
@@ -196,7 +207,7 @@ export function ItemFormDialog({ business, item, initial, onClose, onSaved }) {
           </label>
           {locked && <p className="nx-help">{t('form.trackLocked')}</p>}
         </div>}
-        {!menu && (f.trackStock || f.serialTracked) && (
+        {!noStock && (f.trackStock || f.serialTracked) && (
           <Field label={t('form.lowStock')} help={t('form.lowStockHelp')} error={lowTouched && Number.isNaN(parseLevel(f.low)) ? t('form.lowStockBad') : null} optional>
             {(a) => (
               <input
@@ -558,7 +569,7 @@ export function Item({ id, session }) {
       const { item } = await api(`/api/pos/items/${id}`);
       const isMenu = item.kind === 'menu_item';
       const [{ movements }, serials, recipe] = await Promise.all([
-        isMenu ? { movements: [] } : api(`/api/pos/items/${id}/movements`),
+        item.kind !== 'product' ? { movements: [] } : api(`/api/pos/items/${id}/movements`),
         item.serialTracked ? api(`/api/pos/items/${id}/serials`) : null,
         isMenu ? api(`/api/pos/items/${id}/recipe`).then((d) => d.recipe) : null,
       ]);
@@ -596,6 +607,7 @@ export function Item({ id, session }) {
 
   const serial = item.serialTracked;
   const isMenu = item.kind === 'menu_item';
+  const isService = item.kind === 'service';
   const taxRate = item.taxRateBp ?? session.business.taxRateBp;
 
   return (
@@ -606,6 +618,7 @@ export function Item({ id, session }) {
           <h1 className="nx-display nx-fs-36">
             <Sent>{item.name}</Sent>
             {isMenu && <> <span className="nx-badge">{t('catalogue.menuMark')}</span></>}
+            {isService && <> <span className="nx-badge">{t('catalogue.serviceMark')}</span></>}
             {serial && <> <span className="nx-badge">{t('catalogue.serials')}</span></>}
             {!item.active && <> <span className="nx-badge">{t('catalogue.archived')}</span></>}
           </h1>
@@ -623,7 +636,7 @@ export function Item({ id, session }) {
             <button type="button" className="nx-btn" onClick={() => setDialog('add')}>{t('item.addSerials')}</button>
             <button type="button" className="nx-btn nx-btn--outline" onClick={() => setDialog('remove')}>{t('item.removeSerials')}</button>
           </>}
-          <button type="button" className="nx-btn nx-btn--outline" onClick={() => setDialog('edit')}>{t('item.edit')}</button>
+          <button type="button" className={`nx-btn${isService ? '' : ' nx-btn--outline'}`} onClick={() => setDialog('edit')}>{t('item.edit')}</button>
           <button type="button" className="nx-btn nx-btn--outline" onClick={archive}>{t(item.active ? 'item.archive' : 'item.restore')}</button>
         </div>
       )}
@@ -640,12 +653,12 @@ export function Item({ id, session }) {
               <dt>{t('item.barcode')}</dt>
               <dd>{item.barcode ? <Ltr className="nx-mono nx-latin">{item.barcode}</Ltr> : <span className="nx-muted">{t('catalogue.none')}</span>}</dd>
             </div>
-            {(isMenu || session.business.type === 'restaurant') && (
-              <div><dt>{t('item.type')}</dt><dd>{t(isMenu ? 'form.typeMenu' : 'form.typeStock')}</dd></div>
+            {(isMenu || isService || ['restaurant', 'services'].includes(session.business.type)) && (
+              <div><dt>{t('item.type')}</dt><dd>{t(isMenu ? 'form.typeMenu' : isService ? 'form.typeService' : 'form.typeStock')}</dd></div>
             )}
             <div>
               <dt>{t('item.stock')}</dt>
-              <dd>{t(isMenu ? 'item.usesRecipe' : serial ? 'item.trackedSerial' : item.trackStock ? 'item.tracked' : 'catalogue.notTracked')}</dd>
+              <dd>{t(isMenu ? 'item.usesRecipe' : isService ? 'item.noStockService' : serial ? 'item.trackedSerial' : item.trackStock ? 'item.tracked' : 'catalogue.notTracked')}</dd>
             </div>
             {owner && item.trackStock && (
               <div>
@@ -655,7 +668,7 @@ export function Item({ id, session }) {
             )}
           </dl>
         </section>
-        {isMenu ? <RecipeCard recipe={data.recipe} owner={owner} /> : <section className="nx-card nx-stack nx-gap-12" aria-labelledby="stock-h">
+        {isService ? null : isMenu ? <RecipeCard recipe={data.recipe} owner={owner} /> : <section className="nx-card nx-stack nx-gap-12" aria-labelledby="stock-h">
           <div className="nx-row nx-spread nx-gap-12">
             <h2 id="stock-h" className="nx-label nx-muted">{t('item.inStock')}</h2>
             {isLow(item) && <span className="nx-badge nx-badge--low">{t('item.low')}</span>}
@@ -685,7 +698,7 @@ export function Item({ id, session }) {
           )}
         </section>}
       </div>
-      {!isMenu && <section className="nx-card nx-stack nx-gap-12" aria-labelledby="history-h">
+      {!isMenu && !isService && <section className="nx-card nx-stack nx-gap-12" aria-labelledby="history-h">
         <h2 id="history-h" className="nx-label nx-muted">{t('item.history')}</h2>
         <hr className="nx-rule" />
         {data.movements.length === 0 ? <p className="nx-muted">{t('item.historyEmpty')}</p> : (

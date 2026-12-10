@@ -824,6 +824,19 @@ async function ensurePosSchema() {
       END IF;
     END $$;
   `);
+  // A service never holds stock. Same guarded pattern as the menu CHECK above.
+  await prisma.$executeRawUnsafe(`
+    DO $$
+    BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                      WHERE conname = 'nexus_catalog_items_service_stock_check'
+                        AND conrelid = 'nexus_catalog_items'::regclass) THEN
+        UPDATE nexus_catalog_items SET "trackStock" = false WHERE kind = 'service' AND "trackStock";
+        ALTER TABLE nexus_catalog_items
+          ADD CONSTRAINT nexus_catalog_items_service_stock_check CHECK (kind <> 'service' OR NOT "trackStock");
+      END IF;
+    END $$;
+  `);
   console.log('   DB: POS tables ready');
 }
 

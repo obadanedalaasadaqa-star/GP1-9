@@ -27,7 +27,7 @@ describe('parseItem', () => {
     expect(parseItem({ name: 'A', priceFils: '1' }).error).toBeDefined();
     expect(parseItem([]).error).toBe('Invalid request.');
     expect(parseItem(null).error).toBe('Invalid request.');
-    expect(parseItem({ name: 'A', priceFils: 1, kind: 'service' }).error).toBe("This item type isn't available yet.");
+    expect(parseItem({ name: 'A', priceFils: 1, kind: 'gift' }).error).toBe('Invalid request.');
     expect(parseItem({ name: 'A', priceFils: 1, kind: 'product' }).data).toBeDefined();
   });
 
@@ -128,7 +128,7 @@ describe('lowStockQty (Phase 19)', () => {
 
 describe('menu items and recipes (Phase 20)', () => {
   const A = UUID;
-  test('parseItem: menu_item forces no stock, service is refused, PATCH refuses a kind', () => {
+  test('parseItem: menu_item forces no stock, PATCH refuses a kind', () => {
     expect(parseItem({ name: 'A', priceFils: 1, kind: 'menu_item', lowStockQty: 4 }).data)
       .toMatchObject({ kind: 'menu_item', trackStock: false, serialTracked: false, lowStockQty: null });
     expect(parseItem({ name: 'A', priceFils: 1 }).data.kind).toBe('product');
@@ -136,11 +136,24 @@ describe('menu items and recipes (Phase 20)', () => {
       expect(parseItem({ name: 'A', priceFils: 1, kind: 'menu_item', [f]: true }).error).toMatch(/Menu items don't keep stock/);
     }
     expect(parseItem({ name: 'A', priceFils: 1, kind: 'menu_item', trackStock: false }).data.trackStock).toBe(false);
-    expect(parseItem({ name: 'A', priceFils: 1, kind: 'service' }).error).toBe("This item type isn't available yet.");
     expect(parseItem({ kind: 'product' }, { partial: true }).error).toBe("An item's type can't be changed.");
   });
 
+  test('parseItem: service forces no stock; kind is an exact whitelist (S83)', () => {
+    expect(parseItem({ name: 'A', priceFils: 1, kind: 'service', lowStockQty: 5 }).data)
+      .toMatchObject({ kind: 'service', trackStock: false, serialTracked: false, lowStockQty: null });
+    for (const f of ['trackStock', 'serialTracked']) {
+      expect(parseItem({ name: 'A', priceFils: 1, kind: 'service', [f]: true }).error).toBe("Services don't keep stock.");
+    }
+    expect(parseItem({ name: 'A', priceFils: 1, kind: 'service', trackStock: false }).data.trackStock).toBe(false);
+    for (const kind of ['gift', 'Service', ['service'], null, 5]) {
+      expect(parseItem({ name: 'A', priceFils: 1, kind }).error).toBe('Invalid request.');
+    }
+    expect(parseItem({ kind: 'service' }, { partial: true }).error).toBe("An item's type can't be changed.");
+  });
+
   test('parseListQuery: kind filter', () => {
+    expect(parseListQuery({ kind: 'service' }).kind).toBe('service');
     expect(parseListQuery({ kind: 'product' }).kind).toBe('product');
     expect(parseListQuery({}).kind).toBeUndefined();
     expect(parseListQuery({ kind: 'x' }).error).toBe('Invalid request.');
@@ -168,7 +181,7 @@ describe('menu items and recipes (Phase 20)', () => {
   test('every new text has an Arabic entry', () => {
     for (const t of ["An item's type can't be changed.", "Menu items don't keep stock. Their recipe does.",
       'A recipe can have up to 30 ingredients.', 'Each ingredient amount must be a whole number from 1 to 100,000.',
-      'Only menu items have a recipe.', 'This bill uses too many different ingredients.',
+      'Only menu items have a recipe.', "Services don't keep stock.", 'This bill uses too many different ingredients.',
       'Ingredients must be active stock items of this business, tracked and without serial numbers.']) {
       expect(Object.hasOwn(EXACT, t)).toBe(true);
     }

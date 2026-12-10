@@ -1,9 +1,9 @@
-// The Sell menu panel's sections (Phase 20): the active menu items of the till cache, grouped by
-// category. A section is { name, items }; items with no category go in a last section with name null.
-export function menuSections(items, locale) {
+// The Sell panel's sections (Phase 20 menu, Phase 21 services): the active items of [kind] in the till cache,
+// grouped by category. A section is { name, items }; items with no category go in a last section with name null.
+export function menuSections(items, locale, kind = 'menu_item') {
   const by = new Map();
   for (const it of items) {
-    if (it.kind !== 'menu_item' || !it.active) continue;
+    if (it.kind !== kind || !it.active) continue;
     const key = it.category || null;
     if (!by.has(key)) by.set(key, []);
     by.get(key).push(it);
