@@ -212,6 +212,8 @@ export default {
   'settings.readOnlyHelp': 'To change these, contact the Nexus team.',
   'settings.save': 'Save changes',
   'admin.team': 'Nexus team',
+  'admin.allBusinesses': 'All businesses',
+  'admin.signedUp': 'Signed up {date}',
   'admin.key': 'Admin key',
   'admin.open': 'Open',
   'admin.lock': 'Lock',

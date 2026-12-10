@@ -1,5 +1,6 @@
 // Pure shaping of the owner's dashboard reply (Phase 19). No DB. Money stays in fils, quantities in units.
 const { divRound } = require('./posBill');
+const { parseBounds } = require('./stats');
 
 const METHODS = ['cash', 'card'];
 
@@ -34,4 +35,13 @@ function shape(rows, low, from, to) {
   };
 }
 
-module.exports = { shape };
+const MAX_SPAN_MS = 400 * 86_400_000;
+
+/** The owner's and the admin's ?bounds= check: [from, to], or null when it is bad or spans over 400 days. */
+function dashboardBounds(raw) {
+  const parsed = parseBounds(raw);
+  if (parsed.error || parsed.bounds.length !== 2 || parsed.bounds[1] - parsed.bounds[0] > MAX_SPAN_MS) return null;
+  return parsed.bounds;
+}
+
+module.exports = { shape, dashboardBounds };

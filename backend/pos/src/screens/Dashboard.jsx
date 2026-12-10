@@ -21,7 +21,9 @@ const TableCard = ({ id, title, children }) => (
   </section>
 );
 
-export function Dashboard({ session }) {
+// readOnly (the admin's view of a business): no PageHead, no links to items, no Sell button.
+// url(bounds) builds the API path; onData(d) gets every reply that is still wanted.
+export function Dashboard({ session, readOnly = false, url = (b) => `/api/pos/dashboard?bounds=${b}`, onData }) {
   const [period, setPeriod] = useState('today');
   const [since, setSince] = useState(() => periodStart('today'));
   const [data, setData] = useState(null);
@@ -35,8 +37,8 @@ export function Dashboard({ session }) {
     const from = periodStart(p);
     setLoading(true);
     setError(null);
-    api(`/api/pos/dashboard?bounds=${encodeURIComponent(`${from.toISOString()},${new Date().toISOString()}`)}`).then(
-      (d) => { if (req === reqRef.current) { setData(d); setSince(from); setLoading(false); } },
+    api(url(encodeURIComponent(`${from.toISOString()},${new Date().toISOString()}`))).then(
+      (d) => { if (req === reqRef.current) { setData(d); setSince(from); setLoading(false); onData?.(d); } },
       (err) => { if (req === reqRef.current) { setError(err); setLoading(false); } },
     );
   };
@@ -55,17 +57,20 @@ export function Dashboard({ session }) {
   const net = sales ? formatFils(sales.netFils) : '';
   const lowShown = data?.lowStock.items.length ?? 0;
 
+  const sinceText = t('dash.since', { when: formatWhen(since) });
+  const refresh = (
+    <button type="button" className="nx-btn nx-btn--outline nx-btn--compact" aria-disabled={loading || undefined} onClick={() => !loading && load()}>
+      {refreshing && <Spinner small />}{t('dash.refresh')}
+    </button>
+  );
+  const itemName = (id, name) => (readOnly
+    ? <span className="nx-w600 nx-clip" title={name}><Sent>{name}</Sent></span>
+    : <Link to={`/pos/items/${id}`} className="nx-w600 nx-clip" title={name}><Sent>{name}</Sent></Link>);
+  const rowClass = readOnly ? undefined : 'nx-row-link';
+
   return (
     <>
-      <PageHead
-        title={t('dash.title')} business={session.business}
-        count={t('dash.since', { when: formatWhen(since) })}
-        button={(
-          <button type="button" className="nx-btn nx-btn--outline nx-btn--compact" aria-disabled={loading || undefined} onClick={() => !loading && load()}>
-            {refreshing && <Spinner small />}{t('dash.refresh')}
-          </button>
-        )}
-      />
+      {!readOnly && <PageHead title={t('dash.title')} business={session.business} count={sinceText} button={refresh} />}
       <fieldset className="nx-stack nx-gap-6">
         <legend className="nx-visually-hidden">{t('dash.period')}</legend>
         <div className="nx-segment nx-w-440">
@@ -77,6 +82,12 @@ export function Dashboard({ session }) {
           ))}
         </div>
       </fieldset>
+      {readOnly && (
+        <div className="nx-page-head">
+          <p className="nx-mono nx-fs-13 nx-muted">{sinceText}</p>
+          {refresh}
+        </div>
+      )}
       {!data && loading && <LoadingCard />}
       {error && <ErrorCard error={error} onRetry={() => load()} />}
       {data && (
@@ -85,7 +96,7 @@ export function Dashboard({ session }) {
             <div className="nx-card nx-stack nx-gap-8 nx-pad-22">
               <p className="nx-display nx-fs-18">{t('dash.empty')}</p>
               <p className="nx-fs-13 nx-muted">{t('bills.emptyHelp')}</p>
-              <div><Link to="/pos/sell" className="nx-btn nx-btn--outline nx-btn--compact">{t('bills.goSell')}</Link></div>
+              {!readOnly && <div><Link to="/pos/sell" className="nx-btn nx-btn--outline nx-btn--compact">{t('bills.goSell')}</Link></div>}
             </div>
           ) : (
             <div className="nx-pair">
@@ -127,16 +138,16 @@ export function Dashboard({ session }) {
                       <th scope="col">{t('catalogue.colItem')}</th>
                       <th scope="col" className="nx-end">{t('dash.colStock')}</th>
                       <th scope="col" className="nx-end">{t('dash.colAlert')}</th>
-                      <td aria-hidden="true" />
+                      {!readOnly && <td aria-hidden="true" />}
                     </tr>
                   </thead>
                   <tbody>
                     {data.lowStock.items.map((i) => (
-                      <tr key={i.id} className="nx-row-link">
-                        <td><Link to={`/pos/items/${i.id}`} className="nx-w600 nx-clip" title={i.name}><Sent>{i.name}</Sent></Link></td>
+                      <tr key={i.id} className={rowClass}>
+                        <td>{itemName(i.id, i.name)}</td>
                         <td className="nx-end nx-nowrap"><Ltr className="nx-mono nx-latin">{formatInt(i.stockQty)}</Ltr></td>
                         <td className="nx-end nx-nowrap"><Ltr className="nx-mono nx-latin">{formatInt(i.lowStockQty)}</Ltr></td>
-                        <td className="nx-muted"><Icon name="chevron" /></td>
+                        {!readOnly && <td className="nx-muted"><Icon name="chevron" /></td>}
                       </tr>
                     ))}
                   </tbody>
@@ -200,16 +211,16 @@ export function Dashboard({ session }) {
                         <th scope="col">{t('catalogue.colItem')}</th>
                         <th scope="col" className="nx-end">{t('dash.colQty')}</th>
                         <th scope="col" className="nx-end">{t('dash.colSales')}</th>
-                        <td aria-hidden="true" />
+                        {!readOnly && <td aria-hidden="true" />}
                       </tr>
                     </thead>
                     <tbody>
                       {data.topItems.map((i) => (
-                        <tr key={i.itemId} className="nx-row-link">
-                          <td><Link to={`/pos/items/${i.itemId}`} className="nx-w600 nx-clip" title={i.name}><Sent>{i.name}</Sent></Link></td>
+                        <tr key={i.itemId} className={rowClass}>
+                          <td>{itemName(i.itemId, i.name)}</td>
                           <td className="nx-end nx-nowrap"><Ltr className="nx-mono nx-latin">{formatInt(i.qty)}</Ltr></td>
                           <td className="nx-end nx-nowrap"><Fils v={i.salesFils} /></td>
-                          <td className="nx-muted"><Icon name="chevron" /></td>
+                          {!readOnly && <td className="nx-muted"><Icon name="chevron" /></td>}
                         </tr>
                       ))}
                     </tbody>

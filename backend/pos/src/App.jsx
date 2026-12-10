@@ -44,7 +44,8 @@ export default function App() {
     });
   }, []);
 
-  const needsSession = !PUBLIC.has(path) && path !== '/pos/admin';
+  const isAdmin = path === '/pos/admin' || path.startsWith('/pos/admin/');
+  const needsSession = !PUBLIC.has(path) && !isAdmin;
   const loadMe = () => {
     setLoadError(null);
     api('/api/pos/me').then(setSession, setLoadError);
@@ -67,7 +68,7 @@ export default function App() {
   }, [redirect]);
 
   let page;
-  if (path === '/pos/admin') page = <Admin onLang={changeLang} />;
+  if (isAdmin) page = <Admin path={path} onLang={changeLang} />;
   else if (path === '/pos/login') page = <SignIn onSignedIn={signedIn} onLang={changeLang} />;
   else if (path === '/pos/signup') page = <SignUp onSignedIn={signedIn} onLang={changeLang} />;
   else if (loadError) page = <main className="nx-main"><ErrorCard error={loadError} onRetry={loadMe} /></main>;

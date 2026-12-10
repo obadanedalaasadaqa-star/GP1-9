@@ -122,6 +122,13 @@ describe('D6 numbers', () => {
     }
     expect((await dash(S.till, { bounds: bounds(now - H, now) })).status).toBe(403);
   });
+
+  test('an array ?bounds=a&bounds=b gives 400 (S101)', async () => {
+    const now = Date.now();
+    const r = await request(app).get(`/api/pos/dashboard?bounds=${new Date(now - H).toISOString()}&bounds=${new Date(now).toISOString()}`).set(P.bearer(S.biz.token));
+    expect(r.status).toBe(400);
+    expect(r.body.error).toBe('Choose a valid period.');
+  });
 });
 
 describe('D7 low stock', () => {

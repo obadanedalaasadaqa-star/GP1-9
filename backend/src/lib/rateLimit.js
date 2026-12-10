@@ -156,6 +156,9 @@ const DEFAULT_LIMITS = {
   adminKey:         { windowMs: 15 * MIN, limit: 20, byUser: false, skipSuccessfulRequests: true,
                       requestWasSuccessful: (_req, res) => res.statusCode !== 401,
                       error: 'Too many wrong admin keys. Try again in a few minutes.' },
+  // Phase 23. adminDashboard: an admin's read-only business dashboard, per admin, after adminAuth (S99).
+  adminDashboard:   { windowMs: 10 * MIN, limit: 30, byAdmin: true,
+                      error: 'Too many dashboard requests. Try again in a few minutes.' },
 };
 
 const passThrough = (_req, _res, next) => next();
@@ -168,7 +171,7 @@ function emailKey(req) {
 }
 
 function buildLimiter(name, {
-  windowMs, limit, byUser = false, byStore = false, byEmail = false, byStaff = false, byBusiness = false,
+  windowMs, limit, byUser = false, byStore = false, byEmail = false, byStaff = false, byBusiness = false, byAdmin = false,
   skipSuccessfulRequests = false, skipFailedRequests = false, requestWasSuccessful, skip, error, code,
 }) {
   return rateLimit({
@@ -186,13 +189,14 @@ function buildLimiter(name, {
       : byEmail ? emailKey
       : byStore ? (req) => `store:${req.store.id}`
       : byStaff ? (req) => `staff:${req.staff.id}`
+      : byAdmin ? (req) => `admin:${req.admin.id}`
       : byBusiness ? (req) => `business:${req.staff.businessId}`
       : (req) => `ip:${ipKey(req.ip)}`,
     // Always JSON { error } (plus { code } when the limiter has one).
     // The log never holds the body or the key (no email, code or password).
     handler: (req, res) => {
       console.log(`[rate-limit] ${name} blocked ip=${req.ip} user=${req.userId ?? '-'}` +
-        (req.store ? ` store=${req.store.id}` : '') + (req.staff ? ` staff=${req.staff.id}` : ''));
+        (req.store ? ` store=${req.store.id}` : '') + (req.staff ? ` staff=${req.staff.id}` : '') + (req.admin ? ` admin=${req.admin.id}` : ''));
       res.status(429).json(code ? { error, code } : { error });
     },
   });
@@ -205,7 +209,7 @@ function buildLimiter(name, {
  * forgotPasswordEmailDay, resetPasswordIp, resetPasswordEmail, budgets,
  * oauth, receiptsRead, statsRead, ownReceipts, ownReceiptsIp, aiScan,
  * posRegister, posRegisterEmail, posLogin, posSendCode, posVerifyCode, posWrite,
- * posWriteDay, posCustomer, posCatalog, posDashboard, posAiChat, posAiReport, posEmailCopy, posRedeem, loyalty, claimIp, claim, adminKey } middlewares. byStaff/byBusiness limiters run after
+ * posWriteDay, posCustomer, posCatalog, posDashboard, posAiChat, posAiReport, posEmailCopy, posRedeem, loyalty, claimIp, claim, adminKey, adminDashboard } middlewares. byStaff/byBusiness limiters run after
  * posAuth (middleware/posAuth.js), which sets req.staff and req.business.
  * overrides: false = no limits (tests), or e.g. { login: { limit: 3 } }
  * to change windowMs/limit per limiter.

@@ -1,6 +1,6 @@
 // Admin (Nexus team, design §3.10). The key lives in sessionStorage only and
 // goes only to /api/admin/* (S19); this page never sends the staff token.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ADMIN_KEY, api, onApi, read, store } from '../api.js';
 import { t } from '../i18n/index.js';
 import { Icon } from '../icons.jsx';
@@ -8,6 +8,8 @@ import { formatInt } from '../lib/money.js';
 import {
   CancelButton, Dialog, ErrorCard, Field, FormError, LangSwitch, LoadingCard, Ltr, PasswordInput, Sent, SubmitButton, errorText, useToast,
 } from '../ui.jsx';
+import { Link } from '../nav.jsx';
+import { Dashboard } from './Dashboard.jsx';
 import { formatDate } from './Item.jsx';
 
 const TABS = ['pending', 'active', 'suspended'];
@@ -124,7 +126,7 @@ function List() {
                 {rows.map((b) => (
                   <tr key={b.id}>
                     <td>
-                      <p className="nx-w600"><Sent>{b.name}</Sent></p>
+                      <p className="nx-w600"><Link to={`/pos/admin/businesses/${b.id}`} className="nx-link"><Sent>{b.name}</Sent></Link></p>
                       <p className="nx-fs-13 nx-muted">{t(`type.${b.type}`)}</p>
                     </td>
                     <td className="nx-nowrap"><Ltr className="nx-mono nx-latin nx-fs-13 nx-select-all">{b.code}</Ltr></td>
@@ -161,10 +163,60 @@ function List() {
   );
 }
 
-export function Admin({ onLang }) {
+// One business: the owner's dashboard, read-only (GET only), plus the status actions.
+function BusinessView({ id }) {
+  const [business, setBusiness] = useState(null);
+  const [reloads, setReloads] = useState(0);
+  const [confirm, setConfirm] = useState(null);
+  const h1 = useRef(null);
+  const named = !!business;
+  useEffect(() => { h1.current?.focus(); }, [named]);
+  useEffect(() => {
+    if (business) document.title = `${business.name} · ${t('admin.team')} · ${t('app.title')}`;
+  }, [business?.name]);
+  const action = (to, key) => (
+    <button type="button" className="nx-btn nx-btn--outline nx-btn--compact" onClick={() => setConfirm({ business, to })}>{t(key)}</button>
+  );
+  return (
+    <>
+      <div className="nx-stack nx-gap-12">
+        <Link to="/pos/admin" className="nx-link nx-fs-14"><Icon name="back" />{t('admin.allBusinesses')}</Link>
+        {business && (
+          <div className="nx-page-head">
+            <div className="nx-stack nx-gap-6">
+              <h1 ref={h1} tabIndex={-1} className="nx-display nx-fs-36">
+                <Sent>{business.name}</Sent> <span className="nx-badge">{t(`admin.${business.status}`)}</span>
+              </h1>
+              <p className="nx-fs-14 nx-muted nx-row nx-gap-8">
+                {t(`type.${business.type}`)} · <span className={`nx-dot nx-dot--${business.category}`} />{t(`category.${business.category}`)}
+                {business.specialty && <> · <Sent>{business.specialty}</Sent></>}
+              </p>
+              <p className="nx-mono nx-fs-13 nx-muted">
+                <Ltr className="nx-latin nx-select-all">{business.code}</Ltr> · {t('admin.signedUp', { date: formatDate(business.createdAt, false) })}
+              </p>
+            </div>
+            <div className="nx-row nx-gap-8">
+              {business.status === 'pending' && action('active', 'admin.approve')}
+              {business.status !== 'suspended' && action('suspended', 'admin.suspend')}
+              {business.status === 'suspended' && action('active', 'admin.unsuspend')}
+            </div>
+          </div>
+        )}
+      </div>
+      <Dashboard
+        key={reloads} readOnly onData={(d) => setBusiness(d.business)}
+        url={(b) => `/api/admin/businesses/${encodeURIComponent(id)}/dashboard?bounds=${b}`}
+      />
+      {confirm && <Confirm {...confirm} onClose={() => setConfirm(null)} onDone={() => { setConfirm(null); setReloads((n) => n + 1); }} />}
+    </>
+  );
+}
+
+export function Admin({ onLang, path }) {
+  const id = /^\/pos\/admin\/businesses\/([^/]+)$/.exec(path)?.[1];
   const [open, setOpen] = useState(() => !!read(sessionStorage, ADMIN_KEY));
   useEffect(() => {
-    document.title = `${t('admin.team')} · ${t('app.title')}`;
+    if (!id) document.title = `${t('admin.team')} · ${t('app.title')}`;
     onApi({ adminLocked: () => setOpen(false) });
   });
   const lock = () => {
@@ -180,7 +232,7 @@ export function Admin({ onLang }) {
           {open && <button type="button" className="nx-btn nx-btn--outline nx-btn--compact" onClick={lock}>{t('admin.lock')}</button>}
         </div>
       </header>
-      <main className="nx-main"><div className="nx-main-inner">{open ? <List /> : <KeyPrompt onOpen={() => setOpen(true)} />}</div></main>
+      <main className="nx-main"><div className="nx-main-inner">{open ? (id ? <BusinessView key={id} id={id} /> : <List />) : <KeyPrompt onOpen={() => setOpen(true)} />}</div></main>
     </>
   );
 }

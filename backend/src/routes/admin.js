@@ -2,6 +2,8 @@ const express = require('express');
 const prisma = require('../lib/prisma');
 const adminAuth = require('../middleware/adminAuth');
 const { UUID_RE } = require('../lib/posItems');
+const { summary, lowStock } = require('../lib/dashboardQueries');
+const { shape, dashboardBounds } = require('../lib/dashboard');
 
 const STATUSES = ['pending', 'active', 'suspended'];
 // to → the statuses it may come from.
@@ -34,6 +36,28 @@ module.exports = function adminRoutes(limiters) {
       res.json({ businesses });
     } catch (err) {
       console.error('[admin/businesses] failed', err?.code ?? err?.name);
+      res.status(500).json({ error: 'Internal server error' });
+    }
+  });
+
+  // GET /api/admin/businesses/:id/dashboard?bounds=<from>,<to> — the owner's dashboard for any business,
+  // read-only. The id comes only from the path (S97). The limiter runs first so 404s and 400s count (S99).
+  router.get('/businesses/:id/dashboard', limiters.adminDashboard, async (req, res) => {
+    const { id } = req.params;
+    if (!UUID_RE.test(id)) return res.status(404).json({ error: 'Business not found.' });
+    const bounds = dashboardBounds(req.query.bounds);
+    if (!bounds) return res.status(400).json({ error: 'Choose a valid period.' });
+    const [from, to] = bounds;
+    try {
+      const [business] = await prisma.$queryRaw`
+        SELECT id, code, name, type, category, specialty, status, "createdAt"
+          FROM nexus_businesses WHERE id = ${id}`;
+      if (!business) return res.status(404).json({ error: 'Business not found.' });
+      const [rows, low] = await Promise.all([summary(id, from, to), lowStock(id)]);
+      console.log(`[admin] ${req.admin.id} view ${id}`);
+      res.json({ business, ...shape(rows, low, from, to) });
+    } catch (err) {
+      console.error('[admin/dashboard] failed', err?.code ?? err?.name);
       res.status(500).json({ error: 'Internal server error' });
     }
   });

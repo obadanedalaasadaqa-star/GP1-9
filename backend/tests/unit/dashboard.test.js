@@ -1,4 +1,4 @@
-const { shape } = require('../../src/lib/dashboard');
+const { shape, dashboardBounds } = require('../../src/lib/dashboard');
 
 const rows = (over = {}) => ({
   sales: { bills: 3, grossFils: 31000 }, refunds: { count: 1, fils: 40000 },
@@ -24,4 +24,14 @@ test('zero bills gives an average of 0', () => {
   const d = shape(rows({ sales: { bills: 0, grossFils: 0 }, refunds: { count: 0, fils: 0 } }), { items: [], total: 0 }, from, to);
   expect(d.sales.averageFils).toBe(0);
   expect(d.sales.netFils).toBe(0);
+});
+
+test('dashboardBounds: two instants up to 400 days, null for anything else', () => {
+  const d = 86_400_000, a = '2026-01-01T00:00:00.000Z', iso = (ms) => new Date(Date.parse(a) + ms).toISOString();
+  for (const bad of [undefined, '', 'x,y', a, `${a},${iso(d)},${iso(2 * d)}`, `${iso(d)},${a}`, `${a},${iso(401 * d)}`, [a, iso(d)]]) {
+    expect(dashboardBounds(bad)).toBeNull();
+  }
+  const ok = dashboardBounds(`${a},${iso(400 * d)}`);
+  expect(ok).toHaveLength(2);
+  expect(ok[0]).toBeInstanceOf(Date);
 });

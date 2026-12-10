@@ -224,6 +224,8 @@ export default {
   'settings.readOnlyHelp': 'لتغييرها يلزم التواصل مع فريق Nexus.',
   'settings.save': 'حفظ التغييرات',
   'admin.team': 'فريق Nexus',
+  'admin.allBusinesses': 'كل المنشآت',
+  'admin.signedUp': 'تاريخ التسجيل {date}',
   'admin.key': 'مفتاح الإدارة',
   'admin.open': 'فتح',
   'admin.lock': 'قفل',
