@@ -20,9 +20,9 @@ export const errorText = (err) => (err instanceof ApiError && err.status && err.
 
 export const Spinner = ({ small }) => <span className={small ? 'nx-spin nx-spin--sm' : 'nx-spin'} aria-hidden="true" />;
 
-export function FormError({ text }) {
+export function FormError({ text, id }) {
   if (!text) return null;
-  return <p className="nx-error" role="alert"><Icon name="alert" size={18} /><Sent>{text}</Sent></p>;
+  return <p id={id} className="nx-error" role="alert"><Icon name="alert" size={18} /><Sent>{text}</Sent></p>;
 }
 
 // Solid (or outline) submit pill with the saving state from design §5.

@@ -26,7 +26,7 @@ beforeAll(() => {
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 test('the exact CSP', () => {
-  expect(POS_CSP).toBe("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+  expect(POS_CSP).toBe("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://images.openfoodfacts.org; "
     + "font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; "
     + "frame-ancestors 'none'; require-trusted-types-for 'script'");
 });

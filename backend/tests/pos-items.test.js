@@ -195,3 +195,18 @@ test('lowStockQty (Phase 19): set on create, edit, clear with null, bounds, and 
   const off = await patch(owner, id, { trackStock: false });
   expect(off.body.item).toMatchObject({ trackStock: false, lowStockQty: null });
 });
+
+test('imageUrl (Phase 24, S110): stored and returned, a bad PATCH changes nothing, null clears it', async () => {
+  const img = 'https://images.openfoodfacts.org/images/products/301/762/401/0701/front_en.5.200.jpg';
+  const made = await post(owner, { name: 'Photo item', priceFils: 1000, imageUrl: img });
+  expect(made.status).toBe(201);
+  expect(made.body.item.imageUrl).toBe(img);
+  const id = made.body.item.id;
+  const bad = await patch(owner, id, { imageUrl: 'https://evil.example/x.jpg' });
+  expect(bad.status).toBe(400);
+  expect(bad.body.error).toBe('Photo must be an Open Food Facts image link.');
+  const got = await request(app).get(`/api/pos/items/${id}`).set(P.bearer(owner.token));
+  expect(got.body.item.imageUrl).toBe(img);
+  expect((await patch(owner, id, { imageUrl: null })).body.item.imageUrl).toBeNull();
+  expect((await post(owner, { name: 'No photo', priceFils: 1 })).body.item.imageUrl).toBeNull();
+});

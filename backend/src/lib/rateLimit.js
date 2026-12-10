@@ -12,8 +12,8 @@ const MIN = 60 * 1000;
 // are keyed by user (they run after authMiddleware), loginSendCode/
 // loginVerifyCode by the user of the sign-in challenge (they run after
 // loginChallenge), security by user, storeReceipts by store
-// (it runs after storeAuth), the others by IP. storeAuth only counts 401s
-// (wrong/missing store key), so a cashier who mistypes serials isn't blocked.
+// (it runs after storeAuth), the others by IP. storeAuth only counts 401s and
+// 403s (wrong key, or a real key of a business that isn't approved), so a cashier who mistypes serials isn't blocked.
 const DEFAULT_LIMITS = {
   login:      { windowMs: 15 * MIN, limit: 10, byUser: false, skipSuccessfulRequests: true,
                 error: 'Too many login attempts. Try again in a few minutes.' },
@@ -42,7 +42,7 @@ const DEFAULT_LIMITS = {
                      requestWasSuccessful: (_req, res) => res.statusCode !== 401,
                      error: 'Too many wrong passwords. Try again in 15 minutes.' },
   storeAuth:  { windowMs: 15 * MIN, limit: 20, byUser: false, skipSuccessfulRequests: true,
-                requestWasSuccessful: (_req, res) => res.statusCode !== 401,
+                requestWasSuccessful: (_req, res) => res.statusCode !== 401 && res.statusCode !== 403,
                 error: 'Too many wrong store keys. Try again in a few minutes.' },
   storeReceipts: { windowMs: 1 * MIN, limit: 60, byStore: true,
                 error: 'Too many receipts from this store. Try again in a minute.' },
@@ -136,6 +136,11 @@ const DEFAULT_LIMITS = {
                       error: 'Too many questions. Wait a few minutes and try again.' },
   posAiReport:      { windowMs: 10 * MIN, limit: 10, byStaff: true,
                       error: 'Too many reports. Try again in a few minutes.' },
+  // Phase 24. posImport: CSV imports, run before the 2 MB body is read (S114). posLookup: Open Food Facts lookups.
+  posImport:        { windowMs: 60 * MIN, limit: 10, byStaff: true,
+                      error: 'Too many imports. Try again later.' },
+  posLookup:        { windowMs: 10 * MIN, limit: 30, byStaff: true,
+                      error: 'Too many lookups. Try again in a few minutes.' },
   posEmailCopy:     { windowMs: 24 * 60 * MIN, limit: 50, byBusiness: true,
                       skip: (req) => req.body?.emailCopy !== true,
                       error: 'Too many email copies today. Untick Email a copy and pay again.' },
@@ -209,7 +214,7 @@ function buildLimiter(name, {
  * forgotPasswordEmailDay, resetPasswordIp, resetPasswordEmail, budgets,
  * oauth, receiptsRead, statsRead, ownReceipts, ownReceiptsIp, aiScan,
  * posRegister, posRegisterEmail, posLogin, posSendCode, posVerifyCode, posWrite,
- * posWriteDay, posCustomer, posCatalog, posDashboard, posAiChat, posAiReport, posEmailCopy, posRedeem, loyalty, claimIp, claim, adminKey, adminDashboard } middlewares. byStaff/byBusiness limiters run after
+ * posWriteDay, posCustomer, posCatalog, posDashboard, posImport, posLookup, posAiChat, posAiReport, posEmailCopy, posRedeem, loyalty, claimIp, claim, adminKey, adminDashboard } middlewares. byStaff/byBusiness limiters run after
  * posAuth (middleware/posAuth.js), which sets req.staff and req.business.
  * overrides: false = no limits (tests), or e.g. { login: { limit: 3 } }
  * to change windowMs/limit per limiter.

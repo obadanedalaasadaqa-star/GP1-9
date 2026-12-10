@@ -718,6 +718,10 @@ async function ensurePosSchema() {
   await prisma.$executeRawUnsafe(`
     ALTER TABLE nexus_catalog_items ADD COLUMN IF NOT EXISTS "lowStockMilli" INTEGER;
   `);
+  // Phase 24: Open Food Facts photo URL; NULL = none. The host allowlist lives in parseItem (S110).
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE nexus_catalog_items ADD COLUMN IF NOT EXISTS "imageUrl" TEXT;
+  `);
   // No FK on nexus_bill_refunds may be ON DELETE SET NULL, staffId included (S68): that would be an UPDATE,
   // and the trigger below refuses updates. A DELETE only happens through the business or bill cascade.
   await prisma.$executeRawUnsafe(`

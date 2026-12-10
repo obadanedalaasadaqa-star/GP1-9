@@ -463,3 +463,19 @@ dialog.nx-dialog::backdrop { background: var(--nx-backdrop); }
 .nx-msg--ai { align-self: stretch; background: var(--nx-bg); border: 2px solid var(--nx-line); white-space: pre-wrap; }
 .nx-tips li { display: grid; grid-template-columns: 22px 1fr; column-gap: var(--nx-s8); }
 .nx-prose { white-space: pre-line; line-height: 1.5; overflow-wrap: anywhere; }
+/* Phase 24: CSV example and store key slip, product photo tile, file input (design §9) */
+.nx-slip {
+  margin: 0; padding: var(--nx-s12) var(--nx-s16); background: var(--nx-bg); border: 2px dashed var(--nx-line);
+  border-radius: 14px; font-size: var(--nx-fs-13); white-space: pre; overflow-x: auto; overflow-wrap: normal;
+}
+.nx-slip--wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.nx-photo {
+  inline-size: 96px; block-size: 96px; flex: none; object-fit: contain; background: var(--nx-white);
+  border: 2px solid var(--nx-line); border-radius: 14px;
+}
+.nx-input[type="file"] { padding: var(--nx-s8) var(--nx-s12); }
+.nx-input[type="file"]::file-selector-button {
+  min-block-size: 44px; margin-inline-end: var(--nx-s12); padding-inline: var(--nx-s16); border: 2px solid var(--nx-line);
+  border-radius: 999px; background: transparent; color: var(--nx-text); font: 700 var(--nx-fs-15) var(--nx-font-body); cursor: pointer;
+}
+.nx-photo-row { display: flex; align-items: flex-start; gap: var(--nx-s12); }

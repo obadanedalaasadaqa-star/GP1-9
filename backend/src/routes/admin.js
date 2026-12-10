@@ -1,6 +1,7 @@
 const express = require('express');
 const prisma = require('../lib/prisma');
 const adminAuth = require('../middleware/adminAuth');
+const storeAuth = require('../middleware/storeAuth');
 const { UUID_RE } = require('../lib/posItems');
 const { summary, lowStock } = require('../lib/dashboardQueries');
 const { shape, dashboardBounds } = require('../lib/dashboard');
@@ -80,9 +81,10 @@ module.exports = function adminRoutes(limiters) {
            AND (${to} <> 'active' OR prev.status <> 'pending' OR EXISTS (
                  SELECT 1 FROM nexus_business_staff
                   WHERE "businessId" = b.id AND role = 'owner' AND "emailVerified"))
-        RETURNING b.id, b.code, b.name, b.type, b.category, b.specialty, b.status, b."statusChangedAt", prev.status AS "from"`;
+        RETURNING b.id, b.code, b.name, b.type, b.category, b.specialty, b.status, b."statusChangedAt", prev.status AS "from", b."storeId"`;
       if (rows[0]) {
-        const { from, ...business } = rows[0];
+        const { from, storeId, ...business } = rows[0];
+        storeAuth.forget(storeId); // a suspension or approval applies to the receipt API at once (S107)
         console.log(`[admin] ${req.admin.id} ${id} ${from}->${to}`);
         return res.json({ business });
       }

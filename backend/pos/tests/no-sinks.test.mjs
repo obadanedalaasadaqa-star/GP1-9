@@ -9,6 +9,8 @@ const BANNED = [
   'dangerouslySetInnerHTML', 'innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write', 'eval(', 'new Function',
 ];
 
+const PHOTO = join('src', 'OffPhoto.jsx');
+
 function files(dir) {
   return readdirSync(dir).flatMap((name) => {
     const p = join(dir, name);
@@ -26,7 +28,8 @@ test('no banned token in pos/src or pos/public', () => {
     // A string passed to setTimeout is eval in disguise.
     assert.ok(!/setTimeout\(\s*['"`]/.test(text), `string setTimeout in ${f}`);
     // Stored values never go into a URL attribute; links are built from ids only.
-    assert.ok(!/\b(src|action)=\{/.test(text), `dynamic src/action in ${f}`);
+    // The one exception is the photo component, which checks the host itself (S111).
+    if (!f.endsWith(PHOTO)) assert.ok(!/\b(src|action)=\{/.test(text), `dynamic src/action in ${f}`);
   }
 });
 
@@ -38,4 +41,10 @@ test('index.html has no inline script, no <style> and no style=', () => {
   }
   assert.ok(!/<style\b/i.test(html));
   assert.ok(!/\sstyle=/i.test(html));
+});
+
+test('only the photo component may have a dynamic src, and it pins the Open Food Facts host (S111)', () => {
+  const text = readFileSync(join(root, PHOTO), 'utf8');
+  assert.ok(text.includes(String.raw`images\.openfoodfacts\.org\/images\/products\/`));
+  assert.match(text, /\bsrc=\{/);
 });

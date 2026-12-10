@@ -43,6 +43,13 @@ function parseBarcode(v) {
   return BARCODE_RE.test(b) ? b : undefined;
 }
 
+// An Open Food Facts product photo link, null for none; undefined when not allowed (S110).
+const OFF_IMAGE_RE = /^https:\/\/images\.openfoodfacts\.org\/images\/products\/[A-Za-z0-9/_.-]+$/;
+function parseImageUrl(v) {
+  if (v === null || v === '') return null;
+  return typeof v === 'string' && v.length <= 300 && OFF_IMAGE_RE.test(v) && !v.includes('..') ? v : undefined;
+}
+
 const KINDS = ['product', 'menu_item', 'service'];
 
 /**
@@ -93,6 +100,11 @@ function parseItem(body, { partial = false } = {}) {
     if (b === undefined) return { error: 'Barcode must be 1 to 64 letters, numbers or symbols, with no spaces.' };
     data.barcode = b;
   }
+  if (body.imageUrl !== undefined) {
+    const u = parseImageUrl(body.imageUrl);
+    if (u === undefined) return { error: 'Photo must be an Open Food Facts image link.' };
+    data.imageUrl = u;
+  }
   for (const k of partial ? ['trackStock', 'serialTracked', 'active'] : ['trackStock', 'serialTracked']) {
     if (body[k] === undefined) continue;
     if (typeof body[k] !== 'boolean') return { error: 'Invalid item settings.' };
@@ -121,9 +133,36 @@ function parseItem(body, { partial = false } = {}) {
   return {
     data: {
       kind: 'product', category: null, taxRateBp: null, barcode: null, trackStock: true, serialTracked: false,
-      lowStockQty: null, ...data,
+      lowStockQty: null, imageUrl: null, ...data,
     },
   };
+}
+
+const MAX_IMPORT = 5000;
+
+/**
+ * POST /items/import body → { rows: [{ name, category, price, tax, barcode }] } or
+ * { error, index? } (S113). Rows are built from named keys only, so every row is a plain stock product.
+ */
+function parseImport(body) {
+  const list = isPlainObject(body) ? body.items : undefined;
+  if (!Array.isArray(list) || list.length === 0) return { error: 'The file has no items.' };
+  if (list.length > MAX_IMPORT) return { error: 'A file can have up to 5,000 items.' };
+  const rows = [];
+  const seen = new Set();
+  for (const [index, e] of list.entries()) {
+    const o = isPlainObject(e) ? e : {};
+    const { data, error } = parseItem({
+      name: o.name, category: o.category, priceFils: o.priceFils, taxRateBp: o.taxRateBp, barcode: o.barcode,
+    });
+    if (error) return { error, index };
+    if (data.barcode !== null) {
+      if (seen.has(data.barcode)) return { error: 'This barcode is in the file twice.', index };
+      seen.add(data.barcode);
+    }
+    rows.push({ name: data.name, category: data.category, price: data.priceFils, tax: data.taxRateBp, barcode: data.barcode });
+  }
+  return { rows };
 }
 
 // Keyset cursor: base64url of [name, id] from the last row of a page.
@@ -204,6 +243,6 @@ const escapeLike = (s) => s.replace(/[\\%_]/g, '\\$&');
 
 module.exports = {
   MAX_PRICE_FILS, USERNAME_RE, BARCODE_RE, UUID_RE, PAGE_DEFAULT, PAGE_MAX,
-  isPlainObject, cleanText, isTaxBp, parseUsername, parseSpecialty, parseItem,
+  isPlainObject, cleanText, isTaxBp, parseUsername, parseSpecialty, parseItem, parseImageUrl, parseImport,
   encodeCursor, decodeCursor, parseListQuery, escapeLike, parseRecipe,
 };

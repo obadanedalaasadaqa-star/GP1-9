@@ -1,14 +1,17 @@
 // Catalogue (design §3.5): server search with a 250 ms pause, keyset "Load
 // more", scanner Enter → exact barcode lookup.
 import { useEffect, useReducer, useRef, useState } from 'react';
-import { api } from '../api.js';
+import { ApiError, api } from '../api.js';
 import { t } from '../i18n/index.js';
 import { Link, navigate } from '../nav.jsx';
 import { Icon } from '../icons.jsx';
 import { hasArabicLetters, toLatinDigits } from '../lib/digits.js';
+import { decodeCsv, parseCsv, toItems } from '../lib/csv.js';
 import { formatFils, formatInt, milliToUnits } from '../lib/money.js';
 import { initialList, listReducer } from '../lib/paging.js';
-import { ErrorCard, FormError, LoadingCard, Ltr, Sent, Spinner, errorText, isPlainEnter, rich } from '../ui.jsx';
+import {
+  CancelButton, Dialog, ErrorCard, Field, FormError, LoadingCard, Ltr, Sent, Spinner, SubmitButton, errorText, isPlainEnter, rich,
+} from '../ui.jsx';
 import { PageHead } from './Shell.jsx';
 import { ItemFormDialog, isLow } from './Item.jsx';
 
@@ -22,6 +25,96 @@ export function StockCell({ item }) {
   return <Ltr className={`nx-mono nx-latin${units < 0 ? ' nx-danger' : ''}`}>{formatInt(units)}</Ltr>;
 }
 
+const CSV_EXAMPLE = 'name,price,barcode,group,tax\nMilk 1L,0.85,6251234567890,Dairy,16';
+
+// Import items from a CSV (Phase 24, design §2): parsed in the browser, sent as one all-or-nothing request.
+function ImportDialog({ onClose, onDone }) {
+  const [parsed, setParsed] = useState(null); // { items, lines } once the file is valid
+  const [error, setError] = useState(null);
+  const [nothingSaved, setNothingSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null); // { created, skipped }
+  const doneRef = useRef(null);
+  useEffect(() => { if (result) doneRef.current?.focus(); }, [result]);
+
+  const pick = async (e) => {
+    const file = e.target.files[0];
+    setParsed(null);
+    setError(null);
+    setNothingSaved(false);
+    if (!file) return;
+    let text;
+    try {
+      text = decodeCsv(await file.arrayBuffer());
+    } catch {
+      return setError(t('import.unreadable'));
+    }
+    const r = toItems(parseCsv(text));
+    if (r.error) return setError(t(r.error.key, { line: r.error.line }));
+    return setParsed(r);
+  };
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (busy || !parsed) return;
+    setBusy(true);
+    setError(null);
+    setNothingSaved(false);
+    try {
+      setResult(await api('/api/pos/items/import', { method: 'POST', body: { items: parsed.items } }));
+      onDone();
+    } catch (err) {
+      if (err instanceof ApiError && err.body.index !== undefined) {
+        setError(t('import.line', { line: parsed.lines[err.body.index], text: err.message }));
+        setNothingSaved(true);
+      } else setError(errorText(err));
+    }
+    setBusy(false);
+  };
+
+  const line = result && (result.created === 0
+    ? t('import.doneNone', { n: result.skipped })
+    : t(result.skipped ? 'import.doneSkipped' : 'import.done', { n: result.created, s: result.skipped }));
+  return (
+    <Dialog title={t('import.title')} onClose={onClose} busy={busy}>
+      {result ? (
+        <div className="nx-stack nx-gap-16">
+          <p className="nx-row nx-gap-8 nx-fs-15" role="status"><Icon name="check" size={18} />{line}</p>
+          <div className="nx-dialog-foot">
+            <button type="button" className="nx-btn" ref={doneRef} onClick={(e) => e.currentTarget.closest('dialog').close()}>{t('import.finish')}</button>
+          </div>
+        </div>
+      ) : (
+        <form className="nx-stack nx-gap-16" onSubmit={submit}>
+          <p>{t('import.intro')}</p>
+          <div className="nx-stack nx-gap-6">
+            <p className="nx-help">{t('import.example')}</p>
+            <pre className="nx-slip nx-mono nx-latin" dir="ltr">{CSV_EXAMPLE}</pre>
+          </div>
+          <Field label={t('import.file')} help={t('import.fileHelp')}>
+            {(a) => (
+              <input
+                {...a} className="nx-input" type="file" name="file" accept=".csv,text/csv" data-autofocus disabled={busy} onChange={pick}
+                aria-invalid={error ? 'true' : undefined}
+                aria-describedby={[a['aria-describedby'], error && 'import-err'].filter(Boolean).join(' ') || undefined}
+              />
+            )}
+          </Field>
+          <p className="nx-row nx-gap-8 nx-fs-15" role="status">
+            {parsed && <><Icon name="check" size={18} />{t('import.ready', { n: parsed.items.length })}</>}
+          </p>
+          <FormError id="import-err" text={error} />
+          {nothingSaved && <p className="nx-help">{t('import.nothingSaved')}</p>}
+          <div className="nx-dialog-foot">
+            <CancelButton />
+            <SubmitButton busy={busy} disabled={!parsed}>{t('import.submit')}</SubmitButton>
+          </div>
+        </form>
+      )}
+    </Dialog>
+  );
+}
+
 export function Catalogue({ session }) {
   const owner = session.staff.role === 'owner';
   const [q, setQ] = useState('');
@@ -29,6 +122,7 @@ export function Catalogue({ session }) {
   const [list, dispatch] = useReducer(listReducer, initialList);
   const [scanLine, setScanLine] = useState('');
   const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
   const reqRef = useRef(0);
   const ctrlRef = useRef(null);
   const prevArchived = useRef(archived);
@@ -93,7 +187,12 @@ export function Catalogue({ session }) {
       <PageHead
         title={t('catalogue.title')} business={session.business}
         count={total === null ? null : t('catalogue.count', { n: total })}
-        button={owner && <button type="button" className="nx-btn" onClick={() => setAdding(true)}><Icon name="plus" />{t('catalogue.add')}</button>}
+        button={owner && (
+          <div className="nx-row nx-gap-12">
+            <button type="button" className="nx-btn nx-btn--outline" onClick={() => setImporting(true)}>{t('catalogue.import')}</button>
+            <button type="button" className="nx-btn" onClick={() => setAdding(true)}><Icon name="plus" />{t('catalogue.add')}</button>
+          </div>
+        )}
       />
       <search className="nx-row nx-gap-12 nx-spread">
         <div className="nx-search">
@@ -170,6 +269,7 @@ export function Catalogue({ session }) {
           </p>
         </div>
       )}
+      {importing && <ImportDialog onClose={() => setImporting(false)} onDone={() => load(false)} />}
       {adding && (
         <ItemFormDialog
           business={session.business} onClose={() => setAdding(false)}

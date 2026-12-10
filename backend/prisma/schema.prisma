@@ -340,6 +340,8 @@ model CatalogItem {
   stockMilli    Int      @default(0)
   // Phase 19: low-stock alert level (thousandths); NULL = no alert
   lowStockMilli Int?
+  // Phase 24: Open Food Facts photo URL; NULL = none
+  imageUrl      String?
   active        Boolean  @default(true)
   createdAt     DateTime @default(now()) @db.Timestamptz(6)
   updatedAt     DateTime @default(now()) @db.Timestamptz(6)

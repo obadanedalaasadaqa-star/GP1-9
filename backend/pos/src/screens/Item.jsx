@@ -4,6 +4,7 @@ import { api } from '../api.js';
 import { lang, t } from '../i18n/index.js';
 import { Link } from '../nav.jsx';
 import { Icon } from '../icons.jsx';
+import { OffPhoto, offCredit } from '../OffPhoto.jsx';
 import { toLatinDigits } from '../lib/digits.js';
 import { formatBp, formatFils, formatInt, formatSigned, milliToUnits, parseBp, parseFils } from '../lib/money.js';
 import {
@@ -59,6 +60,8 @@ const parseLevel = (text) => {
   return /^\d{1,7}$/.test(s) && Number(s) <= 1_000_000 ? Number(s) : NaN;
 };
 
+const DIGIT_CODE = /^[0-9]{8,14}$/;
+
 // The no-stock kind a business type can add from the form's Type picker.
 const NO_STOCK_KIND = { restaurant: 'menu_item', services: 'service' };
 
@@ -71,6 +74,7 @@ export function ItemFormDialog({ business, item, initial, onClose, onSaved }) {
     own: item ? item.taxRateBp !== null : false,
     rate: item?.taxRateBp != null ? formatBp(item.taxRateBp) : '',
     barcode: item?.barcode ?? initial?.barcode ?? '',
+    imageUrl: item?.imageUrl ?? null,
     trackStock: item?.trackStock ?? true,
     serialTracked: item?.serialTracked ?? false,
     low: item?.lowStockQty != null ? String(item.lowStockQty) : '',
@@ -87,12 +91,15 @@ export function ItemFormDialog({ business, item, initial, onClose, onSaved }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const nextRef = useRef(null);
+  const nameRef = useRef(null);
+  const lookupRef = useRef(null);
   const set = (k) => (e) => setF((o) => ({ ...o, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
   const locked = !!item && item.stockMilli !== 0;
 
   const submit = async (e) => {
     e.preventDefault();
     if (busy) return;
+    lookupRef.current?.abort();
     const tracked = !noStock && (f.trackStock || f.serialTracked);
     const level = tracked ? parseLevel(f.low) : null;
     if (Number.isNaN(level)) return setLowTouched(true);
@@ -102,6 +109,7 @@ export function ItemFormDialog({ business, item, initial, onClose, onSaved }) {
       priceFils: parseFils(f.price) ?? f.price,
       taxRateBp: f.own ? parseBp(f.rate) ?? f.rate : null,
       barcode: toLatinDigits(f.barcode).trim() || null,
+      imageUrl: f.imageUrl,
     };
     if (pickType) body.kind = f.kind;
     if (!noStock) body.lowStockQty = level;
@@ -122,13 +130,41 @@ export function ItemFormDialog({ business, item, initial, onClose, onSaved }) {
     return undefined;
   };
 
-  // A scanner's Enter in the barcode field keeps the value and moves on.
+  // Open Food Facts fills an empty name and the photo, never the price. A miss, a timeout or an outage
+  // only changes the help line. Closing, saving or editing the barcode drops a late reply.
+  const lookup = async (code) => {
+    lookupRef.current?.abort();
+    const ctrl = new AbortController();
+    lookupRef.current = ctrl;
+    setBarcodeNote(t('lookup.busy'));
+    let product = null;
+    try {
+      product = (await api(`/api/pos/product-lookup?barcode=${code}`, { signal: ctrl.signal })).product;
+    } catch { /* a miss */ }
+    if (ctrl.signal.aborted) return;
+    setBarcodeNote(t(product ? 'lookup.found' : 'lookup.miss'));
+    if (product) setF((o) => ({ ...o, name: o.name || product.name, imageUrl: o.imageUrl ?? product.imageUrl }));
+  };
+  useEffect(() => {
+    const code = toLatinDigits(f.barcode).trim();
+    if (!item && DIGIT_CODE.test(code)) lookup(code);
+    return () => lookupRef.current?.abort();
+  }, []);
+
+  // A scanner's Enter in the barcode field keeps the value and moves on (and looks the code up when the name is empty).
   const barcodeKey = (e) => {
     if (!isPlainEnter(e)) return;
     e.preventDefault();
-    setF((o) => ({ ...o, barcode: toLatinDigits(o.barcode).trim() }));
-    setBarcodeNote(t('form.barcodeAdded'));
+    const code = toLatinDigits(f.barcode).trim();
+    setF((o) => ({ ...o, barcode: code }));
+    if (!item && !f.name.trim() && DIGIT_CODE.test(code)) lookup(code);
+    else setBarcodeNote(t('form.barcodeAdded'));
     nextRef.current?.focus();
+  };
+
+  const removePhoto = () => {
+    setF((o) => ({ ...o, imageUrl: null }));
+    nameRef.current?.focus();
   };
 
   return (
@@ -151,8 +187,13 @@ export function ItemFormDialog({ business, item, initial, onClose, onSaved }) {
           </fieldset>
         )}
         <Field label={t('form.name')}>
-          {(a) => <input {...a} className="nx-input" name="name" required maxLength={80} dir="auto" autoComplete="off" autoFocus value={f.name} onChange={set('name')} />}
+          {(a) => <input {...a} className="nx-input" name="name" required maxLength={80} dir="auto" autoComplete="off" autoFocus ref={nameRef} value={f.name} onChange={set('name')} />}
         </Field>
+        {f.imageUrl && (
+          <OffPhoto url={f.imageUrl} code={toLatinDigits(f.barcode).trim()} credit={offCredit('lookup.credit')}>
+            <button type="button" className="nx-btn nx-btn--outline nx-btn--compact" onClick={removePhoto}>{t('lookup.removePhoto')}</button>
+          </OffPhoto>
+        )}
         <Field
           label={t(menu ? 'form.section' : service ? 'form.serviceGroup' : 'form.group')}
           help={t(menu ? 'form.sectionHelp' : service ? 'form.serviceGroupHelp' : 'form.groupHelp')} optional
@@ -192,7 +233,7 @@ export function ItemFormDialog({ business, item, initial, onClose, onSaved }) {
           {(a) => (
             <input
               {...a} className="nx-input nx-mono nx-latin" name="barcode" maxLength={64} dir="ltr" autoComplete="off" spellCheck="false"
-              autoCorrect="off" value={f.barcode} onChange={(e) => { setBarcodeNote(''); set('barcode')(e); }} onKeyDown={barcodeKey}
+              autoCorrect="off" value={f.barcode} onChange={(e) => { lookupRef.current?.abort(); setBarcodeNote(''); set('barcode')(e); }} onKeyDown={barcodeKey}
             />
           )}
         </Field>
@@ -643,6 +684,7 @@ export function Item({ id, session }) {
       <div className="nx-two">
         <section className="nx-card nx-stack nx-gap-12" aria-labelledby="details-h">
           <h2 id="details-h" className="nx-display nx-fs-18">{t('item.details')}</h2>
+          {item.imageUrl && <OffPhoto url={item.imageUrl} code={item.barcode} credit={offCredit('item.photoCredit')} />}
           <dl className="nx-dl">
             <div><dt>{t('item.price')}</dt><dd><Ltr className="nx-mono nx-latin">{formatFils(item.priceFils)}</Ltr></dd></div>
             <div>

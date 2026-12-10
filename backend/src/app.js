@@ -23,6 +23,10 @@ const { PROVIDERS } = require('./lib/oauthProviders');
 const { localizeErrors, LOCALIZED_MOUNTS } = require('./lib/i18n/localizeErrors');
 const authMiddleware = require('./middleware/auth');
 const { PDF_BODY_LIMIT } = require('./lib/reportPdf');
+const { posAuth, ready, ownerOnly } = require('./middleware/posAuth');
+const { lookupProduct } = require('./lib/productLookup');
+
+const IMPORT_BODY_LIMIT = '2mb'; // 5,000 Arabic rows can pass 1 MB
 
 // Google's signing keys, shared by every app in this process (one fetch per
 // cache lifetime, and at most one refetch a minute for unknown key ids).
@@ -33,7 +37,7 @@ const DEFAULT_ID_TOKEN_VERIFIERS = {
 
 // Nexus POS web app (Phase 16, S17 + S23). Every /pos response, including the
 // SPA fallback and the "not built" 503, carries these; /api/* gets none.
-const POS_CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+const POS_CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://images.openfoodfacts.org; "
   + "font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; "
   + "frame-ancestors 'none'; require-trusted-types-for 'script'";
 const DEFAULT_POS_DIR = path.join(__dirname, '..', 'public', 'pos');
@@ -87,10 +91,12 @@ function trustProxySetting() {
  * posCaps: overrides of the pending-only POS caps (routes/pos.js
  * DEFAULT_POS_CAPS: staff, items, serials); tests only.
  * posDir: the built POS web app (default backend/public/pos); tests only.
+ * productLookup: (code) → { name, imageUrl } | null for GET /api/pos/product-lookup; default is Open
+ * Food Facts (lib/productLookup.js), tests always pass a fake.
  */
 function createApp({
   rateLimit, aiClient, aiCaps, resetFloorMs, proxyCheck = false, testRoutes = false, idTokenVerifiers,
-  ownReceiptCaps, maxScansInFlight = 3, posCaps, posDir = DEFAULT_POS_DIR,
+  ownReceiptCaps, maxScansInFlight = 3, posCaps, posDir = DEFAULT_POS_DIR, productLookup = lookupProduct,
 } = {}) {
   const app = express();
   const limiters = makeLimiters(rateLimit);
@@ -113,6 +119,10 @@ function createApp({
   // again). The global parser below then skips the already-read body.
   app.post('/api/ai/report/email', authMiddleware,
     express.json({ limit: PDF_BODY_LIMIT, type: 'application/json' }));
+  // The CSV import takes up to 2 MB: auth and the limiter run before the body is read (S113, S114).
+  // posImport is only here, never in the router, so a call counts once.
+  app.post('/api/pos/items/import', posAuth, ready, ownerOnly, limiters.posImport,
+    express.json({ limit: IMPORT_BODY_LIMIT, type: 'application/json' }));
   app.use(express.json());
 
   app.use('/api/auth', authRoutes(limiters, {
@@ -134,7 +144,7 @@ function createApp({
   app.use('/api/ai', aiRoutes(limiters, { getAiClient, caps: aiCaps }));
   app.use('/api/budgets', budgetRoutes(limiters));
   // Nexus POS (Phase 16): staff API, the Nexus team's admin API.
-  app.use('/api/pos', posRoutes(limiters, { caps: posCaps, getAiClient, aiCaps }));
+  app.use('/api/pos', posRoutes(limiters, { caps: posCaps, getAiClient, aiCaps, productLookup }));
   app.use('/api/admin', adminRoutes(limiters));
 
   app.get('/api/health', (_req, res) => {

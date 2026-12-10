@@ -14,8 +14,10 @@ const { sendEmailCode, resendWaitSeconds, checkEmailCode, waitError } = require(
 const { posAuth, ready, ownerOnly, safeStaff, safeBusiness } = require('../middleware/posAuth');
 const {
   USERNAME_RE, UUID_RE, isPlainObject, cleanText, isTaxBp, parseUsername, parseSpecialty, parseItem,
-  parseListQuery, encodeCursor, escapeLike, parseRecipe,
+  parseListQuery, encodeCursor, escapeLike, parseRecipe, parseImport,
 } = require('../lib/posItems');
+const { generateStoreKey, hashStoreKey } = storeKeys;
+const storeAuth = require('../middleware/storeAuth');
 const { parseStock } = require('../lib/posStock');
 const stockQueries = require('../lib/stockQueries');
 const recipeQueries = require('../lib/recipeQueries');
@@ -40,14 +42,14 @@ const DUMMY_HASH = bcrypt.hash(crypto.randomBytes(16).toString('hex'), 12);
 const STAFF_COLS = Prisma.sql`id, "businessId", role, username, "firstName", "lastName", email, language,
   "emailVerified", active, "tokenVersion"`;
 const ITEM_COLS = Prisma.sql`id, kind, name, category, "priceFils", "taxRateBp", barcode, "trackStock",
-  "serialTracked", "stockMilli", "lowStockMilli", active, "createdAt", "updatedAt"`;
+  "serialTracked", "stockMilli", "lowStockMilli", "imageUrl", active, "createdAt", "updatedAt"`;
 const BUSINESS_COLS = Prisma.sql`id, code, name, type, category, specialty, status, "taxRateBp", "pricesIncludeTax",
   "loyaltyEarnPoints", "loyaltyEarnPerJd"`;
 
 const safeItem = (r) => ({
   id: r.id, kind: r.kind, name: r.name, category: r.category, priceFils: r.priceFils, taxRateBp: r.taxRateBp,
   barcode: r.barcode, trackStock: r.trackStock, serialTracked: r.serialTracked, stockMilli: r.stockMilli,
-  lowStockQty: r.lowStockMilli == null ? null : r.lowStockMilli / 1000, active: r.active, createdAt: r.createdAt, updatedAt: r.updatedAt,
+  lowStockQty: r.lowStockMilli == null ? null : r.lowStockMilli / 1000, imageUrl: r.imageUrl ?? null, active: r.active, createdAt: r.createdAt, updatedAt: r.updatedAt,
 });
 const len = (s) => [...s].length;
 
@@ -95,7 +97,7 @@ const handle = (tag, fn) => async (req, res, next) => {
 
 // Router factory: every createApp() gets its own router and limiters.
 // caps: overrides of DEFAULT_POS_CAPS (tests only).
-module.exports = function posRoutes(limiters, { caps, getAiClient, aiCaps } = {}) {
+module.exports = function posRoutes(limiters, { caps, getAiClient, aiCaps, productLookup } = {}) {
   const posCaps = { ...DEFAULT_POS_CAPS, ...caps };
   const router = express.Router();
   // posWrite / posWriteDay count every method except GET and HEAD; reads stay unlimited.
@@ -408,6 +410,54 @@ module.exports = function posRoutes(limiters, { caps, getAiClient, aiCaps } = {}
     res.json({ item: safeItem(rows[0]) });
   }));
 
+  // POST /api/pos/items/import — { items: [{ name, category?, priceFils, taxRateBp?, barcode? }] }, all or none.
+  // app.js already ran posAuth, ready, ownerOnly and posImport and read the body (S114); the cap
+  // check always locks the business row first, for every business (S115).
+  router.post('/items/import', ready, ownerOnly, handle('items/import', async (req, res) => {
+    const p = parseImport(req.body);
+    if (p.error) return res.status(400).json(p.index === undefined ? { error: p.error } : { error: p.error, index: p.index });
+    const bid = req.staff.businessId;
+    const cap = posCaps.items;
+    // The rows go in as one JSON text, so nulls (no barcode, group or tax) need no array typing.
+    const row = await firstRow(prisma.$queryRaw`
+      WITH x AS (SELECT * FROM jsonb_to_recordset(${JSON.stringify(p.rows)}::jsonb)
+                      AS x(name text, category text, price int, tax int, barcode text)),
+      ok AS (SELECT (SELECT count(*) FROM nexus_catalog_items WHERE "businessId" = ${bid})
+             + (SELECT count(*) FROM x WHERE barcode IS NULL
+                 OR NOT EXISTS (SELECT 1 FROM nexus_catalog_items WHERE "businessId" = ${bid} AND barcode = x.barcode))
+             <= ${cap}::int AS ok),
+      ins AS (
+        INSERT INTO nexus_catalog_items ("businessId", name, category, "priceFils", "taxRateBp", barcode)
+        SELECT ${bid}, name, category, price, tax, barcode FROM x
+         WHERE (SELECT ok FROM ok)
+        ON CONFLICT ("businessId", barcode) WHERE barcode IS NOT NULL DO NOTHING
+        RETURNING 1)
+      SELECT (SELECT ok FROM ok) AS ok, (SELECT count(*)::int FROM ins) AS created`, { pending: true, bid });
+    if (!row.ok) return res.status(409).json({ error: 'A business can have up to 5,000 items.' });
+    const skipped = p.rows.length - row.created;
+    console.log(`[pos] import ${bid} created=${row.created} skipped=${skipped}`);
+    res.status(201).json({ created: row.created, skipped });
+  }));
+
+  // GET /api/pos/product-lookup?barcode= — Open Food Facts name and photo for the add form. Always 200;
+  // a bad code, a miss and an outage all give { product: null } (S109). Outside /items/ on purpose.
+  router.get('/product-lookup', ready, ownerOnly, limiters.posLookup, handle('lookup', async (req, res) => {
+    const code = req.query.barcode;
+    const product = typeof code === 'string' && /^[0-9]{8,14}$/.test(code) ? await productLookup(code) : null;
+    res.json({ product });
+  }));
+
+  // POST /api/pos/business/store-key — a new store key for the receipt API, shown once (S107, S108).
+  router.post('/business/store-key', ready, ownerOnly, handle('store-key', async (req, res) => {
+    const storeKey = generateStoreKey();
+    const rows = await prisma.$queryRaw`
+      UPDATE nexus_stores SET "apiKeyHash" = ${hashStoreKey(storeKey)} WHERE id = ${req.business.storeId} RETURNING id`;
+    if (!rows[0]) return res.status(500).json({ error: SERVER_ERROR });
+    storeAuth.forget(rows[0].id);
+    console.log(`[pos] store-key ${req.staff.businessId}`);
+    res.status(201).json({ storeKey });
+  }));
+
   // POST /api/pos/items
   router.post('/items', ready, ownerOnly, handle('items/add', async (req, res) => {
     const parsed = parseItem(req.body);
@@ -419,9 +469,10 @@ module.exports = function posRoutes(limiters, { caps, getAiClient, aiCaps } = {}
     try {
       row = await firstRow(prisma.$queryRaw`
         INSERT INTO nexus_catalog_items
-          ("businessId", kind, name, category, "priceFils", "taxRateBp", barcode, "trackStock", "serialTracked", "lowStockMilli")
+          ("businessId", kind, name, category, "priceFils", "taxRateBp", barcode, "trackStock", "serialTracked", "lowStockMilli", "imageUrl")
         SELECT ${bid}, ${d.kind}::text, ${d.name}, ${d.category}::text, ${d.priceFils}::int, ${d.taxRateBp}::int, ${d.barcode}::text,
-               ${d.trackStock}::boolean, ${d.serialTracked}::boolean, ${d.lowStockQty === null ? null : d.lowStockQty * 1000}::int
+               ${d.trackStock}::boolean, ${d.serialTracked}::boolean, ${d.lowStockQty === null ? null : d.lowStockQty * 1000}::int,
+               ${d.imageUrl}::text
          WHERE NOT ${pending}::boolean
             OR (SELECT count(*) FROM nexus_catalog_items WHERE "businessId" = ${bid}) < ${posCaps.items}::int
         RETURNING ${ITEM_COLS}`, { pending, bid });
@@ -451,6 +502,7 @@ module.exports = function posRoutes(limiters, { caps, getAiClient, aiCaps } = {}
       trackStock: (v) => Prisma.sql`"trackStock" = ${v}::boolean`,
       serialTracked: (v) => Prisma.sql`"serialTracked" = ${v}::boolean`,
       lowStockQty: (v) => Prisma.sql`"lowStockMilli" = ${v === null ? null : v * 1000}::int`,
+      imageUrl: (v) => Prisma.sql`"imageUrl" = ${v}::text`,
       active: (v) => Prisma.sql`active = ${v}::boolean`,
     };
     const sets = Object.entries(d).map(([k, v]) => COLS[k](v));

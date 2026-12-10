@@ -240,6 +240,10 @@ const EXACT = {
   'Invalid item settings.': 'إعدادات الصنف غير صالحة.',
   'This barcode is already used by another item.': 'هذا الباركود مستخدم لصنف آخر.',
   'A business can have up to 5,000 items.': 'يمكن أن تضم المنشأة 5,000 صنف كحد أقصى.',
+  'The file has no items.': 'لا يحتوي الملف على أي صنف.',
+  'A file can have up to 5,000 items.': 'يمكن أن يضم الملف 5,000 صنف كحد أقصى.',
+  'This barcode is in the file twice.': 'هذا الباركود مكرر في الملف.',
+  'Photo must be an Open Food Facts image link.': 'يلزم أن تكون الصورة رابط صورة من Open Food Facts.',
   'Stock tracking can only change when stock is 0.': 'لا يمكن تغيير تتبع المخزون إلا عندما يكون المخزون 0.',
   "An item's type can't be changed.": 'لا يمكن تغيير نوع الصنف.',
   "Menu items don't keep stock. Their recipe does.": 'أصناف القائمة لا تحتفظ بمخزون، بل وصفتها.',
@@ -328,6 +332,8 @@ const EXACT = {
     'يلزم أن يكون حد المخزون المنخفض عددًا صحيحًا من 0 إلى 1,000,000.',
   'Choose a valid period.': 'يلزم اختيار فترة صالحة.',
   'Too many dashboard requests. Try again in a few minutes.': 'طلبات كثيرة للوحة المتابعة. يمكنك المحاولة بعد دقائق.',
+  'Too many imports. Try again later.': 'محاولات استيراد كثيرة. يمكنك المحاولة لاحقًا.',
+  'Too many lookups. Try again in a few minutes.': 'عمليات بحث كثيرة. يمكنك المحاولة بعد دقائق.',
   // Phase 22 (business AI): routes/posAi.js. Arabic drafts for Obada's sign-off; the first one is also the POS key ai.pending.
   'Ask AI opens once Nexus approves this business.': 'تتوفّر ميزة «اسأل» بعد موافقة Nexus على هذا النشاط.',
   "This business has reached today's limit of AI reports. Try again tomorrow.":

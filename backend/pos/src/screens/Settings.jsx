@@ -1,10 +1,97 @@
 // Settings (owner, design §3.9).
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { t } from '../i18n/index.js';
 import { formatBp, parseBp } from '../lib/money.js';
-import { BusinessCode, Field, FormError, SubmitButton, errorText, useToast } from '../ui.jsx';
+import { Icon } from '../icons.jsx';
+import {
+  BusinessCode, CancelButton, Dialog, Field, FormError, Ltr, SubmitButton, errorText, useToast,
+} from '../ui.jsx';
 import { PageHead } from './Shell.jsx';
+
+const GUIDE_URL = 'https://github.com/obadanedalaasadaqa-star/GP1-9/blob/main/docs/receipt-api.md';
+
+// Confirm, then make a store key (Phase 24). The key goes to the parent's state only (S108).
+function StoreKeyConfirm({ onClose, onCreated }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const submit = async (e) => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const { storeKey } = await api('/api/pos/business/store-key', { method: 'POST' });
+      onCreated(storeKey);
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog title={t('api.confirmTitle')} onClose={onClose} busy={busy}>
+      <form className="nx-stack nx-gap-16" onSubmit={submit}>
+        <p>{t('api.confirmBody')}</p>
+        <FormError text={error} />
+        <div className="nx-dialog-foot">
+          <CancelButton />
+          <SubmitButton busy={busy}>{t('api.create')}</SubmitButton>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+// The receipt API card: the shown-once key lives in this component's state and nowhere else (S108).
+function ReceiptApi({ business }) {
+  const toast = useToast();
+  const [confirming, setConfirming] = useState(false);
+  const [key, setKey] = useState(null);
+  const copyRef = useRef(null);
+  useEffect(() => { if (key) copyRef.current?.focus(); }, [key]);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(key);
+      toast(t('api.copied'));
+    } catch {
+      toast(t('api.copyFailed'), false);
+    }
+  };
+  return (
+    <section className="nx-card nx-card--feature nx-stack nx-gap-16 nx-w-640" aria-labelledby="api-h">
+      <h2 id="api-h" className="nx-display nx-fs-18">{t('api.title')}</h2>
+      <p>{t('api.intro')}</p>
+      <dl className="nx-dl">
+        <div><dt>{t('api.address')}</dt><dd><Ltr className="nx-mono nx-latin nx-fs-13">POST {location.origin}/api/store/receipts</Ltr></dd></div>
+        <div><dt>{t('api.header')}</dt><dd><Ltr className="nx-mono nx-latin nx-fs-13">X-Store-Key</Ltr></dd></div>
+      </dl>
+      <a className="nx-link" href={GUIDE_URL} target="_blank" rel="noopener noreferrer">
+        {t('api.guide')}<span className="nx-visually-hidden"> {t('common.newTab')}</span>
+      </a>
+      {business.status === 'pending' && <p className="nx-help">{t('api.pending')}</p>}
+      <p className="nx-help">{t('api.replaceHint')}</p>
+      <div><button type="button" className="nx-btn nx-btn--outline" onClick={() => setConfirming(true)}>{t('api.create')}</button></div>
+      {key && (
+        <div className="nx-stack nx-gap-6">
+          <p className="nx-label nx-muted">{t('api.keyLabel')}</p>
+          <div className="nx-slip nx-slip--wrap"><Ltr className="nx-mono nx-latin nx-fs-14 nx-select-all">{key}</Ltr></div>
+          <div>
+            <button ref={copyRef} type="button" className="nx-btn nx-btn--outline nx-btn--compact" aria-label={t('api.copyLabel')} onClick={copy}>
+              <Icon name="copy" />{t('api.copy')}
+            </button>
+          </div>
+          <p className="nx-banner"><Icon name="alert" size={18} />{t('api.warn')}</p>
+        </div>
+      )}
+      {confirming && (
+        <StoreKeyConfirm
+          onClose={() => setConfirming(false)}
+          onCreated={(k) => { setKey(k); setConfirming(false); toast(t('api.created')); }}
+        />
+      )}
+    </section>
+  );
+}
 
 export function Settings({ session, onSaved }) {
   const { business } = session;
@@ -73,6 +160,7 @@ export function Settings({ session, onSaved }) {
           <div><SubmitButton busy={busy}>{t('settings.save')}</SubmitButton></div>
         </form>
       </section>
+      <ReceiptApi business={business} />
     </>
   );
 }

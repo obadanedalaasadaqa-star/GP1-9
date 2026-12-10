@@ -1,6 +1,6 @@
 // Phase 16, T12: pure POS validation (S11, S22, S24, S26).
 const {
-  parseItem, parseUsername, parseSpecialty, parseListQuery, encodeCursor, decodeCursor, escapeLike, parseRecipe,
+  parseItem, parseUsername, parseSpecialty, parseListQuery, encodeCursor, decodeCursor, escapeLike, parseRecipe, parseImageUrl, parseImport,
 } = require('../../src/lib/posItems');
 const { generateBusinessCode, BUSINESS_CODE_ALPHABET } = require('../../src/lib/storeKeys');
 const { BUSINESS_CATEGORIES } = require('../../src/lib/categories');
@@ -185,5 +185,64 @@ describe('menu items and recipes (Phase 20)', () => {
       'Ingredients must be active stock items of this business, tracked and without serial numbers.']) {
       expect(Object.hasOwn(EXACT, t)).toBe(true);
     }
+  });
+});
+
+const OFF = 'https://images.openfoodfacts.org/images/products/301/762/401/0701/front_en.5.200.jpg';
+
+describe('parseImageUrl (S110)', () => {
+  test('accepts an Open Food Facts image; null and empty mean none', () => {
+    expect(parseImageUrl(OFF)).toBe(OFF);
+    expect(parseImageUrl(null)).toBeNull();
+    expect(parseImageUrl('')).toBeNull();
+  });
+  test.each([
+    ['http', OFF.replace('https', 'http')],
+    ['another host', 'https://evil.example/images/products/a.jpg'],
+    ['a look-alike host', 'https://images.openfoodfacts.org.evil.com/images/products/a.jpg'],
+    ['dot-dot', 'https://images.openfoodfacts.org/images/products/../../x.jpg'],
+    ['over 300 characters', `${OFF}${'a'.repeat(300)}`],
+    ['a query string', `${OFF}?x=1`],
+    ['a number', 5],
+    ['an object', {}],
+  ])('refuses %s', (_l, v) => expect(parseImageUrl(v)).toBeUndefined());
+  test('parseItem: stores it, defaults to null, and refuses a bad one with the new text', () => {
+    expect(parseItem({ name: 'A', priceFils: 1, imageUrl: OFF }).data.imageUrl).toBe(OFF);
+    expect(parseItem({ name: 'A', priceFils: 1 }).data.imageUrl).toBeNull();
+    expect(parseItem({ imageUrl: null }, { partial: true }).data).toEqual({ imageUrl: null });
+    expect(parseItem({ name: 'A', priceFils: 1, imageUrl: 'https://x.example/a.jpg' }).error)
+      .toBe('Photo must be an Open Food Facts image link.');
+  });
+});
+
+describe('parseImport (S113)', () => {
+  const row = (o = {}) => ({ name: 'Milk', priceFils: 850, ...o });
+  test('builds one row per item; blanks become null', () => {
+    expect(parseImport({ items: [row({ barcode: ' 123 ', category: 'Dairy', taxRateBp: 1600 }), row({ name: 'Tea', barcode: null, category: null, taxRateBp: null })] }))
+      .toEqual({ rows: [
+        { name: 'Milk', category: 'Dairy', price: 850, tax: 1600, barcode: '123' },
+        { name: 'Tea', category: null, price: 850, tax: null, barcode: null },
+      ] });
+  });
+  test.each([
+    ['empty', { items: [] }, 'The file has no items.'],
+    ['not an array', { items: 'x' }, 'The file has no items.'],
+    ['no body', null, 'The file has no items.'],
+    ['5,001 rows', { items: Array.from({ length: 5001 }, () => row()) }, 'A file can have up to 5,000 items.'],
+  ])('%s', (_l, body, error) => expect(parseImport(body)).toEqual({ error }));
+  test('a bad or non-object row names its index', () => {
+    expect(parseImport({ items: [row(), row({ priceFils: 1.5 })] })).toEqual({ error: 'Price must be between 0 and 100,000 JD.', index: 1 });
+    for (const e of [null, [], 'x']) {
+      expect(parseImport({ items: [row(), e] })).toEqual({ error: 'Item name must be 1 to 80 characters.', index: 1 });
+    }
+  });
+  test('a duplicate barcode is found after trimming, at the second index', () => {
+    expect(parseImport({ items: [row({ barcode: ' 123' }), row({ barcode: '123' })] }))
+      .toEqual({ error: 'This barcode is in the file twice.', index: 1 });
+  });
+  test('only the five named keys are read', () => {
+    // JSON.parse makes __proto__ an own key, like a request body would.
+    const p = parseImport({ items: [JSON.parse(`{"name":"Milk","priceFils":850,"kind":"service","trackStock":false,"imageUrl":"${OFF}","__proto__":{"x":1}}`)] });
+    expect(p.rows).toEqual([{ name: 'Milk', category: null, price: 850, tax: null, barcode: null }]);
   });
 });
