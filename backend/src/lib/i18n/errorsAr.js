@@ -328,6 +328,11 @@ const EXACT = {
     'يلزم أن يكون حد المخزون المنخفض عددًا صحيحًا من 0 إلى 1,000,000.',
   'Choose a valid period.': 'يلزم اختيار فترة صالحة.',
   'Too many dashboard requests. Try again in a few minutes.': 'طلبات كثيرة للوحة المتابعة. يمكنك المحاولة بعد دقائق.',
+  // Phase 22 (business AI): routes/posAi.js. Arabic drafts for Obada's sign-off; the first one is also the POS key ai.pending.
+  'Ask AI opens once Nexus approves this business.': 'تتوفّر ميزة «اسأل» بعد موافقة Nexus على هذا النشاط.',
+  "This business has reached today's limit of AI reports. Try again tomorrow.":
+    'وصل هذا النشاط إلى حدّ تقارير الذكاء الاصطناعي لليوم. يمكنك المحاولة غدًا.',
+  'Failed to write the report.': 'تعذّرت كتابة التقرير.',
   // Phase 18 (per-business loyalty): routes/posBills.js, posRewards.js, loyalty.js, lib/loyalty.js, posBill.js,
   // the new limiters. Arabic drafts for Obada's sign-off.
   'This reward is worth more than the bill.': 'قيمة هذه المكافأة أكبر من الفاتورة.',

@@ -37,23 +37,30 @@ function systemFor(lang = 'en') {
   return localizePrompt(CHAT_SYSTEM, lang);
 }
 
+// What the loop runs: prompt, tools, tool runner and refusal text. The default is the app's spending chat;
+// the POS passes its own business kit (Phase 22).
+const DEFAULT_KIT = {
+  system: (lang) => systemFor(lang), tools: CHAT_TOOLS, runTool,
+  refusal: { en: REFUSAL_TEXT, ar: REFUSAL_TEXT_AR },
+};
+
 // "Today is Wednesday, 11 November 2026 (2026-11-11) in the user's time zone."
 function todayLine(now, tz) {
   return `Today is ${longDate(todayLocal(now, tz))} in the user's time zone.`;
 }
 
 /**
- * Answer [question] for [userId]. history: earlier { role, text } turns
+ * Answer [question] for [userId] (or the business [bid] with a POS kit). history: earlier { role, text } turns
  * (plain text). Returns { answer, toolsUsed, usage, calls, chart, refused? };
  * chart is built from the tool runs that succeeded (aiChart.js), or null.
  * Throws AiError or an SDK error; every thrown error carries `usage` (the
  * tokens already paid) and `calls`.
  */
-async function answerQuestion(aiClient, { userId, tz, history, question, now = new Date(), queries, lang = 'en' },
+async function answerQuestion(aiClient, { userId, bid, tz, history, question, now = new Date(), queries, lang = 'en', kit = DEFAULT_KIT },
   { nowMs = Date.now } = {}) {
   const started = nowMs();
   const system = [
-    { type: 'text', text: systemFor(lang), cache_control: { type: 'ephemeral' } },
+    { type: 'text', text: kit.system(lang), cache_control: { type: 'ephemeral' } },
     { type: 'text', text: todayLine(now, tz) },
   ];
   const messages = [
@@ -75,13 +82,13 @@ async function answerQuestion(aiClient, { userId, tz, history, question, now = n
       calls++;
       const res = await createMessage(aiClient, {
         max_tokens: 4000,                       // thinking counts against it
-        system, tools: CHAT_TOOLS, messages,    // tool_choice left out = auto
+        system, tools: kit.tools, messages,    // tool_choice left out = auto
         output_config: { effort: CHAT_EFFORT },
       }, { timeout: Math.min(20000, left), maxRetries: 0 });
       addUsage(usage, res.usage);
 
       if (res.stop_reason === 'refusal') {
-        const answer = lang === 'ar' ? REFUSAL_TEXT_AR : REFUSAL_TEXT;
+        const answer = lang === 'ar' ? kit.refusal.ar : kit.refusal.en;
         return { answer, toolsUsed, usage, calls, chart: null, refused: true };
       }
       if (res.stop_reason === 'max_tokens') throw new AiError('max_tokens');
@@ -97,7 +104,7 @@ async function answerQuestion(aiClient, { userId, tz, history, question, now = n
           toolRuns++;
           toolsUsed.push(block.name);
           try {
-            const out = await runTool(block.name, block.input, { userId, tz, now, queries });
+            const out = await kit.runTool(block.name, block.input, { userId, bid, tz, now, queries });
             const text = JSON.stringify(out);
             runs.push({ name: block.name, out });
             sources.push(text);
@@ -119,7 +126,8 @@ async function answerQuestion(aiClient, { userId, tz, history, question, now = n
       if (numbersOk(answer, sources, { smallMax: 31, years: true })) {
         let chart = null;
         try {
-          chart = buildChart(runs, lang);
+          // compare_periods has the same name in the POS kit with another shape, so no chart there
+          chart = kit.noChart ? null : buildChart(runs, lang);
         } catch (err) { // the chart is optional; never lose a paid answer over it
           console.error('[ai/chat] chart', err && err.message);
         }

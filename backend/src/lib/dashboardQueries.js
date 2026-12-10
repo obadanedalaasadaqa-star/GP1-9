@@ -29,7 +29,7 @@ async function summary(bid, from, to) {
              JOIN nexus_bills b ON b.id = r."billId" AND b."businessId" = ${bid} GROUP BY 1
          ) x GROUP BY m) p) AS payments,
       (SELECT coalesce(json_agg(c ORDER BY c."grossFils" DESC, c.name, c.id), '[]'::json) FROM (
-         SELECT st.id, st."firstName" || ' ' || st."lastName" AS name, count(*) AS bills, sum(sb."totalFils") AS "grossFils"
+         SELECT st.id, st."firstName" || ' ' || st."lastName" AS name, st."firstName", count(*) AS bills, sum(sb."totalFils") AS "grossFils"
            FROM sb JOIN nexus_business_staff st ON st.id = sb."staffId" AND st."businessId" = ${bid}
           GROUP BY st.id, st."firstName", st."lastName") c) AS cashiers,
       (SELECT coalesce(json_agg(q ORDER BY q."qtyMilli" DESC, q.name, q."itemId"), '[]'::json) FROM (
@@ -66,4 +66,4 @@ async function lowStock(bid, limit = 50) {
   return rows[0];
 }
 
-module.exports = { summary, lowStock };
+module.exports = { summary, lowStock, LOW, SALES };

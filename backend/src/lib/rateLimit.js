@@ -131,6 +131,11 @@ const DEFAULT_LIMITS = {
   // Phase 19. posDashboard: the owner's dashboard, one aggregate statement per call (S69).
   posDashboard:     { windowMs: 10 * MIN, limit: 30, byStaff: true,
                       error: 'Too many dashboard requests. Try again in a few minutes.' },
+  // Phase 22: business AI burst limits per staff member (the daily caps are per business, in aiUsage).
+  posAiChat:        { windowMs: 10 * MIN, limit: 10, byStaff: true,
+                      error: 'Too many questions. Wait a few minutes and try again.' },
+  posAiReport:      { windowMs: 10 * MIN, limit: 10, byStaff: true,
+                      error: 'Too many reports. Try again in a few minutes.' },
   posEmailCopy:     { windowMs: 24 * 60 * MIN, limit: 50, byBusiness: true,
                       skip: (req) => req.body?.emailCopy !== true,
                       error: 'Too many email copies today. Untick Email a copy and pay again.' },
@@ -200,7 +205,7 @@ function buildLimiter(name, {
  * forgotPasswordEmailDay, resetPasswordIp, resetPasswordEmail, budgets,
  * oauth, receiptsRead, statsRead, ownReceipts, ownReceiptsIp, aiScan,
  * posRegister, posRegisterEmail, posLogin, posSendCode, posVerifyCode, posWrite,
- * posWriteDay, posCustomer, posCatalog, posDashboard, posEmailCopy, posRedeem, loyalty, claimIp, claim, adminKey } middlewares. byStaff/byBusiness limiters run after
+ * posWriteDay, posCustomer, posCatalog, posDashboard, posAiChat, posAiReport, posEmailCopy, posRedeem, loyalty, claimIp, claim, adminKey } middlewares. byStaff/byBusiness limiters run after
  * posAuth (middleware/posAuth.js), which sets req.staff and req.business.
  * overrides: false = no limits (tests), or e.g. { login: { limit: 3 } }
  * to change windowMs/limit per limiter.

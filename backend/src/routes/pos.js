@@ -22,6 +22,7 @@ const recipeQueries = require('../lib/recipeQueries');
 const posBillRoutes = require('./posBills');
 const posRewardRoutes = require('./posRewards');
 const posDashboardRoutes = require('./posDashboard');
+const posAiRoutes = require('./posAi');
 const { parseEarnRule } = require('../lib/loyalty');
 
 // Pending-only caps (D11), except refundsPerBill and recipeIngredientsPerBill, which bound every bill (S70, S79).
@@ -94,7 +95,7 @@ const handle = (tag, fn) => async (req, res, next) => {
 
 // Router factory: every createApp() gets its own router and limiters.
 // caps: overrides of DEFAULT_POS_CAPS (tests only).
-module.exports = function posRoutes(limiters, { caps } = {}) {
+module.exports = function posRoutes(limiters, { caps, getAiClient, aiCaps } = {}) {
   const posCaps = { ...DEFAULT_POS_CAPS, ...caps };
   const router = express.Router();
   // posWrite / posWriteDay count every method except GET and HEAD; reads stay unlimited.
@@ -201,6 +202,8 @@ module.exports = function posRoutes(limiters, { caps } = {}) {
   router.use(posRewardRoutes({ posCaps, handle }));
   // Phase 19: the owner's dashboard.
   router.use(posDashboardRoutes(limiters, { handle }));
+  // Phase 22: business AI. aiCaps.business only comes from createApp options (tests), never env or a request.
+  router.use(posAiRoutes(limiters, { getAiClient, caps: aiCaps?.business }));
 
   // Answers "already verified" and the resend wait before posSendCode, so they
   // don't use up the hourly cap (like sendCodePrecheck in user.js).

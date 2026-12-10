@@ -837,6 +837,18 @@ async function ensurePosSchema() {
       END IF;
     END $$;
   `);
+  // Phase 22: daily business AI use per business and kind ('biz_chat' | 'biz_report') on the UTC day.
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS nexus_business_ai_usage (
+      "businessId"   TEXT    NOT NULL REFERENCES nexus_businesses(id) ON DELETE CASCADE,
+      day            DATE    NOT NULL,
+      kind           TEXT    NOT NULL,
+      count          INTEGER NOT NULL DEFAULT 0,
+      "inputTokens"  INTEGER NOT NULL DEFAULT 0,
+      "outputTokens" INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY ("businessId", day, kind)
+    );
+  `);
   console.log('   DB: POS tables ready');
 }
 

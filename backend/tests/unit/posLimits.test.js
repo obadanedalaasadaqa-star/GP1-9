@@ -26,11 +26,12 @@ afterEach(() => jest.restoreAllMocks());
 
 test('the POS limiters exist with the planned keys', () => {
   const l = makeLimiters();
-  for (const k of ['posRegister', 'posRegisterEmail', 'posLogin', 'posSendCode', 'posVerifyCode', 'posWrite', 'posWriteDay', 'adminKey']) {
+  for (const k of ['posRegister', 'posRegisterEmail', 'posLogin', 'posSendCode', 'posVerifyCode', 'posWrite', 'posWriteDay', 'posAiChat', 'posAiReport', 'adminKey']) {
     expect(typeof l[k]).toBe('function');
   }
   expect(DEFAULT_LIMITS.posRegisterEmail).toMatchObject({ byEmail: true, limit: 3, windowMs: 24 * 3600 * 1000 });
   expect(DEFAULT_LIMITS.posWriteDay).toMatchObject({ byBusiness: true, limit: 2000 });
+  for (const k of ['posAiChat', 'posAiReport']) expect(DEFAULT_LIMITS[k]).toMatchObject({ byStaff: true, limit: 10, windowMs: 10 * 60 * 1000 });
   expect(DEFAULT_LIMITS.posWrite).toMatchObject({ byStaff: true, limit: 120, windowMs: 60 * 1000 });
   // S27: IP only (no per-account key) and failures only.
   expect(DEFAULT_LIMITS.posLogin).toMatchObject({ byUser: false, skipSuccessfulRequests: true });

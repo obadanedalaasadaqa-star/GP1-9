@@ -236,10 +236,10 @@ function systemFor(lang = 'en') {
   return localizePrompt(REPORT_SYSTEM, lang);
 }
 
-async function generateReportText(aiClient, facts, lang = 'en') {
+async function generateReportText(aiClient, facts, lang = 'en', system = systemFor(lang)) {
   const res = await createMessage(aiClient, {
     max_tokens: 4000, // thinking counts against it
-    system: systemFor(lang),
+    system,
     messages: [{ role: 'user', content: JSON.stringify(facts) }],
     output_config: { effort: 'low', format: { type: 'json_schema', schema: REPORT_SCHEMA } },
   }, { timeout: 20000, maxRetries: 1 });

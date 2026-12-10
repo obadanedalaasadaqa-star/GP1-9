@@ -232,6 +232,7 @@ textarea.nx-input { resize: block; min-block-size: 0; }
   position: sticky; inset-block-start: 0; block-size: 100dvh; overflow-y: auto; display: flex; flex-direction: column;
   background: var(--nx-nav); color: var(--nx-white); padding: var(--nx-s22) var(--nx-s20);
 }
+.nx-side > * { flex-shrink: 0; } /* keep rows full height; the sidebar scrolls instead */
 .nx-side :focus-visible { outline-color: var(--nx-lime); }
 .nx-side-pos { color: var(--nx-cobalt-soft); }
 .nx-side-name { font-weight: 700; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -456,3 +457,9 @@ dialog.nx-dialog::backdrop { background: var(--nx-backdrop); }
 .nx-refund-line:last-child { border-block-end: 0; }
 .nx-refund-check { display: grid; place-items: center; inline-size: 44px; block-size: 44px; cursor: pointer; }
 .nx-refund-check input { inline-size: 20px; block-size: 20px; }
+/* Phase 22: Ask AI messages and report tips (design §8) */
+.nx-msg { margin: 0; padding: var(--nx-s12) var(--nx-s16); border-radius: 14px; line-height: 1.5; overflow-wrap: anywhere; scroll-margin-block: var(--nx-s16); }
+.nx-msg--you { align-self: flex-end; max-inline-size: 85%; background: var(--nx-text); color: var(--nx-bg); border: 2px solid transparent; }
+.nx-msg--ai { align-self: stretch; background: var(--nx-bg); border: 2px solid var(--nx-line); white-space: pre-wrap; }
+.nx-tips li { display: grid; grid-template-columns: 22px 1fr; column-gap: var(--nx-s8); }
+.nx-prose { white-space: pre-line; line-height: 1.5; overflow-wrap: anywhere; }

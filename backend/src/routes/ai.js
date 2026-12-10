@@ -451,6 +451,7 @@ module.exports = function aiRoutes(limiters, { getAiClient, caps: capOverrides }
   return router;
 };
 
+module.exports.parseHistory = parseHistory;
 module.exports.DEFAULT_AI_CAPS = DEFAULT_AI_CAPS;
 module.exports.REPORT_AI_ERRORS = REPORT_AI_ERRORS;
 module.exports.NO_RECEIPTS_ANSWER = NO_RECEIPTS_ANSWER;

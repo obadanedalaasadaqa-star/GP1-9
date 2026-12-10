@@ -37,7 +37,10 @@ function localizePrompt(english, lang) {
 // the model, stays English.
 const REFUSAL_TEXT_AR = 'يمكنني المساعدة فقط في الأسئلة عن إنفاقك في Nexus.';
 const NO_RECEIPTS_ANSWER_AR = 'لا إيصالات لك في Nexus بعد. بعد مسح رمزك عند الكاشير في أحد المتاجر أو إضافة إيصال، يمكنك السؤال مرة أخرى.';
+// Business AI in the POS (Phase 22): the fixed answers, Arabic drafts for Obada's sign-off.
+const NO_BILLS_ANSWER_AR = 'لا مبيعات لهذا النشاط في Nexus POS بعد. بعد تسجيل بعض الفواتير يمكنك السؤال مرة أخرى.';
+const BIZ_REFUSAL_TEXT_AR = 'يمكنني المساعدة فقط في الأسئلة عن هذا النشاط في Nexus POS.';
 
 module.exports = {
-  SWAPS, GLOSSARY_AR, localizePrompt, REFUSAL_TEXT_AR, NO_RECEIPTS_ANSWER_AR,
+  SWAPS, GLOSSARY_AR, localizePrompt, REFUSAL_TEXT_AR, NO_RECEIPTS_ANSWER_AR, NO_BILLS_ANSWER_AR, BIZ_REFUSAL_TEXT_AR,
 };

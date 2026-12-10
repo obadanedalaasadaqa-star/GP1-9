@@ -397,5 +397,5 @@ async function runTool(name, input, { userId, tz, queries = spendingQueries }) {
 }
 
 module.exports = {
-  CHAT_TOOLS, ToolInputError, validateToolInput, runTool, MAX_OUTPUT_BYTES, MAX_LINE_ITEMS,
+  CHAT_TOOLS, ToolInputError, validateToolInput, runTool, capOutput, checkRange, checkFilter, MAX_OUTPUT_BYTES, MAX_LINE_ITEMS,
 };
