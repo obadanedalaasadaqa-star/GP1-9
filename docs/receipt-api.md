@@ -12,7 +12,7 @@ Base URL: `https://<host>/api/store`
 2. In the **Receipt API** card, press **Create store key**, then confirm.
 3. Copy the key at once. It is shown one time and Nexus keeps only a fingerprint of it.
 
-Pressing **Create store key** again replaces the key and **the old key stops working at once**. If you think someone else made or saw a key, create a new one in Settings.
+Pressing **Create store key** again replaces the key and **the old key stops working at once**. If someone else may have your key, create a new store key in Settings.
 
 Keep the key on the till's server. Never put it in a web page or a phone app, and never commit it to a repository. The key only works after Nexus approves your business.
 
