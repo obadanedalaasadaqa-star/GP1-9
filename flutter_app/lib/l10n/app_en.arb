@@ -1504,6 +1504,7 @@
   "redeemDeclined": "Request declined. No points were used.",
   "redeemNetwork": "Couldn't reach Nexus. Try again.",
   "receiptRewardLine": "Points reward",
+  "receiptDiscountLine": "Discount",
   "loading": "Loading",
   "receiptRefunded": "Refunded",
   "receiptPartlyRefunded": "Partly refunded",

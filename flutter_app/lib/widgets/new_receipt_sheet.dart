@@ -41,11 +41,13 @@ class _NewReceiptSheetState extends State<NewReceiptSheet> {
   }
 
   /// The server builds items[i] and lineItems[i] from one list, so when the two
-  /// line up, row [i] is the tax or points-reward line of a POS bill and shows our word for it.
+  /// line up, row [i] is the tax, discount or points-reward line of a POS bill and shows our word for it.
   static String? _ownLine(Receipt r, int i, AppLocalizations l) {
     final lines = r.lineItems;
     if (lines == null || lines.length != r.items.length) return null;
-    return switch (lines[i].kind) { 'tax' => l.receiptTaxLine, 'credit' => l.receiptRewardLine, _ => null };
+    return switch (lines[i].kind) {
+      'tax' => l.receiptTaxLine, 'discount' => l.receiptDiscountLine, 'credit' => l.receiptRewardLine, _ => null,
+    };
   }
 
   @override

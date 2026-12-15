@@ -748,7 +748,11 @@ class _CompactReceiptTile extends StatelessWidget {
     final when = today
         ? '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}'
         : context.fmt.dayMonthYear(d);
-    final n = receipt.items.length;
+    // A POS bill's tax, discount and reward lines are not items: leave them out when the lists line up.
+    final lines = receipt.lineItems;
+    final n = lines != null && lines.length == receipt.items.length
+        ? lines.where((x) => x.kind == null).length
+        : receipt.items.length;
     // Own receipts: no time of day (the user didn't pick one), and the tag.
     final ownMeta = [
       if (!today) context.fmt.dayMonthYear(d),

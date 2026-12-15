@@ -4,7 +4,8 @@ class LineItem {
   final int qty;
   final double unitPrice;
 
-  /// 'tax' for the qty-1 tax line of a POS bill whose prices exclude tax; null otherwise.
+  /// 'tax' for the qty-1 tax line of a POS bill whose prices exclude tax, 'discount' for its sale discount,
+  /// 'credit' for a points reward; null for a real item.
   final String? kind;
 
   const LineItem({required this.name, required this.qty, required this.unitPrice, this.kind});

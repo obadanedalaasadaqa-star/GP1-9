@@ -165,7 +165,7 @@ class _ReceiptDetailScreenState extends State<ReceiptDetailScreen> {
     final amountOnly = lines == null && receipt.items.isEmpty;
     final itemCount = lines == null
         ? receipt.items.length
-        : lines.fold<int>(0, (s, l) => s + l.qty);
+        : lines.where((l) => l.kind == null).fold<int>(0, (s, l) => s + l.qty);
     const ink   = AppColors.ink;
     const muted = AppColors.textMutedLight;
     final d = receipt.date;
@@ -325,15 +325,16 @@ class _ReceiptDetailScreenState extends State<ReceiptDetailScreen> {
                                   if (lines != null)
                                     for (final l in lines)
                                       _LineRow(
-                                        // The tax and points-reward lines of a POS bill are ours, so they are in the app's language.
+                                        // The tax, discount and points-reward lines of a POS bill are ours, so they are in the app's language.
                                         name: l.kind == 'tax'
                                             ? l10n.receiptTaxLine
-                                            : l.kind == 'credit' ? l10n.receiptRewardLine : context.asSent(l.name),
-                                        detail: l.kind == 'tax' || l.kind == 'credit'
+                                            : l.kind == 'credit' ? l10n.receiptRewardLine
+                                            : l.kind == 'discount' ? l10n.receiptDiscountLine : context.asSent(l.name),
+                                        detail: l.kind == 'tax' || l.kind == 'credit' || l.kind == 'discount'
                                             ? null
                                             : context.ltr('${l.qty} × ${formatUnitPrice(l.unitPrice)}') + l10n.unitSuffix,
-                                        // The credit is negative: its minus stays in front in Arabic.
-                                        amount: l.kind == 'credit'
+                                        // The credit and the discount are negative: their minus stays in front in Arabic.
+                                        amount: l.kind == 'credit' || l.kind == 'discount'
                                             ? '${context.ltr(formatJd(l.lineTotal))}${l10n.unitSuffix}'
                                             : '${formatJd(l.lineTotal)}${l10n.unitSuffix}',
                                       )

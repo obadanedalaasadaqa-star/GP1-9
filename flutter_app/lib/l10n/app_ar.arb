@@ -573,6 +573,7 @@
   "redeemDeclined": "تم رفض الطلب. لم تُستخدم أي نقاط.",
   "redeemNetwork": "تعذّر الوصول إلى Nexus. يلزم المحاولة مرة أخرى.",
   "receiptRewardLine": "مكافأة النقاط",
+  "receiptDiscountLine": "الخصم",
   "loading": "جارٍ التحميل",
   "receiptRefunded": "مستردة",
   "receiptPartlyRefunded": "مستردة جزئيًا",

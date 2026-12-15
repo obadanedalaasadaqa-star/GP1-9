@@ -391,4 +391,38 @@ void main() {
       expect(receipt.lineItems![1].lineTotal, -2.0);
     });
   });
+  group('the "Discount" receipt line (Extra 3)', () {
+    final receipt = Receipt.fromJson({
+      'id': 'a1b2c3d4-0001', 'storeName': 'Fresh Mart', 'category': 'Supermarket', 'totalAmount': 2.5,
+      'items': ['Milk x2', 'Discount', 'Tax'], 'pointsEarned': 2,
+      'lineItems': [
+        {'name': 'Milk', 'qty': 2, 'unitPrice': 2.75},
+        {'name': 'Discount', 'qty': 1, 'unitPrice': -3.0, 'kind': 'discount'},
+        {'name': 'Tax', 'qty': 1, 'unitPrice': 0.0, 'kind': 'tax'},
+      ],
+      'createdAt': '2026-12-15T10:00:00.000Z',
+    });
+
+    for (final lang in ['en', 'ar']) {
+      final s = lang == 'en' ? enStrings : arStrings;
+      testWidgets('detail ($lang): our word, a negative amount, no qty line, two items not four', (tester) async {
+        await harness.pumpScreen(tester, ReceiptDetailScreen(receipt: receipt), lang: lang, size: const Size(600, 2000));
+        expect(find.text(s.receiptDiscountLine), findsOneWidget);
+        expect(find.textContaining('-3.00', findRichText: true), findsOneWidget);
+        expect(find.textContaining('1 × -3', findRichText: true), findsNothing);
+        expect(find.text(s.itemsCount(2)), findsOneWidget);
+      });
+
+      testWidgets('sheet ($lang): our word', (tester) async {
+        await harness.pumpScreen(tester, lang: lang, size: const Size(440, 956),
+            SingleChildScrollView(child: NewReceiptSheet(receipt: receipt, onViewArchive: () {}, onDone: () {})));
+        expect(find.text(s.receiptDiscountLine), findsOneWidget);
+      });
+    }
+
+    test('the discount line adds up: lineTotal is negative and the kind survives a round trip', () {
+      expect(receipt.lineItems![1].lineTotal, -3.0);
+      expect(Receipt.fromJson(receipt.toJson()).lineItems![1].kind, 'discount');
+    });
+  });
 }
