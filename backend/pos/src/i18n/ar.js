@@ -381,6 +381,8 @@ export default {
   'pay.title': "الدفع",
   'pay.cash': "نقدًا",
   'pay.card': "بطاقة",
+  'pay.exact': "المبلغ بالضبط",
+  'pay.quick': "مبالغ نقدية سريعة",
   'pay.received': "المبلغ المستلم (د.أ)",
   'pay.change': "الباقي (د.أ)",
   'pay.atLeast': "يلزم إدخال {amount} على الأقل.",

@@ -357,6 +357,8 @@ export default {
   'pay.title': "Pay",
   'pay.cash': "Cash",
   'pay.card': "Card",
+  'pay.exact': "Exact",
+  'pay.quick': "Quick cash amounts",
   'pay.received': "Cash received, JD",
   'pay.change': "Change, JD",
   'pay.atLeast': "Enter at least {amount}.",

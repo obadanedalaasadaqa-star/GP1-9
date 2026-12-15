@@ -184,6 +184,7 @@ textarea.nx-input { resize: block; min-block-size: 0; }
   border: 2px solid var(--nx-line); padding-inline: var(--nx-s16); font-size: var(--nx-fs-14); font-weight: 700;
   background: transparent; cursor: pointer; transition: transform 90ms;
 }
+.nx-chip:disabled { opacity: .55; cursor: not-allowed; }
 .nx-chip[aria-pressed="true"], .nx-chip[aria-selected="true"], .nx-chip:has(input:checked) { background: var(--nx-text); color: var(--nx-bg); }
 .nx-chip:has(input:focus-visible) { outline: 2.5px solid var(--nx-accent); outline-offset: 2px; }
 .nx-dot { inline-size: 12px; block-size: 12px; border-radius: 999px; border: 1.5px solid var(--nx-line); flex: none; }

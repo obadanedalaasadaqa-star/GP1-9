@@ -40,3 +40,8 @@ test('integers and signed changes', () => {
   assert.equal(formatSigned(-0), '0');
   assert.equal(formatInt(-0), '0');
 });
+
+test('quick cash buttons round-trip through the cash box (extra 1)', () => {
+  for (const x of [0, 5, 8000, 1_250_000]) assert.equal(parseFils(formatFils(x)), x);
+  assert.equal(formatFils(20000), '20.000');
+});

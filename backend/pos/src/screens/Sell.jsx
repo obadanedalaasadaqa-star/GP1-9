@@ -174,6 +174,16 @@ function PayDialog({ totalFils, creditFils, hasCustomer, error, onBack, onPay })
                 />
               )}
             </Field>
+            <fieldset className="nx-chips">
+              <legend className="nx-visually-hidden">{t('pay.quick')}</legend>
+              {/* type="button": inside a form the default is submit, which would take the payment. */}
+              <button type="button" className="nx-chip" disabled={busy} onClick={() => setCash(formatFils(totalFils))}>{t('pay.exact')}</button>
+              {[5, 10, 20, 50].map((n) => (
+                <button key={n} type="button" className="nx-chip" disabled={busy || n * 1000 < totalFils} onClick={() => setCash(formatFils(n * 1000))}>
+                  <Ltr className="nx-mono nx-latin">{n}</Ltr>
+                </button>
+              ))}
+            </fieldset>
             <div className="nx-stack nx-gap-6" aria-live="polite">
               {enough ? (
                 <>
