@@ -43,6 +43,7 @@ async function paid(c) {
   const res = await L.payOpen(app, S.till, o.body.bill.id, { payment: { method: 'card' }, totalFils: o.body.bill.totalFils });
   return { id: o.body.bill.id, res };
 }
+const NO_POINTS = ['storePoints', 'storeBalance', 'balance'];
 async function ledgerOk(c) {
   const b = await L.balanceOf(S.bid, c.user.id);
   expect(b.balance).toBe(b.ledger);
@@ -217,6 +218,7 @@ describe('pay', () => {
     const res = await L.payOpen(app, S.till, id, body);
     expect(res.status).toBe(200);
     expect(res.body.bill).toMatchObject({ status: 'paid', totalFils: 7000, loyaltySpent: 10, loyaltyEarned: 7, approval: 'approved' });
+    for (const k of NO_POINTS) expect(P.allKeys(res.body).has(k)).toBe(false); // S121
     expect(await L.balanceOf(S.bid, c.user.id)).toMatchObject({ balance: 97, ledger: 97, entries: 3 });
     const entries = await prisma.loyaltyEntry.findMany({ where: { userId: c.user.id, billId: id }, orderBy: { points: 'asc' } });
     expect(entries.map((e) => [e.kind, e.points, e.rewardId])).toEqual([['redeem', -10, reward.id], ['earn', 7, null]]);

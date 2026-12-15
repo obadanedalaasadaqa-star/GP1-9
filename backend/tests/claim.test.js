@@ -74,6 +74,9 @@ test('claim: the receipt and its points go to the claimer, the bill is linked, t
   // The bill detail now says claimed, without saying by whom
   const detail = (await request(app).get(`/api/pos/bills/${bill.id}`).set(P.bearer(biz.token))).body.bill;
   expect(detail).toMatchObject({ claimed: true, customer: null, claimCode: null, receiptSent: false });
+  // Extra 1: the claimant's own reply has the store points; the till's bill detail has none (S121)
+  expect(res.body.receipt.storePoints).toEqual({ earned: 5, spent: 0, refunded: 0, balance: 5 });
+  for (const k of ['storePoints', 'storeBalance', 'balance']) expect(P.allKeys(detail).has(k)).toBe(false);
 });
 
 test('a second claim is 409, an unknown code 404, a bad format 400', async () => {
@@ -99,7 +102,10 @@ test('a suspended business is 403, an expired code (31 days) is 404, and nothing
   expect(s.status).toBe(403);
   await prisma.business.update({ where: { id: biz.business.id }, data: { status: 'active' } });
   await prisma.$executeRaw`UPDATE nexus_bills SET "createdAt" = NOW() - interval '31 days' WHERE id = ${expired.id}`;
-  expect((await claim(app, user, expired.claimCode)).status).toBe(404);
+  const refused = await claim(app, user, expired.claimCode);
+  expect(refused.status).toBe(404);
+  expect(JSON.stringify(refused.body)).not.toContain('storePoints'); // S120
+  expect(JSON.stringify(s.body)).not.toContain('storePoints');
   expect(await prisma.receipt.count({ where: { userId: user.user.id } })).toBe(0);
   expect((await prisma.user.findUnique({ where: { id: user.user.id } })).loyaltyPoints).toBe(0);
   // and the first one still works once the business is active

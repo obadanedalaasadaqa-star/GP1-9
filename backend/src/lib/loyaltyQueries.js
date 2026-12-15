@@ -34,7 +34,7 @@ function accountCtes({ bid, earned, spent, billExpr, rewardExpr = Prisma.sql`NUL
        WHERE ${gate} AND ((${earned}) > 0 OR (${spent}) > 0)
       ON CONFLICT ("businessId", "userId") DO UPDATE
         SET balance = nexus_loyalty_accounts.balance + EXCLUDED.balance - (${spent}), "updatedAt" = NOW()
-      RETURNING "userId"
+      RETURNING "userId", balance
     ), earn_e AS (
       INSERT INTO nexus_loyalty_entries ("businessId", "userId", kind, points, "billId")
       SELECT ${bid}, u.id, 'earn', (${earned})::int, ${billExpr} FROM u WHERE ${gate} AND (${earned}) > 0
@@ -143,7 +143,23 @@ async function declineReason(id, userId) {
   return rows[0].stale ? 'expired' : 'closed';
 }
 
+/**
+ * Store points for the app's receipt list (extra 1): one row per receipt whose POS bill earned or spent points,
+ * keyed by receiptId. Scoped to the customer at the bill AND the account join (S118); every number is an int (S119).
+ * balance is the balance now, not at the time of the sale.
+ */
+const pointsForReceipts = (userId, ids) => prisma.$queryRaw`
+  SELECT b."receiptId", b."loyaltyEarned" AS earned, b."loyaltySpent" AS spent,
+         (SELECT COALESCE(sum(f."loyaltyDelta"), 0)::int FROM nexus_bill_refunds f
+           WHERE f."billId" = b.id AND f."businessId" = b."businessId") AS refunded,
+         COALESCE(a.balance, 0)::int AS balance
+    FROM nexus_bills b
+    LEFT JOIN nexus_loyalty_accounts a ON a."businessId" = b."businessId" AND a."userId" = b."customerId"
+   WHERE b."receiptId" = ANY(${ids}::text[]) AND b."customerId" = ${userId}
+     AND (b."loyaltyEarned" > 0 OR b."loyaltySpent" > 0)`;
+
 module.exports = {
+  pointsForReceipts,
   lockAccount, accountCtes, listRewards, getReward, insertReward, updateReward, listCards, presentCard,
   listRequests, presentRequest, decide, declineReason,
 };

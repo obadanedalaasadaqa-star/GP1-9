@@ -164,7 +164,7 @@ function pay(p) {
         LEFT JOIN ser s ON s."itemId" = x."itemId" AND s.serial = x.serial AND NOT x.voided
        WHERE ${OK}
     ),`;
-  const customerCols = hasCustomer ? Prisma.sql`, ${RECEIPT_ROW_COLS}` : Prisma.empty;
+  const customerCols = hasCustomer ? Prisma.sql`, ${RECEIPT_ROW_COLS}, (SELECT balance FROM acc) AS "storeBalance", (${spent})::int AS "loyaltySpent"` : Prisma.empty;
   const customerJoin = hasCustomer ? Prisma.sql`LEFT JOIN u ON true LEFT JOIN r ON r."userId" = u.id` : Prisma.empty;
   const movedBill = isOpen ? openBillId : billId;
   return prisma.$queryRaw`
@@ -501,7 +501,9 @@ function claim({ hash, userId, windowDays, receipt }) {
         FROM u, r, bill WHERE b.id = bill.id AND r."userId" = u.id AND ${OK}
       RETURNING b.id
     )
-    SELECT chk.*, ${RECEIPT_ROW_COLS} FROM chk LEFT JOIN u ON true LEFT JOIN r ON r."userId" = u.id`;
+    SELECT chk.*, ${RECEIPT_ROW_COLS}, (SELECT balance FROM acc) AS "storeBalance", (SELECT "loyaltyEarned" FROM bill) AS "loyaltyEarned",
+           0 AS "loyaltySpent"
+      FROM chk LEFT JOIN u ON true LEFT JOIN r ON r."userId" = u.id`;
 }
 
 module.exports = { lockBusiness, MAX_POINTS, pay, open, cancel, cancelOpen, readForPay, catalogRows, loadBill, listBills, findForClaim, claim, CATALOG_COLS };

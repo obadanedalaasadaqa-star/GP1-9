@@ -111,6 +111,20 @@ describe('D3 points', () => {
     expect(b.balance).toBe(b.ledger);
   });
 
+  test('S119: the list shows the exact refunded sum of two refunds, as four plain numbers', async () => {
+    const c = await L.customer(app);
+    const bill = await bought(c, 3); // earned 24
+    const r1 = await refund(bill.id, [{ position: 0, qty: 1 }], 8000);
+    const r2 = await refund(bill.id, [{ position: 0, qty: 1 }], 8000);
+    const sum = r1.body.refund.loyaltyDelta + r2.body.refund.loyaltyDelta;
+    expect(sum).toBeLessThan(0);
+    const rows = (await request(app).get('/api/user/receipts').set(L.auth(c.token))).body;
+    const sp = rows[0].storePoints;
+    expect(Object.keys(sp).sort()).toEqual(['balance', 'earned', 'refunded', 'spent']);
+    expect(sp).toEqual({ earned: 24, spent: 0, refunded: sum, balance: 24 + sum });
+    for (const v of Object.values(sp)) expect(typeof v).toBe('number');
+  });
+
   test('S62 claim race: points come from the claimer, the receipt is marked, the returned customer is the claimer', async () => {
     const sale = await sell(app, S.till, payBody([line(S.item, 3)]));
     const bill = sale.body.bill;

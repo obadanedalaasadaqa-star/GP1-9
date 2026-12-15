@@ -9,6 +9,7 @@ const { cleanName, nameError } = require('../lib/names');
 const { signSession } = require('../lib/token');
 const { disconnectUser } = require('../lib/realtime');
 const { parseBounds, shapeStats } = require('../lib/stats');
+const { pointsForReceipts } = require('../lib/loyaltyQueries');
 const { queryStats } = require('../lib/spendingQueries');
 const { parseTz } = require('../lib/aiDates');
 const { latestWeek } = require('../lib/weeklySummary');
@@ -454,7 +455,10 @@ module.exports = function userRoutes(limiters) {
         take: hasRange ? 500 : 50,
         select: RECEIPT_SELECT,
       });
-      res.json(receipts);
+      const storeIds = receipts.filter((r) => r.source === 'store').map((r) => r.id);
+      const points = new Map((storeIds.length ? await pointsForReceipts(req.userId, storeIds) : [])
+        .map((p) => [p.receiptId, { earned: p.earned, spent: p.spent, refunded: p.refunded, balance: p.balance }]));
+      res.json(receipts.map((r) => ({ ...r, storePoints: points.get(r.id) ?? null })));
     } catch (err) {
       console.error('[user/receipts]', err);
       res.status(500).json({ error: 'Failed to load receipts.' });

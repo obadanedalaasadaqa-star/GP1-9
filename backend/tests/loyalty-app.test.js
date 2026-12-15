@@ -5,7 +5,8 @@ const prisma = require('../src/lib/prisma');
 const { createApp } = require('../src/app');
 const { cleanup } = require('./helpers');
 const P = require('./posHelpers');
-const { sell } = require('./posBillHelpers');
+const { sell, line, payBody, restock } = require('./posBillHelpers');
+const { pointsForReceipts } = require('../src/lib/loyaltyQueries');
 const L = require('./loyaltyHelpers');
 
 jest.setTimeout(120_000);
@@ -94,4 +95,59 @@ test('the loyalty limiter gives 429', async () => {
   const g = () => request(lim).get('/api/user/loyalty').set(L.auth(c.token));
   await g(); await g();
   expect((await g()).status).toBe(429);
+});
+
+// Extra 1: storePoints on GET /api/user/receipts (S118, S119).
+describe('storePoints on the receipt list', () => {
+  const buy = (who, qty = 1, item = S.item) => sell(app, S.till, payBody([line(item, qty)], { customerCode: who.user.serialNumber }));
+  const list = async (who) => (await request(app).get('/api/user/receipts').set(L.auth(who.token))).body;
+
+  test('a paid bill gives earned and balance, a second sale moves the balance on the first receipt, a zero-point bill gives null', async () => {
+    const u = await L.customer(app);
+    expect((await buy(u)).status).toBe(201);
+    let rows = await list(u);
+    expect(rows[0].storePoints).toEqual({ earned: 8, spent: 0, refunded: 0, balance: 8 });
+    expect((await buy(u, 2)).status).toBe(201);
+    rows = await list(u);
+    expect(rows).toHaveLength(2);
+    expect(rows.map((r) => r.storePoints.balance)).toEqual([24, 24]);
+    const cheap = await P.addItem(app, S.biz, { name: 'Gum', priceFils: 500 });
+    await restock(app, S.biz, cheap, 10);
+    expect((await buy(u, 1, cheap)).status).toBe(201);
+    rows = await list(u);
+    expect(rows[0].storePoints).toBeNull();
+    expect(rows[1].storePoints.balance).toBe(24);
+  });
+
+  test('S118: two customers at one business with different balances each see only their own, and rows are not duplicated', async () => {
+    const a = await L.customer(app);
+    const b = await L.customer(app);
+    await buy(a); await buy(b);
+    await L.givePoints(S.bid, b.user.id, 100);
+    const ra = await list(a); const rb = await list(b);
+    expect(ra).toHaveLength(1); expect(rb).toHaveLength(1);
+    expect(ra[0].storePoints.balance).toBe(8);
+    expect(rb[0].storePoints.balance).toBe(108);
+    expect(await pointsForReceipts(b.user.id, [ra[0].id])).toEqual([]);
+    expect(JSON.stringify(ra)).not.toContain('108');
+  });
+
+  test('a reward bill shows the spent points; S119: exactly four numbers', async () => {
+    const u = await L.customer(app);
+    await L.givePoints(S.bid, u.user.id, 100);
+    const o = await sell(app, S.till, L.openBody({ customer: u, reward, item: S.item }));
+    await L.decide(app, u, o.body.bill.id, true);
+    expect((await L.payOpen(app, S.till, o.body.bill.id, { payment: { method: 'card' }, totalFils: o.body.bill.totalFils })).status).toBe(200);
+    const sp = (await list(u))[0].storePoints;
+    expect(Object.keys(sp).sort()).toEqual(['balance', 'earned', 'refunded', 'spent']);
+    expect(sp).toMatchObject({ earned: 7, spent: 10, refunded: 0, balance: 97 });
+    for (const v of Object.values(sp)) expect(typeof v).toBe('number');
+  });
+
+  test('an own receipt gives null', async () => {
+    const u = await L.customer(app);
+    const res = await request(app).post('/api/user/receipts').set(L.auth(u.token)).send({ kind: 'amount', storeName: 'Mine', category: 'Food', totalAmount: 5 });
+    expect(res.status).toBe(201);
+    expect((await list(u))[0].storePoints).toBeNull();
+  });
 });

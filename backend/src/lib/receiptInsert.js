@@ -51,6 +51,9 @@ function toReceipt(row) {
     items: row.items,
     lineItems: row.lineItems,
     pointsEarned: row.pointsEarned,
+    storePoints: row.storeBalance == null ? null : {
+      earned: row.loyaltyEarned, spent: row.loyaltySpent, refunded: 0, balance: row.storeBalance,
+    },
     createdAt: row.createdAt,
   };
 }

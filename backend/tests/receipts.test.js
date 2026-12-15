@@ -151,7 +151,8 @@ describe('receipt routes after the audit', () => {
       for (const r of res.body) {
         expect(Object.keys(r).sort()).toEqual(
           ['addedAt', 'category', 'createdAt', 'id', 'items', 'lineItems', 'note', 'pointsEarned', 'refundedAmount', 'source',
-            'storeName', 'storeSpecialty', 'totalAmount']);
+            'storeName', 'storePoints', 'storeSpecialty', 'totalAmount']);
+        expect(r.storePoints).toBeNull();
       }
     }
   }, SLOW);

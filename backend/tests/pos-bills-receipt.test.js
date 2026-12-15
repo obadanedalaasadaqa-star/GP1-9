@@ -18,6 +18,7 @@ let app, server, url, biz, till, item;
 const sockets = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const auth = (token) => ({ Authorization: `Bearer ${token}` });
+const NO_POINTS = ['storePoints', 'storeBalance', 'balance'];
 const FORBIDDEN = ['customerId', 'email', 'serialNumber', 'customerCode', 'claimCodeHash', 'storeId', 'password', 'tokenVersion', 'loyaltyPoints'];
 
 async function listen(token) {
@@ -104,8 +105,28 @@ test('a paid bill with a customer: one receipt with name, category, specialty, d
   const list = await request(app).get('/api/pos/bills').set(P.bearer(till.token));
   for (const r of [res, replay, list]) {
     const keys = P.allKeys(r.body);
-    for (const k of FORBIDDEN) expect(keys.has(k)).toBe(false);
+    for (const k of [...FORBIDDEN, ...NO_POINTS]) expect(keys.has(k)).toBe(false);
   }
+});
+
+test('S120: receipt:new carries the balance after the sale (equal to the account row) to that customer only', async () => {
+  const a = await registerUser(app);
+  const other = await registerUser(app);
+  await verifyUser(a.user.id);
+  const mine = await listen(a.token);
+  const theirs = await listen(other.token);
+  const pay = () => sell(app, till, payBody([line(item, 1)], { customerCode: a.user.serialNumber }));
+  expect((await pay()).status).toBe(201);
+  expect((await pay()).status).toBe(201);
+  await budgetChecksIdle();
+  await sleep(300);
+  const live = mine.filter((x) => x.type === 'receipt');
+  expect(live).toHaveLength(2);
+  expect(live[0].e.receipt.storePoints).toEqual({ earned: 8, spent: 0, refunded: 0, balance: 8 });
+  const [acct] = await prisma.$queryRaw`SELECT balance FROM nexus_loyalty_accounts WHERE "userId" = ${a.user.id}`;
+  expect(live[1].e.receipt.storePoints).toEqual({ earned: 8, spent: 0, refunded: 0, balance: acct.balance });
+  expect(acct.balance).toBe(16);
+  expect(theirs).toHaveLength(0);
 });
 
 test('emailCopy: true with a verified customer sends one receipt email; the default sends none; an unverified customer none', async () => {
