@@ -44,6 +44,29 @@ afterAll(async () => {
   await cleanup();
 });
 
+describe('Extra 2 refund reason (S140)', () => {
+  test('stored and returned, a replay returns the first reason, an unknown one is 400, no reason reads null', async () => {
+    const bill = await paid(S.item, 3);
+    const total = 8000; // one of three units
+    const b = body([{ position: 0, qty: 1 }], total);
+    expect((await refund(S.biz, bill.id, { ...b, reason: 'stolen' })).status).toBe(400);
+    expect((await refund(S.biz, bill.id, { ...b, reason: 5 })).status).toBe(400);
+    const ok = await refund(S.biz, bill.id, { ...b, reason: 'wrong_item' });
+    expect(ok.status).toBe(201);
+    expect(ok.body.refund.reason).toBe('wrong_item');
+    const replay = await refund(S.biz, bill.id, { ...b, reason: 'other' });
+    expect(replay.status).toBe(200);
+    expect(replay.body.refund.reason).toBe('wrong_item');
+    const noReason = await refund(S.biz, bill.id, body([{ position: 0, qty: 1 }], total));
+    expect(noReason.status).toBe(201);
+    expect(noReason.body.refund.reason).toBeNull();
+    const shown = (await getBill(S.biz, bill.id)).body.bill.refunds.map((f) => f.reason);
+    expect(shown).toEqual(['wrong_item', null]);
+    // the DB still refuses an UPDATE (append-only trigger survived the new column)
+    await expect(prisma.$executeRaw`UPDATE nexus_bill_refunds SET reason = 'other' WHERE "billId" = ${bill.id}`).rejects.toThrow();
+  });
+});
+
 describe('D1 / D2 refund', () => {
   test('a full refund: refunded, stock back, one movement, amount = total', async () => {
     const before = await stock(S.item);

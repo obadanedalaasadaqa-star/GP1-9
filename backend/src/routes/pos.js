@@ -10,7 +10,13 @@ const { passwordError } = require('../lib/password');
 const { normalizeLang, reqLang } = require('../lib/lang');
 const { BUSINESS_CATEGORIES } = require('../lib/categories');
 const { signStaffSession } = require('../lib/token');
-const { sendEmailCode, resendWaitSeconds, checkEmailCode, waitError } = require('../lib/verification');
+const {
+  sendEmailCode, resendWaitSeconds, checkEmailCode, checkResetCode, issueCode, waitError, CODE_TTL_SECONDS,
+} = require('../lib/verification');
+const { sendPasswordResetEmail, sendPasswordChangedEmail } = require('../lib/mailer');
+const {
+  RESET_TYPE, DEFAULT_FLOOR_MS, FORGOT_SENT, RESET_FAILED, looseEmailError, codeError, padTo, errTag,
+} = require('../lib/passwordReset');
 const { posAuth, ready, ownerOnly, safeStaff, safeBusiness } = require('../middleware/posAuth');
 const {
   USERNAME_RE, UUID_RE, isPlainObject, cleanText, isTaxBp, parseUsername, parseSpecialty, parseItem,
@@ -42,14 +48,14 @@ const DUMMY_HASH = bcrypt.hash(crypto.randomBytes(16).toString('hex'), 12);
 const STAFF_COLS = Prisma.sql`id, "businessId", role, username, "firstName", "lastName", email, language,
   "emailVerified", active, "tokenVersion"`;
 const ITEM_COLS = Prisma.sql`id, kind, name, category, "priceFils", "taxRateBp", barcode, "trackStock",
-  "serialTracked", "stockMilli", "lowStockMilli", "imageUrl", active, "createdAt", "updatedAt"`;
+  "serialTracked", "stockMilli", "lowStockMilli", "imageUrl", favourite, active, "createdAt", "updatedAt"`;
 const BUSINESS_COLS = Prisma.sql`id, code, name, type, category, specialty, status, "taxRateBp", "pricesIncludeTax",
   "loyaltyEarnPoints", "loyaltyEarnPerJd"`;
 
 const safeItem = (r) => ({
   id: r.id, kind: r.kind, name: r.name, category: r.category, priceFils: r.priceFils, taxRateBp: r.taxRateBp,
   barcode: r.barcode, trackStock: r.trackStock, serialTracked: r.serialTracked, stockMilli: r.stockMilli,
-  lowStockQty: r.lowStockMilli == null ? null : r.lowStockMilli / 1000, imageUrl: r.imageUrl ?? null, active: r.active, createdAt: r.createdAt, updatedAt: r.updatedAt,
+  lowStockQty: r.lowStockMilli == null ? null : r.lowStockMilli / 1000, imageUrl: r.imageUrl ?? null, favourite: r.favourite, active: r.active, createdAt: r.createdAt, updatedAt: r.updatedAt,
 });
 const len = (s) => [...s].length;
 
@@ -97,7 +103,7 @@ const handle = (tag, fn) => async (req, res, next) => {
 
 // Router factory: every createApp() gets its own router and limiters.
 // caps: overrides of DEFAULT_POS_CAPS (tests only).
-module.exports = function posRoutes(limiters, { caps, getAiClient, aiCaps, productLookup } = {}) {
+module.exports = function posRoutes(limiters, { caps, getAiClient, aiCaps, productLookup, resetFloorMs = DEFAULT_FLOOR_MS } = {}) {
   const posCaps = { ...DEFAULT_POS_CAPS, ...caps };
   const router = express.Router();
   // posWrite / posWriteDay count every method except GET and HEAD; reads stay unlimited.
@@ -195,6 +201,82 @@ module.exports = function posRoutes(limiters, { caps, getAiClient, aiCaps, produ
     }
   });
 
+  // The one forgot answer: the same bytes for every case (S133).
+  const FORGOT_BODY = { message: FORGOT_SENT, expiresInSeconds: CODE_TTL_SECONDS };
+  const BIZ_CODE_ERROR = 'Enter your business code.';
+  // Business code (any case, trimmed) or null.
+  const cleanBizCode = (raw) => {
+    const c = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
+    return CODE_RE.test(c) ? c : null;
+  };
+  // The active owner of a business by code + email (owner emails aren't unique across businesses, S131).
+  const findOwner = async (code, email) => (await prisma.$queryRaw`
+    SELECT row_to_json(s) AS staff, row_to_json(b) AS business
+      FROM nexus_businesses b
+      JOIN nexus_business_staff s ON s."businessId" = b.id AND s.role = 'owner' AND s.email = ${normalizeEmail(email)} AND s.active
+     WHERE b.code = ${code}`)[0] ?? null;
+
+  // POST /api/pos/auth/forgot-password { businessCode, email } — no auth, so never 401 (S130).
+  router.post('/auth/forgot-password', limiters.posForgotIp, limiters.posForgotEmail, limiters.posForgotEmailDay, async (req, res) => {
+    const b = isPlainObject(req.body) ? req.body : {};
+    const code = cleanBizCode(b.businessCode);
+    if (!code) return res.status(400).json({ error: BIZ_CODE_ERROR });
+    const emailProblem = looseEmailError(b.email);
+    if (emailProblem) return res.status(400).json({ error: emailProblem });
+    const started = Date.now();
+    try {
+      const found = await findOwner(code, b.email);
+      if (found) {
+        const owner = found.staff;
+        // { waitSeconds } (a code went out under a minute ago): do nothing.
+        const r = await issueCode(owner.id, RESET_TYPE, { email: owner.email, staff: true });
+        // The stored address, never the typed one; not awaited.
+        if (r.code) {
+          sendPasswordResetEmail(owner.email, owner.firstName, r.code, owner.language)
+            .catch((err) => console.error('[pos/forgot] send failed', owner.id, errTag(err)));
+        }
+      }
+    } catch (err) {
+      console.error('[pos/forgot] failed', errTag(err));
+    }
+    await padTo(started, resetFloorMs);
+    res.json(FORGOT_BODY);
+  });
+
+  // POST /api/pos/auth/reset-password { businessCode, email, code, newPassword } — new password, ends every
+  // older session, signs in. One 400 for every failure, never 401.
+  router.post('/auth/reset-password', limiters.posResetIp, limiters.posResetEmail, async (req, res) => {
+    const b = isPlainObject(req.body) ? req.body : {};
+    // All checks before any DB read, so a bad body never uses up a code try.
+    const bizCode = cleanBizCode(b.businessCode);
+    if (!bizCode) return res.status(400).json({ error: BIZ_CODE_ERROR });
+    const problem = looseEmailError(b.email) ?? codeError(b.code) ?? passwordError(b.newPassword);
+    if (problem) return res.status(400).json({ error: problem });
+    const started = Date.now();
+    let owner;
+    try {
+      const found = await findOwner(bizCode, b.email);
+      owner = found?.staff;
+      if (!owner || !(await checkResetCode(owner.id, owner.email, b.code, { staff: true }))) {
+        await padTo(started, resetFloorMs);
+        return res.status(400).json({ error: RESET_FAILED });
+      }
+      const hash = await bcrypt.hash(b.newPassword, 12);
+      // Typing a code sent to this address proves the inbox, so the email counts as verified.
+      const [row] = await prisma.$queryRaw`
+        UPDATE nexus_business_staff
+           SET password = ${hash}, "tokenVersion" = "tokenVersion" + 1, "emailVerified" = true, "updatedAt" = NOW()
+         WHERE id = ${owner.id} AND role = 'owner'
+        RETURNING ${STAFF_COLS}`;
+      sendPasswordChangedEmail(row.email, row.firstName, row.language)
+        .catch((err) => console.error('[pos/reset] notice failed', row.id, errTag(err)));
+      res.json({ token: signStaffSession(row), staff: safeStaff(row), business: safeBusiness(found.business) });
+    } catch (err) {
+      console.error('[pos/reset]', owner?.id ?? '-', errTag(err));
+      res.status(500).json({ error: 'Reset failed. Please try again.' });
+    }
+  });
+
   // Everything below needs a staff session. Writes pass the per-staff and the
   // pending-only per-business limiters (S10a).
   router.use(posAuth, onWrites(limiters.posWrite), onWrites(limiters.posWriteDay));
@@ -241,6 +323,32 @@ module.exports = function posRoutes(limiters, { caps, getAiClient, aiCaps, produ
       return res.status(400).json({ error: 'This code was sent to a different address. Tap "Resend code" for a new one.' });
     }
     res.json({ staff: safeStaff(rows[0]) });
+  }));
+
+  // PATCH /api/pos/auth/password { currentPassword, newPassword } — owner only. A wrong current password is a
+  // 400, never a 401: the till signs out on any 401 (S138).
+  router.patch('/auth/password', ready, ownerOnly, limiters.posPassword, handle('password', async (req, res) => {
+    const { currentPassword, newPassword } = isPlainObject(req.body) ? req.body : {};
+    if (typeof currentPassword !== 'string' || !currentPassword || typeof newPassword !== 'string' || !newPassword) {
+      return res.status(400).json({ error: 'Current and new password are required.' });
+    }
+    const pwError = passwordError(newPassword);
+    if (pwError) return res.status(400).json({ error: pwError });
+    if (newPassword === currentPassword) return res.status(400).json({ error: 'New password must be different from the current one.' });
+    const [cur] = await prisma.$queryRaw`SELECT password FROM nexus_business_staff WHERE id = ${req.staff.id}`;
+    if (!cur || !(await bcrypt.compare(currentPassword, cur.password))) {
+      return res.status(400).json({ error: 'Current password is incorrect.', code: 'wrong_password' });
+    }
+    const hash = await bcrypt.hash(newPassword, 12);
+    // A reset code mailed before the change must not undo it.
+    const [rows] = await prisma.$transaction([
+      prisma.$queryRaw`
+        UPDATE nexus_business_staff SET password = ${hash}, "tokenVersion" = "tokenVersion" + 1, "updatedAt" = NOW()
+         WHERE id = ${req.staff.id} AND role = 'owner'
+        RETURNING ${STAFF_COLS}`,
+      prisma.$executeRaw`DELETE FROM nexus_staff_codes WHERE "staffId" = ${req.staff.id} AND type = ${RESET_TYPE}`,
+    ]);
+    res.json({ token: signStaffSession(rows[0]), staff: safeStaff(rows[0]) });
   }));
 
   // GET /api/pos/me — the only route a suspended business may call (S4).
@@ -469,10 +577,10 @@ module.exports = function posRoutes(limiters, { caps, getAiClient, aiCaps, produ
     try {
       row = await firstRow(prisma.$queryRaw`
         INSERT INTO nexus_catalog_items
-          ("businessId", kind, name, category, "priceFils", "taxRateBp", barcode, "trackStock", "serialTracked", "lowStockMilli", "imageUrl")
+          ("businessId", kind, name, category, "priceFils", "taxRateBp", barcode, "trackStock", "serialTracked", "lowStockMilli", "imageUrl", favourite)
         SELECT ${bid}, ${d.kind}::text, ${d.name}, ${d.category}::text, ${d.priceFils}::int, ${d.taxRateBp}::int, ${d.barcode}::text,
                ${d.trackStock}::boolean, ${d.serialTracked}::boolean, ${d.lowStockQty === null ? null : d.lowStockQty * 1000}::int,
-               ${d.imageUrl}::text
+               ${d.imageUrl}::text, ${d.favourite}::boolean
          WHERE NOT ${pending}::boolean
             OR (SELECT count(*) FROM nexus_catalog_items WHERE "businessId" = ${bid}) < ${posCaps.items}::int
         RETURNING ${ITEM_COLS}`, { pending, bid });
@@ -503,6 +611,7 @@ module.exports = function posRoutes(limiters, { caps, getAiClient, aiCaps, produ
       serialTracked: (v) => Prisma.sql`"serialTracked" = ${v}::boolean`,
       lowStockQty: (v) => Prisma.sql`"lowStockMilli" = ${v === null ? null : v * 1000}::int`,
       imageUrl: (v) => Prisma.sql`"imageUrl" = ${v}::text`,
+      favourite: (v) => Prisma.sql`favourite = ${v}::boolean`,
       active: (v) => Prisma.sql`active = ${v}::boolean`,
     };
     const sets = Object.entries(d).map(([k, v]) => COLS[k](v));

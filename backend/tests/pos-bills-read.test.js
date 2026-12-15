@@ -193,7 +193,7 @@ test('GET /catalog: every active item; with since, the changed rows including ar
   const all = await get(biz, '/api/pos/catalog');
   expect(all.status).toBe(200);
   expect(all.body.items.map((i) => i.name)).toEqual(['X', 'Y']);
-  expect(Object.keys(all.body.items[0]).sort()).toEqual(['active', 'barcode', 'category', 'id', 'kind', 'name', 'priceFils', 'serialTracked', 'taxRateBp', 'trackStock']);
+  expect(Object.keys(all.body.items[0]).sort()).toEqual(['active', 'barcode', 'category', 'favourite', 'id', 'kind', 'lowStockQty', 'name', 'priceFils', 'serialTracked', 'stockMilli', 'taxRateBp', 'trackStock']);
   expect(all.body.at).toEqual(expect.any(String));
   await new Promise((r) => setTimeout(r, 1100));
   const mid = new Date().toISOString();
@@ -202,4 +202,41 @@ test('GET /catalog: every active item; with since, the changed rows including ar
   expect(delta.body.items.map((i) => [i.name, i.active])).toEqual([['Y', false]]);
   expect((await get(biz, '/api/pos/catalog')).body.items.map((i) => i.id)).toEqual([x.id]);
   expect((await get(biz, '/api/pos/catalog?since=junk')).status).toBe(400);
+});
+
+test('GET /bills?number= and ?bounds= (S139): exact number, the day, paging, scope and bad params', async () => {
+  const biz = await P.ownerReady(app);
+  await approve(biz.business.id);
+  const t1 = await P.addCashier(app, biz, 'find1');
+  const t2 = await P.addCashier(app, biz, 'find2');
+  const it = await P.addItem(app, biz, { priceFils: 100 });
+  await restock(app, biz, it, 20);
+  const from = new Date(Date.now() - 60_000).toISOString();
+  const mine = (await sell(app, t1, payBody([line(it, 1)]))).body.bill;
+  const theirs = (await sell(app, t2, payBody([line(it, 1)]))).body.bill;
+  await sell(app, t1, payBody([line(it, 1)]));
+  const to = new Date(Date.now() + 60_000).toISOString();
+  const ids = async (who, q) => (await get(who, `/api/pos/bills?${q}`)).body.bills.map((b) => b.id);
+  expect(await ids(biz, `number=${mine.number}`)).toEqual([mine.id]);
+  expect(await ids(t1, `number=${mine.number}`)).toEqual([mine.id]);
+  // a cashier can't find another cashier's bill: the same empty 200 as a number that doesn't exist
+  const other = await get(t1, `/api/pos/bills?number=${theirs.number}`);
+  expect(other.status).toBe(200);
+  expect(other.body).toEqual({ bills: [], nextCursor: null });
+  expect((await get(t1, '/api/pos/bills?number=999999')).body).toEqual(other.body);
+  // another business's number
+  const rival = await P.ownerReady(app);
+  expect(await ids(rival, `number=${mine.number}`)).toEqual([]);
+  // bounds and paging with the filters kept
+  expect(await ids(biz, `bounds=${from},${to}`)).toHaveLength(3);
+  expect(await ids(biz, `bounds=${new Date(Date.now() - 3_600_000).toISOString()},${new Date(Date.now() - 1_800_000).toISOString()}`)).toEqual([]);
+  const page = await get(biz, `/api/pos/bills?bounds=${from},${to}&limit=2`);
+  expect(page.body.bills).toHaveLength(2);
+  const rest = await get(biz, `/api/pos/bills?bounds=${from},${to}&limit=2&cursor=${page.body.nextCursor}`);
+  expect(rest.body.bills).toHaveLength(1);
+  expect(await ids(biz, `number=${mine.number}&bounds=${from},${to}`)).toEqual([mine.id]);
+  const day = 86_400_000;
+  const bad = ['number=abc', 'number=1&number=2', 'number=', 'number=1234567890', 'number=-1', 'number=1.5',
+    `bounds=${to},${from}`, `bounds=${new Date(Date.now() - 401 * day).toISOString()},${to}`, `bounds=${from}`, `bounds=${from},${to}&bounds=${to}`, 'bounds=junk'];
+  for (const q of bad) expect([q, (await get(biz, `/api/pos/bills?${q}`)).status]).toEqual([q, 400]);
 });

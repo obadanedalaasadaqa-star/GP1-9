@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const express = require('express');
 const { Prisma } = require('@prisma/client');
 const { UUID_RE } = require('../lib/posItems');
+const { dashboardBounds } = require('../lib/dashboard');
 const { ready, ownerOnly } = require('../middleware/posAuth');
 const { parseBill, parsePayOpen, priceBill, billToReceipt, customerSerial } = require('../lib/posBill');
 const { rewardCredit } = require('../lib/loyalty');
@@ -83,7 +84,7 @@ function presentBill(r, { owner }) {
     // No staffId, clientId or customerId here (S66).
     refunds: (r.refunds ?? []).map((f) => ({
       id: f.id, createdAt: new Date(f.createdAt).toISOString(), amountFils: f.amountFils, staffName: f.staffName,
-      loyaltyDelta: f.loyaltyDelta, lines: f.lines.map((l) => ({ position: l.position, name: l.name, qty: l.qtyMilli / 1000 })),
+      loyaltyDelta: f.loyaltyDelta, reason: f.reason ?? null, lines: f.lines.map((l) => ({ position: l.position, name: l.name, qty: l.qtyMilli / 1000 })),
     })),
   };
 }
@@ -91,6 +92,7 @@ function presentBill(r, { owner }) {
 const catalogItem = (r) => ({
   id: r.id, kind: r.kind, name: r.name, category: r.category, barcode: r.barcode, priceFils: r.priceFils, taxRateBp: r.taxRateBp,
   trackStock: r.trackStock, serialTracked: r.serialTracked, active: r.active,
+  stockMilli: r.stockMilli, lowStockQty: r.lowStockMilli == null ? null : r.lowStockMilli / 1000, favourite: r.favourite,
 });
 
 const encodeBillCursor = (t, id) => Buffer.from(JSON.stringify({ t, id })).toString('base64url');
@@ -466,7 +468,7 @@ module.exports = function posBillRoutes(limiters, { posCaps, handle, uniqueViola
     let row;
     try {
       [row] = await refundQueries.refund({
-        bid, id, staffId: req.staff.id, clientId: d.clientId, refundId, amountFils, full,
+        bid, id, staffId: req.staff.id, clientId: d.clientId, refundId, amountFils, full, reason: d.reason,
         positions: d.lines.map((r) => r.position), qtyMilli: d.lines.map((r) => r.qty * 1000),
         expectedMilli: d.lines.map((r) => byPos.get(r.position).refundedQtyMilli), expectedRefundedFils: before,
         due: pointsBack(bill.loyaltyEarned, bill.totalFils, before, after), dueNexus: nexusPointsBack(bill.totalFils, before, after),
@@ -520,8 +522,16 @@ module.exports = function posBillRoutes(limiters, { posCaps, handle, uniqueViola
       cursor = typeof req.query.cursor === 'string' ? decodeBillCursor(req.query.cursor) : null;
       if (!cursor) return res.status(400).json({ error: 'Invalid request.' });
     }
+    // Find by number and/or day (Extra 2): a string of 1 to 9 digits, and bounds=<from>,<to>.
+    const { number, bounds: rawBounds } = req.query;
+    if (number !== undefined && !(typeof number === 'string' && /^\d{1,9}$/.test(number))) {
+      return res.status(400).json({ error: 'Invalid request.' });
+    }
+    const bounds = rawBounds === undefined ? null : dashboardBounds(rawBounds);
+    if (rawBounds !== undefined && !bounds) return res.status(400).json({ error: 'Invalid request.' });
     const rows = await billQueries.listBills({
       bid: req.staff.businessId, staffId: isOwner(req) ? null : req.staff.id, cursor, limit,
+      number: number ?? null, from: bounds?.[0] ?? null, to: bounds?.[1] ?? null,
     });
     const page = rows.slice(0, limit);
     const last = page[page.length - 1];

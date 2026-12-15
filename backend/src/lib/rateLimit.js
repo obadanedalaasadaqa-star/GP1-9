@@ -78,6 +78,21 @@ const DEFAULT_LIMITS = {
                             error: 'Too many attempts. Try again later.' },
   resetPasswordEmail:     { windowMs: 15 * MIN, limit: 10, byEmail: true,
                             error: 'Too many attempts. Try again later.' },
+  // POS owner forgot/reset (no auth, Extra 2). The same budgets as the app's; the
+  // byEmail key is the email only, so many businesses can't multiply mails to one inbox (S134).
+  posForgotIp:       { windowMs: 60 * MIN, limit: 10, byUser: false,
+                       error: 'Too many reset requests. Try again later.' },
+  posForgotEmail:    { windowMs: 60 * MIN, limit: 5, byEmail: true,
+                       error: 'Too many reset requests. Try again later.' },
+  posForgotEmailDay: { windowMs: 24 * 60 * MIN, limit: 10, byEmail: true,
+                       error: 'Too many reset requests. Try again later.' },
+  posResetIp:        { windowMs: 15 * MIN, limit: 20, byUser: false,
+                       error: 'Too many attempts. Try again later.' },
+  posResetEmail:     { windowMs: 15 * MIN, limit: 10, byEmail: true,
+                       error: 'Too many attempts. Try again later.' },
+  // PATCH /api/pos/auth/password: failed tries only, so a stolen token can't guess the current password (S138).
+  posPassword:       { windowMs: 15 * MIN, limit: 5, byStaff: true, skipSuccessfulRequests: true,
+                       error: 'Too many attempts. Try again later.' },
   // POST /api/auth/google (no auth). Counts every request and runs before the
   // token check, so garbage tokens and key-id probing are capped too. A
   // request with a password (the link step) also passes the login limiter.

@@ -136,8 +136,8 @@ async function checkEmailCode(userId, code, { staff = false } = {}) {
  * right, unexpired, under the try cap, was sent to [currentEmail] (the
  * account's address now), and this request removed it. Never says why.
  */
-async function checkResetCode(userId, currentEmail, code) {
-  const { row } = await consumeCode(userId, 'reset', code);
+async function checkResetCode(userId, currentEmail, code, { staff = false } = {}) {
+  const { row } = await consumeCode(userId, 'reset', code, staff); // positional boolean, not the options object (S132)
   return Boolean(row) && row.email === currentEmail;
 }
 

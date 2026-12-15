@@ -722,6 +722,10 @@ async function ensurePosSchema() {
   await prisma.$executeRawUnsafe(`
     ALTER TABLE nexus_catalog_items ADD COLUMN IF NOT EXISTS "imageUrl" TEXT;
   `);
+  // Extra 2: the owner's quick-button flag. Every existing item stays a non-favourite.
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE nexus_catalog_items ADD COLUMN IF NOT EXISTS favourite BOOLEAN NOT NULL DEFAULT false;
+  `);
   // No FK on nexus_bill_refunds may be ON DELETE SET NULL, staffId included (S68): that would be an UPDATE,
   // and the trigger below refuses updates. A DELETE only happens through the business or bill cascade.
   await prisma.$executeRawUnsafe(`
@@ -775,11 +779,16 @@ async function ensurePosSchema() {
         REFERENCES nexus_bill_lines ("billId", position) ON DELETE CASCADE
     );
   `);
+  // Extra 2: refund reason; NULL for refunds made before it. Adding a column is not an UPDATE, so the trigger stays.
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE nexus_bill_refunds ADD COLUMN IF NOT EXISTS reason TEXT;
+  `);
   const phase19Checks = [
     ['nexus_bills', 'nexus_bills_refunded_check', `CHECK ("refundedFils" BETWEEN 0 AND "totalFils")`],
     ['nexus_bills', 'nexus_bills_refund_status_check', `CHECK ("refundedFils" = 0 OR status IN ('partly_refunded', 'refunded'))`],
     ['nexus_bill_lines', 'nexus_bill_lines_refunded_check', `CHECK ("refundedQtyMilli" BETWEEN 0 AND "qtyMilli")`],
     ['nexus_receipts', 'nexus_receipts_refunded_check', `CHECK ("refundedAmount" >= 0 AND "refundedAmount" <= "totalAmount" + 0.0005)`],
+    ['nexus_bill_refunds', 'nexus_bill_refunds_reason_check', `CHECK (reason IS NULL OR reason IN ('damaged', 'wrong_item', 'changed_mind', 'other'))`],
     ['nexus_catalog_items', 'nexus_catalog_items_low_check', `CHECK ("lowStockMilli" IS NULL OR "lowStockMilli" BETWEEN 0 AND 1000000000)`],
   ];
   for (const [table, name, def] of phase19Checks) {

@@ -282,3 +282,20 @@ describe('S28: every refusal writes nothing', () => {
     expect(before.bills).toBe(base.bills);
   });
 });
+
+test('S141: the Undo shape (a voided serial line plus the same serial live) pays once; two live lines are still refused', async () => {
+  const phone = await P.addItem(app, owner, { name: 'Undo phone', priceFils: 100000, serialTracked: true });
+  await request(app).post(`/api/pos/items/${phone.id}/stock`).set(P.bearer(owner.token)).send({ kind: 'restock', serials: ['UN-1', 'UN-2'] });
+  const twice = await sell(app, cashier, payBody([line(phone, 1, { serial: 'UN-1' }), line(phone, 1, { serial: 'UN-1' })]));
+  expect(twice.status).toBe(409);
+  expect(twice.body.code).toBe('serial_twice');
+  const res = await sell(app, cashier, payBody([line(phone, 1, { serial: 'UN-1', voided: true }), line(phone, 1, { serial: 'UN-1' })]));
+  expect(res.status).toBe(201);
+  expect(res.body.bill.lines.map((l) => [l.serial ?? null, l.voided])).toEqual([[null, true], ['UN-1', false]]);
+  const sold = await prisma.itemSerial.findFirst({ where: { itemId: phone.id, serial: 'UN-1' } });
+  expect(sold.status).toBe('sold');
+  expect(await prisma.stockMovement.count({ where: { serialId: sold.id, kind: 'sale' } })).toBe(1);
+  expect(await stockOf(phone.id)).toBe(1000);
+  const detail = await request(app).get(`/api/pos/bills/${res.body.bill.id}`).set(P.bearer(owner.token));
+  expect(detail.body.bill.lines).toHaveLength(2);
+});

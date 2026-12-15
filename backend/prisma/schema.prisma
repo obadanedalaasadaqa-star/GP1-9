@@ -342,6 +342,8 @@ model CatalogItem {
   lowStockMilli Int?
   // Phase 24: Open Food Facts photo URL; NULL = none
   imageUrl      String?
+  // Extra 2: quick button on the till
+  favourite     Boolean  @default(false)
   active        Boolean  @default(true)
   createdAt     DateTime @default(now()) @db.Timestamptz(6)
   updatedAt     DateTime @default(now()) @db.Timestamptz(6)
@@ -470,6 +472,8 @@ model BillRefund {
   amountFils       Int
   loyaltyDelta     Int      @default(0)
   nexusPointsTaken Int      @default(0)
+  // Extra 2: damaged | wrong_item | changed_mind | other; NULL = before reasons existed
+  reason           String?
   createdAt        DateTime @default(now()) @db.Timestamptz(6)
 
   @@unique([businessId, clientId], map: "nexus_bill_refunds_client_key")

@@ -110,6 +110,11 @@ function parseItem(body, { partial = false } = {}) {
     if (typeof body[k] !== 'boolean') return { error: 'Invalid item settings.' };
     data[k] = body[k];
   }
+  // Quick button on the till (Extra 2), any kind.
+  if (body.favourite !== undefined) {
+    if (typeof body.favourite !== 'boolean') return { error: 'Invalid request.' };
+    data.favourite = body.favourite;
+  }
   // Low-stock alert level in whole units, or null for none (Phase 19).
   if (body.lowStockQty !== undefined) {
     const q = body.lowStockQty;
@@ -133,7 +138,7 @@ function parseItem(body, { partial = false } = {}) {
   return {
     data: {
       kind: 'product', category: null, taxRateBp: null, barcode: null, trackStock: true, serialTracked: false,
-      lowStockQty: null, imageUrl: null, ...data,
+      lowStockQty: null, imageUrl: null, favourite: false, ...data,
     },
   };
 }

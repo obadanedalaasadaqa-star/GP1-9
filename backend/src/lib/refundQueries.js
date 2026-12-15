@@ -40,7 +40,7 @@ async function readForRefund({ bid, id, clientId }) {
  * target), receiptId, refundedAmount and status.
  */
 function refund(p) {
-  const { bid, id, staffId, clientId, refundId, amountFils, full } = p;
+  const { bid, id, staffId, clientId, refundId, amountFils, full, reason = null } = p;
   return prisma.$queryRaw`
     WITH ${lockBusiness(bid)},
     bill AS (
@@ -105,9 +105,9 @@ function refund(p) {
        WHERE NOT "notFound" AND NOT suspended AND NOT "refundCap" AND NOT "billRefundCap" AND NOT "notRefundable"
          AND NOT stale AND NOT "tooMuch" AND NOT "outOfRange" AND NOT "pointsFull"
     ), rf AS (
-      INSERT INTO nexus_bill_refunds (id, "businessId", "billId", "clientId", "staffId", "amountFils", "loyaltyDelta", "nexusPointsTaken")
+      INSERT INTO nexus_bill_refunds (id, "businessId", "billId", "clientId", "staffId", "amountFils", "loyaltyDelta", "nexusPointsTaken", reason)
       SELECT ${refundId}, ${bid}, ${id}, ${clientId}, ${staffId}, ${amountFils}::int,
-             (SELECT returned - taken FROM pts), (SELECT "nexusTaken" FROM pts)
+             (SELECT returned - taken FROM pts), (SELECT "nexusTaken" FROM pts), ${reason}::text
        WHERE ${OK}
       RETURNING id
     ), rl AS (

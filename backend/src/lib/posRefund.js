@@ -4,7 +4,8 @@
 const { isPlainObject, UUID_RE } = require('./posItems');
 const { MAX_FILS, MAX_LINES, MAX_QTY, divRound } = require('./posBill');
 
-const TOP_KEYS = ['clientId', 'lines', 'totalFils'];
+const TOP_KEYS = ['clientId', 'lines', 'totalFils', 'reason'];
+const REFUND_REASONS = ['damaged', 'wrong_item', 'changed_mind', 'other'];
 const LINE_KEYS = ['position', 'qty'];
 const BAD = { error: 'Invalid request.' };
 
@@ -24,11 +25,14 @@ function parseRefund(body) {
     seen.add(l.position);
   }
   if (!isInt(body.totalFils, 0, MAX_FILS)) return BAD;
+  // Optional in the API (older clients); the till requires it.
+  if (body.reason !== undefined && !REFUND_REASONS.includes(body.reason)) return BAD;
   return {
     data: {
       clientId: body.clientId.toLowerCase(),
       lines: body.lines.map((l) => ({ position: l.position, qty: l.qty })),
       totalFils: body.totalFils,
+      reason: body.reason ?? null,
     },
   };
 }
@@ -72,4 +76,4 @@ function pointsBack(earned, totalFils, before, after) {
 /** The global "1 point per whole JD" rule of receiptCtes, reversed (Q1). */
 const nexusPointsBack = (totalFils, before, after) => Math.floor((totalFils - before) / 1000) - Math.floor((totalFils - after) / 1000);
 
-module.exports = { parseRefund, refundAmount, pointsBack, nexusPointsBack, propRound };
+module.exports = { REFUND_REASONS, parseRefund, refundAmount, pointsBack, nexusPointsBack, propRound };

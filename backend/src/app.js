@@ -144,7 +144,7 @@ function createApp({
   app.use('/api/ai', aiRoutes(limiters, { getAiClient, caps: aiCaps }));
   app.use('/api/budgets', budgetRoutes(limiters));
   // Nexus POS (Phase 16): staff API, the Nexus team's admin API.
-  app.use('/api/pos', posRoutes(limiters, { caps: posCaps, getAiClient, aiCaps, productLookup }));
+  app.use('/api/pos', posRoutes(limiters, { caps: posCaps, getAiClient, aiCaps, productLookup, resetFloorMs }));
   app.use('/api/admin', adminRoutes(limiters));
 
   app.get('/api/health', (_req, res) => {

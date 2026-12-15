@@ -7,7 +7,13 @@ const ok = (over = {}) => ({ clientId: ID, lines: [{ position: 0, qty: 1 }], tot
 
 describe('parseRefund', () => {
   test('accepts a good body and lower-cases the clientId', () => {
-    expect(parseRefund(ok({ clientId: ID.toUpperCase() })).data).toEqual({ clientId: ID, lines: [{ position: 0, qty: 1 }], totalFils: 1000 });
+    expect(parseRefund(ok({ clientId: ID.toUpperCase() })).data).toEqual({ clientId: ID, lines: [{ position: 0, qty: 1 }], totalFils: 1000, reason: null });
+  });
+  test.each(['damaged', 'wrong_item', 'changed_mind', 'other'])('accepts the reason %s', (reason) => {
+    expect(parseRefund(ok({ reason })).data.reason).toBe(reason);
+  });
+  test.each([['unknown', 'stolen'], ['non-string', 5], ['null', null], ['empty', ''], ['array', ['other']]])('refuses a %s reason', (_n, reason) => {
+    expect(parseRefund(ok({ reason })).error).toBeTruthy();
   });
   test.each([
     ['unknown key', ok({ extra: 1 })],

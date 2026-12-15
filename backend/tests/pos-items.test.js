@@ -210,3 +210,22 @@ test('imageUrl (Phase 24, S110): stored and returned, a bad PATCH changes nothin
   expect((await patch(owner, id, { imageUrl: null })).body.item.imageUrl).toBeNull();
   expect((await post(owner, { name: 'No photo', priceFils: 1 })).body.item.imageUrl).toBeNull();
 });
+
+test('favourite round-trips on create and edit, a non-boolean is 400 and a cashier gets 403 (S143)', async () => {
+  const made = await post(owner, { name: 'Fav cola', priceFils: 500, favourite: true });
+  expect(made.status).toBe(201);
+  expect(made.body.item.favourite).toBe(true);
+  expect((await post(owner, { name: 'Plain', priceFils: 500 })).body.item.favourite).toBe(false);
+  const off = await patch(owner, made.body.item.id, { favourite: false });
+  expect(off.body.item.favourite).toBe(false);
+  expect((await patch(owner, made.body.item.id, { favourite: true })).body.item.favourite).toBe(true);
+  for (const bad of ['yes', 1, null, []]) expect((await patch(owner, made.body.item.id, { favourite: bad })).status).toBe(400);
+  expect((await post(owner, { name: 'Bad', priceFils: 500, favourite: 'true' })).status).toBe(400);
+  const cashier = await P.addCashier(app, owner);
+  const res = await patch(cashier, made.body.item.id, { favourite: false });
+  expect(res.status).toBe(403);
+  expect((await request(app).get(`/api/pos/items/${made.body.item.id}`).set(P.bearer(owner.token))).body.item.favourite).toBe(true);
+  // the catalogue delta carries it with the stock fields
+  const cat = await request(app).get('/api/pos/catalog').set(P.bearer(cashier.token));
+  expect(cat.body.items.find((i) => i.id === made.body.item.id)).toMatchObject({ favourite: true, stockMilli: 0, lowStockQty: null });
+});

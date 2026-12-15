@@ -142,6 +142,7 @@ const EXACT = {
   'Password is required.': 'كلمة المرور مطلوبة.',
   'That code is wrong or has expired. Check it, or send a new one.': 'الرمز غير صحيح أو منتهي الصلاحية. يمكنك التحقق منه، أو طلب رمز جديد.',
   'Enter your email.': 'البريد مطلوب.',
+  'Enter your business code.': 'أدخل رمز المنشأة.',
 
   // lib/rateLimit.js (the store-only texts stay English, Q5)
   'Too many login attempts. Try again in a few minutes.': 'محاولات دخول كثيرة. يمكنك المحاولة بعد دقائق.',

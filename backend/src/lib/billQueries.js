@@ -16,7 +16,7 @@ const MAX_POINTS = 2147483647;
 const OK = Prisma.sql`EXISTS (SELECT 1 FROM ok)`;
 
 // The catalogue columns the till caches (also the prices_changed rows).
-const CATALOG_COLS = Prisma.sql`id, name, category, barcode, "priceFils", "taxRateBp", "trackStock", "serialTracked", active, kind`;
+const CATALOG_COLS = Prisma.sql`id, name, category, barcode, "priceFils", "taxRateBp", "trackStock", "serialTracked", active, kind, "stockMilli", "lowStockMilli", favourite`;
 
 const lockBusiness = (bid) => Prisma.sql`
   biz AS (
@@ -416,7 +416,7 @@ const BILL_SELECT = Prisma.sql`
            WHERE l."billId" = b.id AND l."businessId" = b."businessId") AS lines,
          (SELECT coalesce(json_agg(json_build_object(
                   'id', rf.id, 'createdAt', rf."createdAt", 'amountFils', rf."amountFils", 'staffName', rs."firstName" || ' ' || rs."lastName",
-                  'loyaltyDelta', rf."loyaltyDelta",
+                  'loyaltyDelta', rf."loyaltyDelta", 'reason', rf.reason,
                   'lines', (SELECT coalesce(json_agg(json_build_object('position', rl.position, 'name', bl.name, 'qtyMilli', rl."qtyMilli") ORDER BY rl.position), '[]'::json)
                               FROM nexus_bill_refund_lines rl JOIN nexus_bill_lines bl ON bl."billId" = rl."billId" AND bl.position = rl.position
                              WHERE rl."refundId" = rf.id)) ORDER BY rf."createdAt", rf.id), '[]'::json)
@@ -441,8 +441,11 @@ async function loadBill({ bid, id = null, clientId = null, staffId = null }) {
 }
 
 /** One keyset page (createdAt, id) DESC. cursor: { t, id } where t is the raw timestamp text. */
-function listBills({ bid, staffId, cursor, limit }) {
+function listBills({ bid, staffId, cursor, limit, number = null, from = null, to = null }) {
   const after = cursor ? Prisma.sql` AND (b."createdAt", b.id) < (${cursor.t}::timestamptz, ${cursor.id})` : Prisma.empty;
+  // Bound parameters only (S139); number is a checked digit string, from/to are Dates.
+  const found = Prisma.sql`${number === null ? Prisma.empty : Prisma.sql` AND b.number = ${Number(number)}::int`}${
+    from === null ? Prisma.empty : Prisma.sql` AND b."createdAt" >= ${from}::timestamptz AND b."createdAt" < ${to}::timestamptz`}`;
   return prisma.$queryRaw`
     SELECT b.id, b.number, b."createdAt", b."createdAt"::text AS "createdAtRaw", b.status, b."totalFils", b."refundedFils", b."paymentMethod",
            st."firstName" || ' ' || st."lastName" AS "staffName",
@@ -450,7 +453,7 @@ function listBills({ bid, staffId, cursor, limit }) {
            (b."claimCodeHash" IS NOT NULL AND b."customerId" IS NULL AND b."claimedAt" IS NULL) AS claimable,
            b.approval, b."approvalUntil", (b."rewardId" IS NOT NULL) AS reward
       FROM nexus_bills b JOIN nexus_business_staff st ON st.id = b."staffId" AND st."businessId" = b."businessId"
-     WHERE b."businessId" = ${bid} AND (${staffId}::text IS NULL OR b."staffId" = ${staffId})${after}
+     WHERE b."businessId" = ${bid} AND (${staffId}::text IS NULL OR b."staffId" = ${staffId})${found}${after}
      ORDER BY b."createdAt" DESC, b.id DESC LIMIT ${limit + 1}`;
 }
 
