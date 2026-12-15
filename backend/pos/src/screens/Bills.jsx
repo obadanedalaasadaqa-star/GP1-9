@@ -7,9 +7,10 @@ import { Icon } from '../icons.jsx';
 import { rewardLabel } from './Redeem.jsx';
 import { formatFils, formatSigned } from '../lib/money.js';
 import { initialList, listReducer } from '../lib/paging.js';
-import { formatWhen } from '../lib/when.js';
+import { formatTime, formatWhen } from '../lib/when.js';
+import { filsCell, toCsv } from '../lib/csvOut.js';
 import { toLatinDigits } from '../lib/digits.js';
-import { Dialog, ErrorCard, Field, LoadingCard, Ltr, Sent, Spinner, SubmitButton, errorText, useToast } from '../ui.jsx';
+import { CancelButton, Dialog, ErrorCard, Field, FormError, LoadingCard, Ltr, Sent, Spinner, SubmitButton, errorText, useToast } from '../ui.jsx';
 import { PageHead } from './Shell.jsx';
 import { PrintBill, printNow } from './PrintBill.jsx';
 import { REASONS, Refund } from './Refund.jsx';
@@ -42,6 +43,81 @@ const dayBounds = (ymd) => {
   return `${new Date(y, m - 1, d).toISOString()},${new Date(y, m - 1, d + 1).toISOString()}`;
 };
 
+const localYmd = (d) => d.toLocaleDateString('en-CA');
+const DAY = 86_400_000;
+
+// The sales export (Extra 3, design 6): sale and refund rows as a CSV the till builds itself, so it has the local time and the language.
+function ExportDialog({ onClose }) {
+  const toast = useToast();
+  const today = new Date();
+  const [from, setFrom] = useState(() => localYmd(new Date(today.getFullYear(), today.getMonth(), 1)));
+  const [to, setTo] = useState(() => localYmd(today));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [rangeError, setRangeError] = useState(null);
+  const [none, setNone] = useState(false);
+  const fromRef = useRef(null);
+  const submit = async (e) => {
+    e.preventDefault();
+    if (busy) return;
+    setError(null);
+    setNone(false);
+    const days = from && to ? Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY) : null;
+    const bad = days === null || days < 0 ? t('export.badRange') : days > 399 ? t('export.tooLong') : null;
+    setRangeError(bad);
+    if (bad) return fromRef.current?.focus();
+    setBusy(true);
+    try {
+      const { rows } = await api(`/api/pos/sales-export?bounds=${encodeURIComponent(dayBounds(from).split(',')[0] + ',' + dayBounds(to).split(',')[1])}`);
+      if (rows.length === 0) { setNone(true); setBusy(false); return undefined; }
+      const money = (n) => (n == null ? '' : filsCell(n));
+      const col = (k) => t(`export.col.${k}`);
+      const head = ['type', 'bill', 'date', 'time', 'cashier', 'payment', 'includesTax', 'subtotal', 'discount', 'tax', 'reward', 'total'].map(col);
+      const body = rows.map((r) => [
+        t(r.type === 'sale' ? 'export.sale' : 'export.refund'), r.number, localYmd(new Date(r.createdAt)), formatTime(r.createdAt), r.staffName, methodText(r.paymentMethod),
+        r.pricesIncludeTax == null ? '' : t(r.pricesIncludeTax ? 'export.yes' : 'export.no'),
+        money(r.subtotalFils), money(r.saleDiscountFils), money(r.taxFils), money(r.rewardFils), money(r.totalFils),
+      ]);
+      const url = URL.createObjectURL(new Blob([toCsv([head, ...body])], { type: 'text/csv;charset=utf-8' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `nexus-sales-${from}-to-${to}.csv`;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 0);
+      toast(t('export.done', { n: rows.length }));
+      onClose();
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
+    return undefined;
+  };
+  return (
+    <Dialog title={t('bills.export')} onClose={onClose} busy={busy}>
+      <form className="nx-stack nx-gap-16" onSubmit={submit} noValidate>
+        <p className="nx-help">{t('export.help')}</p>
+        <div className="nx-form-card"><div className="nx-pair">
+          <Field label={t('export.from')} error={rangeError}>
+            {(a) => <input {...a} ref={fromRef} className="nx-input" name="from" type="date" dir="ltr" required max={localYmd(today)} value={from} data-autofocus onChange={(e) => setFrom(e.target.value)} />}
+          </Field>
+          <Field label={t('export.to')}>
+            {(a) => <input {...a} className="nx-input" name="to" type="date" dir="ltr" required max={localYmd(today)} value={to} onChange={(e) => setTo(e.target.value)} />}
+          </Field>
+        </div></div>
+        <p className="nx-help">{t('export.notTax')}</p>
+        {none && <p className="nx-help" role="status">{t('export.empty')}</p>}
+        <FormError text={error} />
+        <div className="nx-dialog-foot">
+          <CancelButton disabled={busy} />
+          <SubmitButton busy={busy}>{t('export.download')}</SubmitButton>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
 export function Bills({ session }) {
   const owner = session.staff.role === 'owner';
   const [list, dispatch] = useReducer(listReducer, initialList);
@@ -50,6 +126,7 @@ export function Bills({ session }) {
   const [date, setDate] = useState('');
   const filter = useRef({ number: '', date: '' }); // what the list shows; "Load more" and "Try again" keep it
   const numberRef = useRef(null);
+  const [exporting, setExporting] = useState(false);
 
   const load = (append) => {
     const req = ++reqRef.current;
@@ -84,7 +161,11 @@ export function Bills({ session }) {
   const filtered = !!(filter.current.number || filter.current.date);
   return (
     <>
-      <PageHead title={t('bills.title')} business={session.business} />
+      <PageHead
+        title={t('bills.title')} business={session.business}
+        button={owner && <button type="button" className="nx-btn nx-btn--outline nx-btn--compact" onClick={() => setExporting(true)}>{t('bills.export')}</button>}
+      />
+      {exporting && <ExportDialog onClose={() => setExporting(false)} />}
       <search>
         <form className="nx-find" onSubmit={find}>
           <Field label={t('bills.number')}>
@@ -285,6 +366,7 @@ export function BillDetail({ id, session }) {
                     <span className="nx-w600"><Sent>{l.name}</Sent></span>
                     {l.voided && <> <span className="nx-badge">{t('sell.voided')}</span></>}
                     {l.serial && <p className="nx-mono nx-latin nx-fs-13"><Ltr>{l.serial}</Ltr></p>}
+                    {l.itemDiscountFils > 0 && <p className="nx-mono nx-fs-13 nx-muted">{t('bill.lineDiscount', { amount: `\u2066${formatFils(-l.itemDiscountFils)}\u2069` })}</p>}
                   </td>
                   <td className="nx-end nx-nowrap">
                     <Ltr className="nx-mono nx-latin">{l.qty}</Ltr>
@@ -307,12 +389,11 @@ export function BillDetail({ id, session }) {
           ) : (
             <>
               <dl className="nx-dl">
-                {bill.taxFils > 0 && (bill.pricesIncludeTax
-                  ? <div><dt>{t('sell.taxIncluded')}</dt><dd><Ltr className="nx-mono nx-latin">{formatFils(bill.taxFils)}</Ltr></dd></div>
-                  : <>
-                    <div><dt>{t('sell.subtotal')}</dt><dd><Ltr className="nx-mono nx-latin">{formatFils(bill.subtotalFils)}</Ltr></dd></div>
-                    <div><dt>{t('sell.tax')}</dt><dd><Ltr className="nx-mono nx-latin">{formatFils(bill.taxFils)}</Ltr></dd></div>
-                  </>)}
+                {(bill.saleDiscountFils > 0 || (!bill.pricesIncludeTax && bill.taxFils > 0)) && (
+                  <div><dt>{t('sell.subtotal')}</dt><dd><Ltr className="nx-mono nx-latin">{formatFils(bill.subtotalFils)}</Ltr></dd></div>
+                )}
+                {bill.saleDiscountFils > 0 && <div><dt>{t('sell.discount')}</dt><dd><Ltr className="nx-mono nx-latin">{formatFils(-bill.saleDiscountFils)}</Ltr></dd></div>}
+                {bill.taxFils > 0 && <div><dt>{t(bill.pricesIncludeTax ? 'sell.taxIncluded' : 'sell.tax')}</dt><dd><Ltr className="nx-mono nx-latin">{formatFils(bill.taxFils)}</Ltr></dd></div>}
                 {bill.discountFils > 0 && <div><dt>{t('reward.creditLine')}</dt><dd><Ltr className="nx-mono nx-latin">{formatFils(-bill.discountFils)}</Ltr></dd></div>}
                 <div><dt>{t('bills.colTotal')}</dt><dd><Ltr className="nx-mono nx-latin">{formatFils(bill.totalFils)}</Ltr></dd></div>
                 {bill.refundedFils > 0 && <>

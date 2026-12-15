@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatBp, formatFils, formatInt, formatSigned, parseBp, parseFils } from '../src/lib/money.js';
+import { formatBp, formatFils, formatFilsSigned, formatInt, formatSigned, parseBp, parseFils } from '../src/lib/money.js';
 
 test('fils format with 3 decimals and thousands commas', () => {
   assert.equal(formatFils(1250), '1.250');
@@ -44,4 +44,10 @@ test('integers and signed changes', () => {
 test('quick cash buttons round-trip through the cash box (extra 1)', () => {
   for (const x of [0, 5, 8000, 1_250_000]) assert.equal(parseFils(formatFils(x)), x);
   assert.equal(formatFils(20000), '20.000');
+});
+
+test('formatFilsSigned puts a plus on a gain and keeps the real minus', () => {
+  assert.equal(formatFilsSigned(250), '+0.250');
+  assert.equal(formatFilsSigned(-750), '−0.750');
+  assert.equal(formatFilsSigned(0), '0.000');
 });

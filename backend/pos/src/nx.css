@@ -402,7 +402,7 @@ dialog.nx-dialog::backdrop { background: var(--nx-backdrop); }
 .nx-line-btn:focus-visible { outline: 2.5px solid var(--nx-accent); outline-offset: -2.5px; }
 .nx-line-qty { color: var(--nx-muted); }
 .nx-line-total { text-align: end; }
-.nx-line-edit { display: flex; align-items: center; gap: var(--nx-s8); padding: var(--nx-s8) var(--nx-s14) var(--nx-s12); }
+.nx-line-edit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-s8); padding: var(--nx-s8) var(--nx-s14) var(--nx-s12); }
 .nx-round { border: 2px solid var(--nx-line); }
 .nx-round:disabled { opacity: .55; }
 .nx-qty { inline-size: 64px; min-block-size: 44px; padding: 0 var(--nx-s6); text-align: center; }
@@ -431,6 +431,11 @@ dialog.nx-dialog::backdrop { background: var(--nx-backdrop); }
   .nx-print-claim { align-items: center; margin-block-start: 3mm; }
   .nx-print-qr { inline-size: 30mm; block-size: 30mm; }
   .nx-print-thanks { margin-block-start: 3mm; }
+  /* The report PDF (Extra 3): a named page, so every page of a long report keeps its margin. */
+  .nx-print--page { page: report; }
+  @page report { margin: 16mm 18mm; }
+  .nx-print-col--page { max-inline-size: none; padding-block: 0; gap: 3mm; }
+  @supports not (page: report) { .nx-print-col--page { padding: 16mm 18mm; } }
 }
 
 /* Loyalty (Phase 18, design §2.2, §2.4, §10): existing tokens only */

@@ -15,6 +15,9 @@ export function formatFils(fils) {
   return fils < 0 ? `−${s}` : s;
 }
 
+// For the cash difference: +0.250 / −0.750 / 0.000.
+export const formatFilsSigned = (fils) => (fils > 0 ? `+${formatFils(fils)}` : formatFils(fils));
+
 // "1.25" with up to `places` decimals → integer in 10^-places units, no float maths.
 // Returns null for anything else.
 export function parseDecimal(text, places) {

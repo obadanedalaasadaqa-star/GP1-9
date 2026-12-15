@@ -28,7 +28,9 @@ function calc(bill, text) {
   const chosen = live.map((l) => ({ position: l.position, qty: parseQty(text[l.position] ?? '', leftOf(l)) })).filter((r) => r.qty > 0);
   const { amountFils, full } = refundAmount(
     bill,
-    live.map((l) => ({ position: l.position, qtyMilli: l.qty * 1000, refundedQtyMilli: l.refundedQty * 1000, unitPriceFils: l.unitPriceFils, taxRateBp: l.taxRateBp })),
+    live.map((l) => ({ position: l.position, qtyMilli: l.qty * 1000, refundedQtyMilli: l.refundedQty * 1000, unitPriceFils: l.unitPriceFils, taxRateBp: l.taxRateBp,
+      itemDiscountFils: l.itemDiscountFils, billDiscountFils: l.billDiscountFils,
+    })),
     chosen,
   );
   return { chosen, amountFils: chosen.length ? amountFils : 0, full };
@@ -153,6 +155,7 @@ export function Refund({ bill: first, onClose, onDone }) {
         <div className="nx-stack nx-gap-6">
           <p className="nx-label nx-muted">{t(cash ? 'refund.giveCash' : 'refund.giveCard')}</p>
           <p className="nx-display nx-fs-36 nx-latin nx-nowrap" aria-live="polite"><Ltr>{formatFils(amountFils)}</Ltr></p>
+          {bill.saleDiscountFils > 0 && <p className="nx-help">{t('refund.discountNote')}</p>}
           {bill.customer && (
             <p className="nx-help">
               <Sent>{full && bill.loyaltySpent > 0 ? t('refund.pointsReturn', { n: bill.loyaltySpent, name }) : t('refund.pointsBack', { name })}</Sent>

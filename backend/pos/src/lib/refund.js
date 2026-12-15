@@ -5,7 +5,7 @@ const propRound = (a, b, c) => Number((2n * BigInt(a) * BigInt(b) + BigInt(c)) /
 
 /**
  * bill: { totalFils, discountFils, refundedFils, pricesIncludeTax }. lines: every live item line
- * { position, qtyMilli, refundedQtyMilli, unitPriceFils, taxRateBp }. req: [{ position, qty }] in whole units.
+ * { position, qtyMilli, refundedQtyMilli, unitPriceFils, taxRateBp, itemDiscountFils?, billDiscountFils? }. req: [{ position, qty }] in whole units.
  * Returns { amountFils, full }.
  */
 export function refundAmount(bill, lines, req) {
@@ -16,7 +16,10 @@ export function refundAmount(bill, lines, req) {
     const q = qty.get(l.position) ?? 0;
     full = full && l.refundedQtyMilli + q === l.qtyMilli;
     if (!q) continue;
-    const portion = (q / 1000) * l.unitPriceFils;
+    // A discounted line is refunded by running total, back(m) = floor(net * m / qty), so the units add up to its net (Extra 3).
+    const net = (l.unitPriceFils * l.qtyMilli) / 1000 - (l.itemDiscountFils ?? 0) - (l.billDiscountFils ?? 0);
+    const back = (m) => Math.floor((net * m) / l.qtyMilli);
+    const portion = back(l.refundedQtyMilli + q) - back(l.refundedQtyMilli);
     value += bill.pricesIncludeTax ? portion : portion + divRound(portion * l.taxRateBp, 10000);
   }
   const left = bill.totalFils - bill.refundedFils;

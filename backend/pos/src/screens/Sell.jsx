@@ -5,20 +5,21 @@ import { ApiError, api, read, store } from '../api.js';
 import { t } from '../i18n/index.js';
 import { Icon } from '../icons.jsx';
 import {
-  afterSale, billKey, billReducer, hasSerial, heldKey, liveLines, MAX_HELD, MAX_LINES, newBill, restoreBill, restoreHeld, serializeBill,
+  afterSale, billDiscountField, billKey, billReducer, hasSerial, heldKey, liveLines, MAX_HELD, MAX_LINES, newBill, restoreBill, restoreHeld, serializeBill,
   serializeHeld, stockLeft, toRequestLines,
 } from '../lib/bill.js';
 import { startCamera } from '../lib/camera.js';
 import { toLatinDigits } from '../lib/digits.js';
 import { formatFils, formatInt, parseFils } from '../lib/money.js';
-import { rewardCredit, rewardLine } from '../lib/loyalty.js';
+import { rewardCredit, rewardItem } from '../lib/loyalty.js';
 import { createQueue } from '../lib/queue.js';
 import { parseScan } from '../lib/scan.js';
 import { beep, setSound, soundOn } from '../lib/sound.js';
-import { computeTotals } from '../lib/totals.js';
+import { billBase, computeTotals, discountFils, lineGross, lineNet } from '../lib/totals.js';
 import { formatTime } from '../lib/when.js';
 import { Dialog, Field, FormError, Ltr, Sent, Spinner, SubmitButton, errorText, isPlainEnter, rich, useToast } from '../ui.jsx';
 import { ReceiptStatus } from './Bills.jsx';
+import { DiscountDialog } from './Discount.jsx';
 import { ItemFormDialog } from './Item.jsx';
 import { MenuPanel } from './MenuPanel.jsx';
 import { PrintBill, printNow } from './PrintBill.jsx';
@@ -141,7 +142,7 @@ function SerialDialog({ item, bill, onPick, onClose }) {
   );
 }
 
-function PayDialog({ totalFils, creditFils, hasCustomer, error, onBack, onPay }) {
+function PayDialog({ totalFils, creditFils, discountFils, hasCustomer, error, onBack, onPay }) {
   const [method, setMethod] = useState('cash');
   const [cash, setCash] = useState('');
   const [email, setEmail] = useState(false);
@@ -161,6 +162,7 @@ function PayDialog({ totalFils, creditFils, hasCustomer, error, onBack, onPay })
         <div className="nx-stack nx-gap-6">
           <p className="nx-label nx-muted">{t('sell.total')}</p>
           <Ltr className="nx-big nx-latin">{formatFils(totalFils)}</Ltr>
+          {discountFils > 0 && <p className="nx-fs-13 nx-muted">{t('pay.discountNote', { amount: formatFils(discountFils) })}</p>}
           {creditFils > 0 && <p className="nx-fs-13 nx-muted">{t('reward.payNote', { amount: formatFils(creditFils) })}</p>}
         </div>
         <div className="nx-segment" role="radiogroup" aria-label={t('pay.title')}>
@@ -251,7 +253,7 @@ function HeldDialog({ held, business, canBring, onBring, onClose }) {
                   </span>
                 </div>
                 <div className="nx-stack nx-gap-6" style={{ alignItems: 'flex-end' }}>
-                  <Ltr className="nx-mono nx-latin nx-nowrap">{formatFils(computeTotals(h.bill.lines, business).totalFils)}</Ltr>
+                  <Ltr className="nx-mono nx-latin nx-nowrap">{formatFils(computeTotals(h.bill.lines, business, 0, h.bill.discount).totalFils)}</Ltr>
                   <button
                     type="button" className="nx-btn nx-btn--outline nx-btn--compact" data-autofocus={i === 0 || undefined} disabled={!canBring}
                     aria-describedby={canBring ? undefined : 'held-hint'} aria-label={t('hold.bringLabel', { time })} onClick={() => onBring(h)}
@@ -338,8 +340,11 @@ export function Sell({ session }) {
   }, [bill.last, bill.lines.length]);
 
   const creditFils = bill.open?.creditFils ?? 0;
-  const totals = computeTotals(bill.lines, business, creditFils);
+  const priceOf = (b, credit = 0) => computeTotals(b.lines, business, credit, b.discount);
+  const totals = priceOf(bill, creditFils);
   const lives = liveLines(bill);
+  // The owner always; a cashier only when the owner set a limit above 0 (Extra 3).
+  const canDiscount = owner || business.cashierDiscountMaxBp > 0;
   const gone = lives.some((l) => l.flag === 'gone');
   const payable = lives.length > 0 && !gone;
 
@@ -350,7 +355,7 @@ export function Sell({ session }) {
     const low = left !== null && item.lowStockQty != null && left <= item.lowStockQty
       ? t(left >= 1 ? 'sell.lowStock' : 'sell.noStock', { n: formatInt(Math.trunc(left)), name: item.name }) : null;
     setMsg(low ? { text: low } : null);
-    say(`${t('say.added', { name: item.name, n, amount: money(computeTotals(next.lines, business).totalFils) })}${low ? ` ${low}` : ''}`);
+    say(`${t('say.added', { name: item.name, n, amount: money(priceOf(next).totalFils) })}${low ? ` ${low}` : ''}`);
     beep(true);
   };
   const addItem = (item) => {
@@ -499,8 +504,17 @@ export function Sell({ session }) {
     const next = act({ type: 'void', key: line.key });
     setEditing(null);
     setMsg({ text: t('sell.voidedBanner', { name: line.name }), action: { label: t('sell.undo'), run: () => undoVoid(line) } });
-    say(t('say.voided', { name: line.name, amount: money(computeTotals(next.lines, business).totalFils) }));
+    say(t('say.voided', { name: line.name, amount: money(priceOf(next).totalFils) }));
     focusScan();
+  };
+
+  // --- discounts (Extra 3) ---
+  const applyDiscount = (line, discount) => {
+    const next = act(line ? { type: 'setLineDiscount', key: line.key, discount } : { type: 'setBillDiscount', discount });
+    setDialog(null);
+    const total = money(priceOf(next).totalFils);
+    const amount = line ? lineGross(line) - lineNet(next.lines.find((l) => l.key === line.key)) : next.discount ? discountFils(next.discount, billBase(next.lines)) : 0;
+    say(!discount ? t('say.discountRemoved', { total }) : line ? t('say.discount', { amount: money(amount), name: line.name, total }) : t('say.discountBill', { amount: money(amount), total }));
   };
 
   // --- holding bills ---
@@ -538,9 +552,9 @@ export function Sell({ session }) {
     setPayError(null);
     // An approved reward bill is already stored: only the payment and the total go (S48).
     const body = b.open
-      ? { payment, totalFils: computeTotals(b.lines, business, b.open.creditFils).totalFils, emailCopy }
+      ? { payment, totalFils: priceOf(b, b.open.creditFils).totalFils, emailCopy }
       : {
-        clientId: b.clientId, lines: toRequestLines(b), totalFils: computeTotals(b.lines, business).totalFils, payment,
+        clientId: b.clientId, lines: toRequestLines(b), ...billDiscountField(b), totalFils: priceOf(b).totalFils, payment,
         ...(b.customer ? { customerCode: b.customer.serial, emailCopy } : {}),
       };
     try {
@@ -613,9 +627,9 @@ export function Sell({ session }) {
   };
   async function requestReward(reward) {
     const b = billRef.current;
-    const credit = rewardCredit(reward, rewardLine(reward, b.lines) ?? {}, business);
+    const credit = rewardCredit(reward, rewardItem(reward, b.lines, priceOf(b).netFils) ?? {}, business);
     const body = {
-      clientId: b.clientId, lines: toRequestLines(b), totalFils: computeTotals(b.lines, business, credit).totalFils,
+      clientId: b.clientId, lines: toRequestLines(b), ...billDiscountField(b), totalFils: priceOf(b, credit).totalFils,
       customerCode: b.customer.serial, redeem: { rewardId: reward.id },
     };
     try {
@@ -897,6 +911,12 @@ export function Sell({ session }) {
                           <button type="button" className="nx-icon-btn nx-round" aria-label={t('sell.more')} onClick={() => setQty(l, l.qty + 1)}><Icon name="plus" /></button>
                         </>
                       )}
+                      {canDiscount && (
+                        <button
+                          type="button" className="nx-btn nx-btn--outline nx-btn--compact" aria-label={t('discount.lineLabel', { name: l.name })}
+                          onClick={() => setDialog({ discountLine: l.key })}
+                        >{t('sell.discount')}</button>
+                      )}
                       <button type="button" className="nx-btn nx-btn--outline nx-btn--compact nx-line-void" onClick={() => voidLine(l)}>{t('sell.void')}</button>
                     </div>
                   )}
@@ -944,13 +964,17 @@ export function Sell({ session }) {
           )}
         </div>
         <hr className="nx-rule" />
+        {canDiscount && lives.length > 0 && !bill.open && (
+          <div><button type="button" className="nx-text-btn" onClick={() => setDialog({ discountLine: null })}>{t('sell.discount')}</button></div>
+        )}
         <dl className="nx-dl">
+          {(totals.saleDiscountFils > 0 || (!business.pricesIncludeTax && totals.taxFils > 0)) && (
+            <div><dt>{t('sell.subtotal')}</dt><dd><Ltr className="nx-mono nx-latin">{formatFils(totals.subtotalFils)}</Ltr></dd></div>
+          )}
+          {totals.saleDiscountFils > 0 && <div><dt>{t('sell.discount')}</dt><dd><Ltr className="nx-mono nx-latin">{formatFils(-totals.saleDiscountFils)}</Ltr></dd></div>}
           {totals.taxFils > 0 && (business.pricesIncludeTax
             ? <div><dt>{t('sell.taxIncluded')}</dt><dd><Ltr className="nx-mono nx-latin">{formatFils(totals.taxFils)}</Ltr></dd></div>
-            : <>
-              <div><dt>{t('sell.subtotal')}</dt><dd><Ltr className="nx-mono nx-latin">{formatFils(totals.subtotalFils)}</Ltr></dd></div>
-              <div><dt>{t('sell.tax')}</dt><dd><Ltr className="nx-mono nx-latin">{formatFils(totals.taxFils)}</Ltr></dd></div>
-            </>)}
+            : <div><dt>{t('sell.tax')}</dt><dd><Ltr className="nx-mono nx-latin">{formatFils(totals.taxFils)}</Ltr></dd></div>)}
           {creditFils > 0 && <div><dt>{t('reward.creditLine')}</dt><dd><Ltr className="nx-mono nx-latin">{formatFils(-creditFils)}</Ltr></dd></div>}
         </dl>
         <div className="nx-stack nx-gap-6">
@@ -974,15 +998,21 @@ export function Sell({ session }) {
       </div>
       <div role="status" aria-live="polite" className="nx-visually-hidden">{live}</div>
 
-      {dialog === 'pay' && <PayDialog totalFils={totals.totalFils} creditFils={creditFils} hasCustomer={!!bill.customer} error={payError} onBack={closeDialog} onPay={pay} />}
+      {dialog === 'pay' && <PayDialog totalFils={totals.totalFils} creditFils={creditFils} discountFils={totals.saleDiscountFils} hasCustomer={!!bill.customer} error={payError} onBack={closeDialog} onPay={pay} />}
       {dialog === 'reward' && bill.customer && (
         <RewardDialog
-          rewards={rewards ?? []} customer={bill.customer} lines={bill.lines} grossFils={totals.totalFils} business={business}
+          rewards={rewards ?? []} customer={bill.customer} lines={bill.lines} nets={totals.netFils} grossFils={totals.totalFils} business={business}
           onClose={closeDialog} onSend={requestReward}
         />
       )}
       {dialog === 'held' && (
         <HeldDialog held={held} business={business} canBring={bill.lines.length === 0 && !bill.customer} onBring={bringBack} onClose={closeDialog} />
+      )}
+      {dialog?.discountLine !== undefined && (
+        <DiscountDialog
+          bill={bill} line={bill.lines.find((l) => l.key === dialog.discountLine) ?? null} business={business} owner={owner}
+          onApply={(d) => applyDiscount(bill.lines.find((l) => l.key === dialog.discountLine) ?? null, d)} onClose={() => setDialog(null)}
+        />
       )}
       {dialog === 'cancel' && <CancelDialog onKeep={closeDialog} onConfirm={cancelBill} />}
       {dialog?.serialFor && <SerialDialog item={dialog.serialFor} bill={bill} onPick={(s) => addSerial(dialog.serialFor, s)} onClose={closeDialog} />}
@@ -1008,6 +1038,11 @@ function LineBody({ line }) {
         </span>
         <span className="nx-mono nx-fs-13 nx-muted">{rich('sell.each', { price: <Ltr className="nx-latin">{formatFils(line.priceFils)}</Ltr> })}</span>
         {line.serial && <Ltr className="nx-mono nx-latin nx-fs-13">{line.serial}</Ltr>}
+        {line.discount && !line.voided && lineGross(line) > lineNet(line) && (
+          <span className="nx-mono nx-fs-13 nx-muted">
+            {rich('sell.lineDiscount', { amount: <Ltr className="nx-latin">{formatFils(-(lineGross(line) - lineNet(line)))}</Ltr>, net: <Ltr className="nx-latin">{formatFils(lineNet(line))}</Ltr> })}
+          </span>
+        )}
       </span>
       <Ltr className="nx-mono nx-latin nx-line-total">{formatFils(line.qty * line.priceFils)}</Ltr>
     </>

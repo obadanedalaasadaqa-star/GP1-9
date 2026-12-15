@@ -41,12 +41,13 @@ export function PrintBill({ business, bill }) {
               <Ltr className="nx-mono nx-latin">{l.qty} × {formatFils(l.unitPriceFils)}</Ltr>
               <Ltr className="nx-mono nx-latin">{formatFils(l.lineTotalFils)}</Ltr>
             </div>
+            {l.itemDiscountFils > 0 && <p className="nx-fs-13">{t('bill.lineDiscount', { amount: `\u2066${formatFils(-l.itemDiscountFils)}\u2069` })}</p>}
           </div>
         ))}
         <hr className="nx-print-rule" />
-        {bill.taxFils > 0 && (bill.pricesIncludeTax
-          ? <Row label={t('sell.taxIncluded')}>{formatFils(bill.taxFils)}</Row>
-          : <><Row label={t('sell.subtotal')}>{formatFils(bill.subtotalFils)}</Row><Row label={t('sell.tax')}>{formatFils(bill.taxFils)}</Row></>)}
+        {(bill.saleDiscountFils > 0 || (!bill.pricesIncludeTax && bill.taxFils > 0)) && <Row label={t('sell.subtotal')}>{formatFils(bill.subtotalFils)}</Row>}
+        {bill.saleDiscountFils > 0 && <Row label={t('sell.discount')}>{formatFils(-bill.saleDiscountFils)}</Row>}
+        {bill.taxFils > 0 && <Row label={t(bill.pricesIncludeTax ? 'sell.taxIncluded' : 'sell.tax')}>{formatFils(bill.taxFils)}</Row>}
         {bill.discountFils > 0 && <Row label={t('reward.creditLine')}>{`-${formatFils(bill.discountFils)}`}</Row>}
         <Row label={t('sell.total')} strong>{formatFils(bill.totalFils)}</Row>
         <Row label={t(cash ? 'pay.cash' : 'pay.card')}>{formatFils(cash ? bill.tenderedFils : bill.totalFils)}</Row>

@@ -26,16 +26,16 @@ export function useSecondsLeft(iso) {
 
 export const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
-export function RewardDialog({ rewards, customer, lines, grossFils, business, onClose, onSend }) {
+export function RewardDialog({ rewards, customer, lines, nets, grossFils, business, onClose, onSend }) {
   const [sel, setSel] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const rows = rewards.map((r) => ({ r, state: rewardState(r, { points: customer.points, lines, grossFils, business }) }));
+  const rows = rewards.map((r) => ({ r, state: rewardState(r, { points: customer.points, lines, nets, grossFils, business }) }));
   const first = rows.find((x) => x.state === 'ok')?.r.id;
   const reason = ({ r, state }) => (state === 'short'
     ? t('reward.short', { n: r.pointsCost - customer.points })
     : state === 'item_missing' ? t('reward.itemMissing', { item: r.item?.name ?? '' })
-      : state === 'too_big' ? t('reward.tooBig') : null);
+      : state === 'too_big' ? t('reward.tooBig') : state === 'no_value' ? t('reward.noValue') : null);
   const submit = async (e) => {
     e.preventDefault();
     if (busy || !sel) return;

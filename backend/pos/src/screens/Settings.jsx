@@ -143,6 +143,7 @@ export function Settings({ session, onSaved }) {
   const toast = useToast();
   const [f, setF] = useState({
     name: business.name, specialty: business.specialty ?? '', rate: formatBp(business.taxRateBp), pricesIncludeTax: business.pricesIncludeTax,
+    cashierMax: formatBp(business.cashierDiscountMaxBp ?? 0),
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -154,7 +155,8 @@ export function Settings({ session, onSaved }) {
     setBusy(true);
     setError(null);
     try {
-      const body = { name: f.name, specialty: f.specialty.trim() || null, taxRateBp: parseBp(f.rate) ?? f.rate, pricesIncludeTax: f.pricesIncludeTax };
+      const body = { name: f.name, specialty: f.specialty.trim() || null, taxRateBp: parseBp(f.rate) ?? f.rate, pricesIncludeTax: f.pricesIncludeTax,
+        cashierDiscountMaxBp: parseBp(f.cashierMax) ?? f.cashierMax };
       const data = await api('/api/pos/business', { method: 'PATCH', body });
       toast(t('common.saved'));
       onSaved(data.business);
@@ -192,6 +194,14 @@ export function Settings({ session, onSaved }) {
             </label>
             <p id="pit-help" className="nx-help">{t('settings.pricesIncludeTaxHelp')}</p>
           </div>
+          <Field label={t('settings.cashierDiscount')} help={t('settings.cashierDiscountHelp')}>
+            {(a) => (
+              <div className="nx-affix" dir="ltr">
+                <input {...a} className="nx-input nx-mono nx-latin" name="cashierDiscountMaxBp" required inputMode="decimal" dir="ltr" autoComplete="off" value={f.cashierMax} onChange={on('cashierMax')} />
+                <span className="nx-affix-end">%</span>
+              </div>
+            )}
+          </Field>
           <hr className="nx-rule" />
           <dl className="nx-dl">
             <div><dt>{t('signUp.type')}</dt><dd>{t(`type.${business.type}`)}</dd></div>

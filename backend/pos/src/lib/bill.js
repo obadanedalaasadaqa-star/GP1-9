@@ -1,5 +1,5 @@
 // The open bill (plan 4.1): a pure reducer, plus the storage rules of S43.
-import { MAX_FILS } from './totals.js';
+import { MAX_FILS, billBase, discountFils, lineGross } from './totals.js';
 
 export const MAX_LINES = 300;
 export const MAX_QTY = 9999;
@@ -10,7 +10,8 @@ export const heldKey = (staffId) => `${KEY_PREFIX}${staffId}:held`;
 export const MAX_HELD = 5;
 
 // open: { id, until, creditFils, cost, itemName } while a points request waits for the customer (Phase 18).
-export const newBill = (clientId) => ({ clientId, lines: [], customer: null, multiplier: null, last: null, next: 1, open: null });
+// discount: null | { kind: 'percent', value: bp 1..10000 } | { kind: 'amount', value: fils 1..MAX_FILS }, on the bill and on each line (Extra 3).
+export const newBill = (clientId) => ({ clientId, lines: [], customer: null, multiplier: null, last: null, next: 1, open: null, discount: null });
 
 // The most a line of this price can hold: 9,999, or what keeps qty * price under the cap (S30).
 export const qtyLimit = (priceFils) => (priceFils > 0 ? Math.min(MAX_QTY, Math.floor(MAX_FILS / priceFils)) : MAX_QTY);
@@ -40,7 +41,7 @@ function pushLine(bill, { item, qty, serial }) {
   const key = `l${bill.next}`;
   const line = {
     key, itemId: item.id, name: item.name, priceFils: item.priceFils, taxRateBp: item.taxRateBp ?? null,
-    qty, maxQty: qty, serial, voided: false, flag: null,
+    qty, maxQty: qty, serial, voided: false, flag: null, discount: null,
   };
   return { ...bill, lines: [...bill.lines, line], last: key, next: bill.next + 1 };
 }
@@ -51,7 +52,7 @@ const mapLine = (bill, key, fn) => ({
 
 export function billReducer(bill, a) {
   // The lines are frozen while the customer decides (the open bill is what they approve).
-  if (bill.open && ['add', 'setQty', 'void', 'undoVoid', 'setCustomer', 'clearCustomer'].includes(a.type)) return bill;
+  if (bill.open && ['add', 'setQty', 'void', 'undoVoid', 'setCustomer', 'clearCustomer', 'setLineDiscount', 'setBillDiscount'].includes(a.type)) return bill;
   switch (a.type) {
     case 'setOpen': return { ...bill, open: a.open };
     case 'unlock': return { ...bill, open: null, clientId: a.clientId }; // the dropped reward needs a new clientId
@@ -62,6 +63,8 @@ export function billReducer(bill, a) {
         const q = clampQty(a.qty, l.priceFils);
         return { ...l, qty: q, maxQty: Math.max(l.maxQty, q) };
       });
+    case 'setLineDiscount': return mapLine(bill, a.key, (l) => (l.voided ? l : { ...l, discount: a.discount }));
+    case 'setBillDiscount': return { ...bill, discount: a.discount };
     case 'void': return mapLine(bill, a.key, (l) => ({ ...l, voided: true, flag: null }));
     case 'undoVoid': { // a copy goes back as a new live line; the voided one stays, so the owner still sees the void
       const v = bill.lines.find((l) => l.key === a.key);
@@ -106,11 +109,26 @@ export function afterSale(items, lines) {
 /** The request lines for POST /api/pos/bills. */
 export const toRequestLines = (bill) => bill.lines.map((l) => ({
   itemId: l.itemId, qty: l.qty, maxQty: l.maxQty, unitPriceFils: l.priceFils, ...(l.serial ? { serial: l.serial } : {}), voided: l.voided,
+  ...(l.discount && !l.voided ? { itemDiscountFils: discountFils(l.discount, lineGross(l)) } : {}),
 }));
+
+/** The bill discount in fils for the request body, or {} when there is none. */
+export const billDiscountField = (bill) => {
+  const f = discountFils(bill.discount, billBase(bill.lines));
+  return f > 0 ? { billDiscountFils: f } : {};
+};
 
 // --- storage (S43): bad data gives an empty bill, never an error ---
 
 const isInt = (v, min, max) => Number.isSafeInteger(v) && v >= min && v <= max;
+// A stored discount: missing is none; a malformed one is undefined, which makes the caller drop the bill.
+const readDiscount = (d) => {
+  if (d === undefined || d === null) return null;
+  if (typeof d !== 'object') return undefined;
+  if (d.kind === 'percent' && isInt(d.value, 1, 10000)) return { kind: 'percent', value: d.value };
+  if (d.kind === 'amount' && isInt(d.value, 1, MAX_FILS)) return { kind: 'amount', value: d.value };
+  return undefined;
+};
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const str = (v, max) => typeof v === 'string' && v.length >= 1 && v.length <= max;
 
@@ -120,7 +138,8 @@ export const serializeBill = (bill) => JSON.stringify({
   multiplier: bill.multiplier,
   customer: bill.customer && { serial: bill.customer.serial, firstName: bill.customer.firstName, points: bill.customer.points ?? 0 },
   open: bill.open,
-  lines: bill.lines.map(({ itemId, name, priceFils, taxRateBp, qty, maxQty, serial, voided }) => ({ itemId, name, priceFils, taxRateBp, qty, maxQty, serial, voided })),
+  discount: bill.discount,
+  lines: bill.lines.map(({ itemId, name, priceFils, taxRateBp, qty, maxQty, serial, voided, discount }) => ({ itemId, name, priceFils, taxRateBp, qty, maxQty, serial, voided, discount })),
 });
 
 /** Held bills as stored text. A held bill never keeps a points request (S142). */
@@ -156,8 +175,12 @@ export function restoreBill(raw, fallbackId) {
       if (l.taxRateBp !== null && !isInt(l.taxRateBp, 0, 10000)) return newBill(fallbackId);
       if (l.serial !== null && !(str(l.serial, 64) && l.qty === 1)) return newBill(fallbackId);
       if (typeof l.voided !== 'boolean') return newBill(fallbackId);
-      lines.push({ key: `l${n++}`, itemId: l.itemId, name: l.name, priceFils: l.priceFils, taxRateBp: l.taxRateBp, qty: l.qty, maxQty: l.maxQty, serial: l.serial, voided: l.voided, flag: null });
+      const discount = readDiscount(l.discount);
+      if (discount === undefined) return newBill(fallbackId);
+      lines.push({ key: `l${n++}`, itemId: l.itemId, name: l.name, priceFils: l.priceFils, taxRateBp: l.taxRateBp, qty: l.qty, maxQty: l.maxQty, serial: l.serial, voided: l.voided, flag: null, discount });
     }
+    const discount = readDiscount(o.discount);
+    if (discount === undefined) return newBill(fallbackId);
     const c = o.customer;
     const customer = c && str(c.serial, 64) && str(c.firstName, 80)
       ? { serial: c.serial, firstName: c.firstName, points: isInt(c.points, 0, 2147483647) ? c.points : 0 } : null;
@@ -166,7 +189,7 @@ export function restoreBill(raw, fallbackId) {
       && isInt(w.creditFils, 1, MAX_FILS) && isInt(w.cost, 1, 1000000) && (w.itemName === null || str(w.itemName, 200))
       ? { id: w.id.toLowerCase(), until: w.until, creditFils: w.creditFils, cost: w.cost, itemName: w.itemName } : null;
     const multiplier = isInt(o.multiplier, 1, MAX_QTY) ? o.multiplier : null;
-    return { clientId: o.clientId.toLowerCase(), lines, customer, multiplier, last: null, next: n, open };
+    return { clientId: o.clientId.toLowerCase(), lines, customer, multiplier, last: null, next: n, open, discount };
   } catch {
     return newBill(fallbackId);
   }

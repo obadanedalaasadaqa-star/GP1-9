@@ -70,7 +70,12 @@ export function Dashboard({ session, readOnly = false, url = (b) => `/api/pos/da
 
   return (
     <>
-      {!readOnly && <PageHead title={t('dash.title')} business={session.business} count={sinceText} button={refresh} />}
+      {!readOnly && (
+        <PageHead
+          title={t('dash.title')} business={session.business} count={sinceText}
+          button={<div className="nx-row nx-gap-8"><Link to="/pos/cash" className="nx-btn nx-btn--outline nx-btn--compact">{t('dash.countCash')}</Link>{refresh}</div>}
+        />
+      )}
       <fieldset className="nx-stack nx-gap-6">
         <legend className="nx-visually-hidden">{t('dash.period')}</legend>
         <div className="nx-segment nx-w-440">
@@ -108,6 +113,7 @@ export function Dashboard({ session, readOnly = false, url = (b) => `/api/pos/da
                   <div><dt>{t('dash.refunds')}</dt><dd><Fils v={-sales.refundFils} /></dd></div>
                   <div><dt>{t('dash.bills')}</dt><dd><Ltr className="nx-mono nx-latin">{formatInt(sales.bills)}</Ltr></dd></div>
                   <div><dt>{t('dash.average')}</dt><dd><Fils v={sales.averageFils} /></dd></div>
+                  {sales.discountFils > 0 && <div><dt>{t('dash.discounts')}</dt><dd><Fils v={sales.discountFils} /></dd></div>}
                 </dl>
               </section>
               <section className="nx-card nx-stack nx-gap-12" aria-labelledby="dash-loyalty">

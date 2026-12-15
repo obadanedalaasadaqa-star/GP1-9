@@ -6,7 +6,9 @@ import { api } from '../api.js';
 import { t } from '../i18n/index.js';
 import { historyFor } from '../lib/chat.js';
 import { formatDayRange } from '../lib/when.js';
-import { Field, FormError, Ltr, Spinner, SubmitButton, errorText, isPlainEnter } from '../ui.jsx';
+import { Icon } from '../icons.jsx';
+import { Field, FormError, Ltr, Sent, Spinner, SubmitButton, errorText, isPlainEnter } from '../ui.jsx';
+import { printNow } from './PrintBill.jsx';
 import { PageHead } from './Shell.jsx';
 
 const PRESETS = ['1m', '3m', '6m', '1y'];
@@ -120,6 +122,17 @@ export function Ask({ session }) {
   const range = report && formatDayRange(report.period.from, report.period.to);
   const name = report && t(`ai.p${report.preset}`);
   const bills = notEnough?.bills ?? 0;
+  const periodLine = report && t(report.period.soFar ? 'ai.periodLineSoFar' : 'ai.periodLine', { name, range });
+
+  // Save as PDF (Extra 3): the browser's print window, so no server call and no AI call. The title becomes the file name.
+  const savePdf = async () => {
+    const before = document.title;
+    const restore = () => { document.title = before; window.removeEventListener('afterprint', restore); };
+    document.title = `${business.name} - ${name}`;
+    window.addEventListener('afterprint', restore);
+    await printNow();
+    restore();
+  };
 
   return (
     <>
@@ -176,6 +189,10 @@ export function Ask({ session }) {
                 <div className="nx-row nx-spread nx-gap-8">
                   <p className="nx-mono nx-fs-13 nx-muted">{t('ai.reportsLeft', { n: report.remainingToday })}</p>
                   <p className="nx-fs-13 nx-muted">{t('ai.byAi')}</p>
+                </div>
+                <div className="nx-stack nx-gap-6">
+                  <div><button type="button" className="nx-btn nx-btn--outline nx-btn--compact" onClick={savePdf}><Icon name="printer" />{t('ai.savePdf')}</button></div>
+                  <p className="nx-help">{t('ai.pdfHelp')}</p>
                 </div>
               </div>
             </>
@@ -238,6 +255,25 @@ export function Ask({ session }) {
           </form>
         </section>
       </div>
+      {report && (
+        <div className="nx-print nx-print--page" aria-hidden="true">
+          <div className="nx-print-col nx-print-col--page">
+            <h2 className="nx-display nx-fs-24"><Sent>{business.name}</Sent></h2>
+            <p className="nx-mono nx-fs-13">{periodLine}</p>
+            <hr className="nx-print-rule" />
+            <h3 className="nx-display nx-fs-24" dir="auto">{report.headline}</h3>
+            <p dir="auto" className="nx-prose">{report.narrative}</p>
+            <p className="nx-label">{t('ai.tips')}</p>
+            <ol className="nx-rules nx-stack nx-gap-8 nx-tips">
+              {report.tips.map((tip, i) => (
+                <li key={i}><Ltr className="nx-mono nx-fs-14">{i + 1}</Ltr><span dir="auto">{tip}</span></li>
+              ))}
+            </ol>
+            <hr className="nx-print-rule" />
+            <p className="nx-fs-13">{t('ai.byAi')}</p>
+          </div>
+        </div>
+      )}
     </>
   );
 }

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  afterSale, billReducer, clearStoredBills, hasSerial, heldKey, MAX_HELD, MAX_LINES, newBill, qtyLimit, restoreBill, restoreHeld,
+  afterSale, billDiscountField, billReducer, clearStoredBills, hasSerial, heldKey, MAX_HELD, MAX_LINES, newBill, qtyLimit, restoreBill, restoreHeld,
   serializeBill, serializeHeld, stockLeft, toRequestLines,
 } from '../src/lib/bill.js';
 
@@ -235,4 +235,59 @@ test('undoVoid does nothing on a live line, an unknown key, at 300 lines, while 
   const undoS = run(sv, { type: 'void', key: sv.lines[0].key }, { type: 'undoVoid', key: sv.lines[0].key });
   assert.equal(undoS.lines.length, 2);
   assert.ok(hasSerial(undoS, 'S2'));
+});
+
+// --- Extra 3: discounts ---
+const pct = { kind: 'percent', value: 1000 };
+const amt = { kind: 'amount', value: 500 };
+
+test('discounts: set, replace and remove on a line and on the bill; a voided line refuses one', () => {
+  let b = run(newBill(ID), { type: 'add', item: milk, qty: 2 });
+  const key = b.lines[0].key;
+  b = run(b, { type: 'setLineDiscount', key, discount: pct }, { type: 'setBillDiscount', discount: amt });
+  assert.deepEqual(b.lines[0].discount, pct);
+  assert.deepEqual(b.discount, amt);
+  b = run(b, { type: 'setLineDiscount', key, discount: null }, { type: 'setBillDiscount', discount: null });
+  assert.equal(b.lines[0].discount, null);
+  assert.equal(b.discount, null);
+  b = run(b, { type: 'void', key }, { type: 'setLineDiscount', key, discount: pct });
+  assert.equal(b.lines[0].discount, null);
+});
+
+test('discounts are frozen while a points request waits, and undo keeps the discount', () => {
+  let b = run(newBill(ID), { type: 'add', item: milk }, { type: 'setLineDiscount', key: 'l1', discount: pct });
+  const frozen = run(b, { type: 'setOpen', open: { id: A, until: 'x', creditFils: 1, cost: 1, itemName: null } });
+  assert.equal(run(frozen, { type: 'setLineDiscount', key: 'l1', discount: amt }), frozen);
+  assert.equal(run(frozen, { type: 'setBillDiscount', discount: amt }), frozen);
+  b = run(b, { type: 'void', key: 'l1' }, { type: 'undoVoid', key: 'l1' });
+  assert.deepEqual(b.lines[1].discount, pct);
+});
+
+test('requests carry the discounts in fils: percent rounds down, the bill discount takes the base after item discounts', () => {
+  let b = run(newBill(ID), { type: 'add', item: milk, qty: 3 }); // 3.750
+  b = run(b, { type: 'setLineDiscount', key: 'l1', discount: { kind: 'percent', value: 333 } }, { type: 'setBillDiscount', discount: { kind: 'percent', value: 1000 } });
+  assert.equal(toRequestLines(b)[0].itemDiscountFils, 124); // floor(3750 * 3.33%)
+  assert.deepEqual(billDiscountField(b), { billDiscountFils: 362 }); // floor((3750 - 124) * 10%)
+  assert.deepEqual(billDiscountField(newBill(ID)), {});
+  assert.equal('itemDiscountFils' in toRequestLines(run(newBill(ID), { type: 'add', item: milk }))[0], false);
+});
+
+test('storage keeps discounts, treats a missing one as none and drops a bill with a bad one', () => {
+  let b = run(newBill(ID), { type: 'add', item: milk }, { type: 'setLineDiscount', key: 'l1', discount: pct }, { type: 'setBillDiscount', discount: amt });
+  const back = restoreBill(serializeBill(b), 'x');
+  assert.deepEqual(back.lines[0].discount, pct);
+  assert.deepEqual(back.discount, amt);
+  const old = JSON.parse(serializeBill(b));
+  delete old.discount;
+  delete old.lines[0].discount;
+  const r = restoreBill(JSON.stringify(old), 'x');
+  assert.equal(r.clientId, ID);
+  assert.equal(r.discount, null);
+  assert.equal(r.lines[0].discount, null);
+  for (const bad of [{ kind: 'percent', value: 0 }, { kind: 'percent', value: 10001 }, { kind: 'amount', value: 1.5 }, { kind: 'x', value: 1 }, 'ten', { kind: 'amount', value: 100000001 }]) {
+    const a = JSON.parse(serializeBill(b)); a.lines[0].discount = bad;
+    assert.equal(restoreBill(JSON.stringify(a), 'fresh').clientId, 'fresh');
+    const c = JSON.parse(serializeBill(b)); c.discount = bad;
+    assert.equal(restoreBill(JSON.stringify(c), 'fresh').clientId, 'fresh');
+  }
 });
