@@ -63,6 +63,11 @@ class Period {
   /// Whether the next period would start in the future relative to [now].
   bool isLatest(DateTime now) => end.isAfter(now);
 
+  /// This period, or the one containing [now] if it was the latest at [checked] and no longer is
+  /// (the day, month or year turned). A custom range and a period the user went back to stay.
+  Period rolledOver(DateTime checked, DateTime now) =>
+      type != PeriodType.custom && isLatest(checked) && !isLatest(now) ? Period.containing(type, now) : this;
+
   /// "Today", "Sun, 8 Nov 2026", "1 – 7 Nov 2026", "November 2026", "2026"
   /// in [l10n]'s language (default: the app's current language).
   String label(DateTime now, [AppLocalizations? l10n]) {

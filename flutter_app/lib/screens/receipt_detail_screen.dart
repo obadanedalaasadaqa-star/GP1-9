@@ -1,4 +1,7 @@
+import 'dart:math' as math;
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../core/ai_chat_session.dart';
@@ -11,6 +14,7 @@ import '../core/formatting.dart';
 import '../core/l10n.dart';
 import '../core/money.dart';
 import '../core/receipt_model.dart';
+import '../core/report_pdf_file.dart';
 import '../widgets/own_receipt_tag.dart';
 import 'ai_screen.dart';
 import 'own_receipt_form_screen.dart';
@@ -61,12 +65,44 @@ class ReceiptDetailScreen extends StatefulWidget {
 class _ReceiptDetailScreenState extends State<ReceiptDetailScreen> {
   late Receipt receipt = widget.receipt;
   bool _deleting = false;
+  bool _sharing = false;
+  final _slipKey = GlobalKey(); // the picture is cut from the slip only, never the points card (S126)
+  final _shareKey = GlobalKey();
 
   static String formatUnitPrice(double v) => ReceiptDetailScreen.formatUnitPrice(v);
 
   Future<void> _edit() async {
     final saved = await OwnReceiptFormScreen.open(context, edit: receipt);
     if (saved != null && mounted) setState(() => receipt = saved);
+  }
+
+  /// The slip as a PNG for the share sheet. The file lives only while the sheet is open
+  /// (ReportPdfFile). Errors show a fixed text, never the exception or a path (S127).
+  Future<void> _share() async {
+    if (_sharing) return;
+    setState(() => _sharing = true);
+    final messenger = ScaffoldMessenger.of(context);
+    final failed = context.l10n.shareReceiptFailed;
+    final button = _shareKey.currentContext?.findRenderObject();
+    final origin = button is RenderBox && button.hasSize ? button.localToGlobal(Offset.zero) & button.size : null;
+    final d = receipt.date;
+    String two(int n) => n.toString().padLeft(2, '0');
+    final name = 'Nexus-receipt-${d.year}-${two(d.month)}-${two(d.day)}.png';
+    try {
+      final boundary = _slipKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      // shortcut: a very long receipt is drawn at a lower pixel ratio (less sharp) to stay under the
+      // largest texture (16,384 px); a better split is only worth it if bills this long are common.
+      final ratio = math.min(3.0, 12000 / boundary.size.height);
+      final image = await boundary.toImage(pixelRatio: ratio);
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
+      if (!mounted) return; // the session ended meanwhile: no share sheet over the sign-in screen
+      await ReportPdfFile.share(data!.buffer.asUint8List(), name, origin: origin, mimeType: 'image/png');
+    } catch (_) {
+      if (mounted) messenger.showSnackBar(SnackBar(content: Text(failed)));
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
   }
 
   Future<void> _delete() async {
@@ -147,13 +183,33 @@ class _ReceiptDetailScreenState extends State<ReceiptDetailScreen> {
               child: Row(
                 children: [
                   const NxBackButton(),
+                  // Own receipts have two buttons on the right: this keeps the title centred.
+                  if (own) const SizedBox(width: 52),
                   Expanded(
                     child: Text(l10n.receiptTitle,
                       textAlign: TextAlign.center,
                       style: NxType.mono(13, color: onPage,
                         weight: FontWeight.w500)),
                   ),
-                  if (own)
+                  Tooltip(
+                    message: l10n.shareReceipt,
+                    child: Pressable(
+                      key: _shareKey,
+                      onTap: _sharing ? null : _share,
+                      child: Container(
+                        key: const ValueKey('receipt-share'),
+                        width: 44, height: 44,
+                        decoration: BoxDecoration(shape: BoxShape.circle,
+                          border: Border.all(color: onPage, width: 2)),
+                        child: _sharing
+                            ? Center(child: SizedBox(width: 18, height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2.5, color: onPage)))
+                            : Icon(Icons.ios_share_rounded, size: 22, color: onPage),
+                      ),
+                    ),
+                  ),
+                  if (own) ...[
+                    const SizedBox(width: 8),
                     Tooltip(
                       message: l10n.deleteReceiptTooltip,
                       child: Pressable(
@@ -169,14 +225,22 @@ class _ReceiptDetailScreenState extends State<ReceiptDetailScreen> {
                               : Icon(Icons.delete_outline_rounded, size: 22, color: onPage),
                         ),
                       ),
-                    )
-                  else
-                    const SizedBox(width: 44),
+                    ),
+                  ],
                 ],
               ),
             ),
             Expanded(
               child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                // Only the slip is in the shared picture: its page padding is inside, on the same ground.
+                RepaintBoundary(
+                  key: _slipKey,
+                  child: ColoredBox(
+                    color: catColor,
+                    child: Padding(
                 // Physical on purpose: the extra 4 on the right is room for
                 // the hard shadow, which never mirrors (design 3.5).
                 padding: const EdgeInsets.fromLTRB(22, 20, 26, 24),
@@ -386,7 +450,7 @@ class _ReceiptDetailScreenState extends State<ReceiptDetailScreen> {
                           ],
                         ),
                       ),
-                      if (receipt.pointsEarned > 0)
+                      if ((receipt.storePoints?.earned ?? 0) > 0)
                         PositionedDirectional(
                           end: -14, bottom: 96,
                           child: Container(
@@ -394,7 +458,7 @@ class _ReceiptDetailScreenState extends State<ReceiptDetailScreen> {
                               shape: BoxShape.circle,
                               border: Border.all(color: ink, width: 3)),
                             child: NxStamp(
-                              value: '+${receipt.pointsEarned}',
+                              value: '+${receipt.storePoints!.earned}',
                               caption: l10n.stampPoints,
                               color: ink, fill: AppColors.lime,
                               size: 92, tilt: -14),
@@ -402,6 +466,12 @@ class _ReceiptDetailScreenState extends State<ReceiptDetailScreen> {
                         ),
                     ],
                   ),
+                ),
+                    ),
+                  ),
+                ),
+                if (!own && receipt.storePoints != null) _PointsCard(points: receipt.storePoints!),
+                  ],
                 ),
               ),
             ),
@@ -444,6 +514,60 @@ class _ReceiptDetailScreenState extends State<ReceiptDetailScreen> {
         ),
       ),
     ),
+    );
+  }
+}
+
+/// What the bill did to the points at this store. Below the slip and outside the picture (S126).
+class _PointsCard extends StatelessWidget {
+  final StorePoints points;
+  const _PointsCard({required this.points});
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    const ink = AppColors.ink;
+    final style = NxType.mono(13.5, color: ink, weight: FontWeight.w500);
+    final p = points;
+    final lines = [
+      if (p.earned > 0) l.storePointsEarned(p.earned, context.ltr('+${p.earned}')),
+      if (p.spent > 0) l.storePointsSpent(p.spent, context.ltr('${p.spent}')),
+      if (p.refunded != 0)
+        l.storePointsRefund(p.refunded.abs(), context.ltr(p.refunded < 0 ? '\u2212${-p.refunded}' : '+${p.refunded}')),
+    ];
+    final balance = l.pointsBalanceNow(context.ltr('${p.balance}'));
+    return Padding(
+      // Physical: the extra 5 on the right is room for the hard shadow.
+      padding: const EdgeInsets.fromLTRB(22, 4, 27, 20),
+      child: Semantics(
+        container: true,
+        label: [...lines, balance].join(', '),
+        child: ExcludeSemantics(
+          child: NxCard(
+            key: const ValueKey('receipt-points-card'),
+            color: Colors.white,
+            borderColor: ink,
+            shadowColor: ink,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final line in lines) ...[
+                  Text(line, style: style),
+                  const SizedBox(height: 6),
+                ],
+                const SizedBox(height: 4),
+                const DashedRule(color: ink),
+                const SizedBox(height: 10),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(balance, style: NxType.mono(20, color: ink, weight: FontWeight.w500, latin: true)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

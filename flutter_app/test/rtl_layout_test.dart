@@ -28,6 +28,7 @@ import 'support/l10n_harness.dart';
 final receipt = Receipt(
   id: 'a1b2c3d4-0000', storeName: 'Carrefour', category: 'Supermarket', totalAmount: 52.4,
   items: const ['Milk x2'], date: DateTime(2026, 11, 8, 23, 39), pointsEarned: 52,
+  storePoints: const StorePoints(earned: 52, spent: 0, refunded: 0, balance: 52),
 );
 
 void main() {

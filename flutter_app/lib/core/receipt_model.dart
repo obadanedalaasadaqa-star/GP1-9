@@ -25,6 +25,29 @@ class LineItem {
   };
 }
 
+/// What a POS bill did to the shopper's points at that one store (extra 1). A fact about the
+/// bill, not a stored value: it is never written to the phone (see [Receipt.toJson]).
+class StorePoints {
+  final int earned;
+  final int spent;
+
+  /// Signed sum of the refunds: negative = taken back, positive = spent points returned.
+  final int refunded;
+
+  /// The balance at that store now, not on the day of the sale.
+  final int balance;
+
+  const StorePoints({required this.earned, required this.spent, required this.refunded, required this.balance});
+
+  /// Null for a missing or wrong-shaped value, so one bad field can't drop a list (S122).
+  static StorePoints? fromJson(Object? j) {
+    if (j is! Map) return null;
+    final e = j['earned'], s = j['spent'], r = j['refunded'], b = j['balance'];
+    if (e is! num || s is! num || r is! num || b is! num) return null;
+    return StorePoints(earned: e.toInt(), spent: s.toInt(), refunded: r.toInt(), balance: b.toInt());
+  }
+}
+
 class Receipt {
   final String id;
   final String storeName;
@@ -54,6 +77,9 @@ class Receipt {
   /// When an own receipt was written to the server (date is the purchase date).
   final DateTime? addedAt;
 
+  /// Store points of a POS receipt, or null (own, /store simulator, old, offline).
+  final StorePoints? storePoints;
+
   /// "Added by you", Edit and Delete depend on this only, never on storeId.
   bool get isOwn => source == 'user';
 
@@ -76,6 +102,7 @@ class Receipt {
     this.source = 'store',
     this.note,
     this.addedAt,
+    this.storePoints,
   });
 
   factory Receipt.fromJson(Map<String, dynamic> json) => Receipt(
@@ -95,8 +122,10 @@ class Receipt {
     source: json['source'] as String? ?? 'store',
     note: json['note'] as String?,
     addedAt: json['addedAt'] == null ? null : DateTime.parse(json['addedAt'] as String).toLocal(),
+    storePoints: StorePoints.fromJson(json['storePoints']),
   );
 
+  // storePoints is left out on purpose: toJson is what OfflineCache writes, and a balance is never saved (S59, S122).
   Map<String, dynamic> toJson() => {
     'id': id,
     'storeName': storeName,

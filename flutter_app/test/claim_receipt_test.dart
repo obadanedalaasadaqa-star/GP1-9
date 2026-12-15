@@ -121,7 +121,7 @@ void main() {
 
     Future<void> pumpSheet(WidgetTester tester, Receipt r, {String lang = 'ar', Size size = const Size(320, 640), double scale = 1.3}) =>
         harness.pumpScreen(tester, lang: lang, size: size, scale: scale,
-            SingleChildScrollView(child: NewReceiptSheet(receipt: r, pointsEarned: 4, onViewArchive: () {}, onDone: () {})));
+            SingleChildScrollView(child: NewReceiptSheet(receipt: r, onViewArchive: () {}, onDone: () {})));
 
     testWidgets('sheet: the tax row is «الضريبة» and the specialty shows, with no overflow at 320x640', (tester) async {
       await pumpSheet(tester, receipt);

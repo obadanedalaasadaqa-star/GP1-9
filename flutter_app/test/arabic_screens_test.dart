@@ -162,14 +162,15 @@ Future<AuthProvider> signedIn(WidgetTester tester) async {
 /// with text scale [scale].
 Future<void> pumpScreen(WidgetTester tester, Widget child,
     {String lang = 'ar', Size size = const Size(440, 956), double scale = 1.0,
-     AuthProvider? auth, bool signedOut = false, bool settle = true}) async {
+     AuthProvider? auth, bool signedOut = false, bool settle = true,
+     Future<http.Response> Function(http.Request)? server}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   LocaleProvider.currentCode = lang;
   LocaleProvider.useWesternDigits();
   addTearDown(() => LocaleProvider.currentCode = 'en');
-  handler = fakeServer;
+  handler = server ?? fakeServer;
   await run(() async {
     final a = auth ?? (signedOut ? AuthProvider() : await signedIn(tester));
     await tester.pumpWidget(MultiProvider(
@@ -220,6 +221,7 @@ final receipt = Receipt(
   items: const ['Milk x2', 'Bread', 'Eggs x12', 'Rice 2kg', 'Tea', 'Sugar'],
   date: DateTime(2026, 8, 30, 23, 39),
   pointsEarned: 52,
+  storePoints: const StorePoints(earned: 52, spent: 10, refunded: -6, balance: 1240),
 );
 
 const sizes = [Size(320, 640), Size(440, 956)];
@@ -253,7 +255,7 @@ void main() {
     'qr sheet': () => const Scaffold(body: Align(alignment: Alignment.bottomCenter,
         child: QrSheet(qrData: 'NEXUS:NXS-AAAAA-BBBBB:u1', serial: 'NXS-AAAAA-BBBBB'))),
     'new receipt sheet': () => Scaffold(body: SingleChildScrollView(child: NewReceiptSheet(
-        receipt: receipt, pointsEarned: 52, onViewArchive: () {}, onDone: () {}))),
+        receipt: receipt, onViewArchive: () {}, onDone: () {}))),
     'budget alert': () => Scaffold(body: Align(alignment: Alignment.bottomCenter, child: BudgetAlertSheet(
         alert: BudgetAlert.fromJson(alertJson), onViewBudgets: () {}, onDone: () {}))),
     'lock overlay': () => const AppLockOverlay(),

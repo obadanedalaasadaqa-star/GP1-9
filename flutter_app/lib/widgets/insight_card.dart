@@ -34,6 +34,8 @@ class InsightCardState extends State<InsightCard> {
   DateTime? _savedAt;
   int _requestId = 0;         // ignores responses older than the latest load
   ValueListenable<int>? _refreshTick; // live receipts / reconnect / resume
+  bool _shown = true;         // false while its tab is hidden (TickerMode off)
+  bool _stale = false;        // a tick arrived while hidden
 
   @override
   void initState() {
@@ -44,6 +46,12 @@ class InsightCardState extends State<InsightCard> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // Read here (not only in the tick listener) so Flutter calls this again when the tab shows.
+    _shown = TickerMode.valuesOf(context).enabled;
+    if (_shown && _stale) {
+      _stale = false;
+      _silentLoad();
+    }
     if (_refreshTick == null) {
       _refreshTick = context.read<RealtimeService?>()?.refreshTick;
       _refreshTick?.addListener(_silentLoad);
@@ -56,7 +64,14 @@ class InsightCardState extends State<InsightCard> {
     super.dispose();
   }
 
-  void _silentLoad() => _load(silent: true);
+  // A hidden Home asks for no new insight (each one is a paid AI call): it catches up when shown (S124).
+  void _silentLoad() {
+    if (_shown) {
+      _load(silent: true);
+    } else {
+      _stale = true;
+    }
+  }
 
   /// A user-started load (pull to refresh, "Try again"). Never throws.
   Future<void> reload() => _load();

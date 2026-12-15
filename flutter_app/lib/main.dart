@@ -419,7 +419,8 @@ class _Root extends StatelessWidget {
     }
 
     if (!auth.isLoggedIn) return const AuthScreen();
-    return const _MainShell();
+    // Keyed by user id: "Set a password" can sign in as another account without a sign-out (S123).
+    return _MainShell(key: ValueKey(auth.user!.id));
   }
 }
 
@@ -487,13 +488,20 @@ class _Splash extends StatelessWidget {
 // ── Main shell with 4 tabs + floating QR button ──────────────────────────────
 
 class _MainShell extends StatefulWidget {
-  const _MainShell();
+  const _MainShell({super.key});
   @override
   State<_MainShell> createState() => _MainShellState();
 }
 
 class _MainShellState extends State<_MainShell> with LiveSheets<_MainShell> {
   int _index = 0;
+
+  // Tabs are built on their first visit and kept alive (IndexedStack), each with its own
+  // scroll controller so a status-bar tap only scrolls the tab on screen.
+  final Set<int> _visited = {0};
+  final List<ScrollController> _scrolls = List.generate(4, (_) => ScrollController());
+  int _archiveEpoch = 0; // a new key = a fresh Archive (this month, no filter, no search)
+  LocaleProvider? _localeProvider;
 
   // Live receipts. Created per shell, so logout (which replaces the shell
   // with AuthScreen) closes the socket.
@@ -531,6 +539,8 @@ class _MainShellState extends State<_MainShell> with LiveSheets<_MainShell> {
     _realtime = RealtimeService();
     _appLock = context.read<AppLock?>();
     _appLock?.hooks = _lockHooks;
+    // A language switch changes Home's AI text, which is a hidden tab's business too.
+    _localeProvider = context.read<LocaleProvider>()..addListener(_realtime.bumpRefresh);
     _subs.addAll([
       _realtime.receipts.listen(_onReceipt),
       _realtime.budgetAlerts.listen(_onBudgetAlert),
@@ -562,17 +572,32 @@ class _MainShellState extends State<_MainShell> with LiveSheets<_MainShell> {
     for (final sub in _subs) {
       sub.cancel();
     }
+    _localeProvider?.removeListener(_realtime.bumpRefresh);
     _realtime.dispose();
     _chat.dispose();
+    for (final c in _scrolls) {
+      c.dispose();
+    }
     super.dispose();
   }
 
-  late final List<Widget> _screens = [
-    DashboardScreen(onOpenArchive: () => setState(() => _index = 1)),
-    const ArchiveScreen(),
-    const TrendsScreen(),
-    const ProfileScreen(),
-  ];
+  /// Switches tab. [freshArchive]: the links into the Archive ("All receipts", "View in
+  /// archive") open it clean; only the nav bar button keeps its remembered state.
+  void _openTab(int i, {bool freshArchive = false}) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      if (freshArchive && i == 1) _archiveEpoch++;
+      _visited.add(i);
+      _index = i;
+    });
+  }
+
+  Widget _tab(int i) => switch (i) {
+    0 => DashboardScreen(onOpenArchive: () => _openTab(1, freshArchive: true), onOpenProfile: () => _openTab(3)),
+    1 => ArchiveScreen(key: ValueKey('archive$_archiveEpoch')),
+    2 => const TrendsScreen(),
+    _ => const ProfileScreen(),
+  };
 
   void _showQrModal() {
     final user = context.read<AuthProvider>().user;
@@ -595,7 +620,7 @@ class _MainShellState extends State<_MainShell> with LiveSheets<_MainShell> {
     if (user != null) auth.updateUser(user.copyWith(loyaltyPoints: e.loyaltyPoints));
 
     showReceiptSheet(e, onViewArchive: () {
-      if (mounted) setState(() => _index = 1);
+      if (mounted) _openTab(1, freshArchive: true);
     });
   }
 
@@ -667,18 +692,24 @@ class _MainShellState extends State<_MainShell> with LiveSheets<_MainShell> {
       child: Scaffold(
         extendBody: true,
         backgroundColor: isDark ? AppColors.bg : AppColors.bgLight,
-        body: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 280),
-          switchInCurve: Curves.easeOut,
-          switchOutCurve: Curves.easeIn,
-          child: KeyedSubtree(
-            key: ValueKey(_index),
-            child: _screens[_index],
-          ),
+        body: IndexedStack(
+          index: _index,
+          sizing: StackFit.expand,
+          children: [
+            for (var i = 0; i < 4; i++)
+              if (_visited.contains(i))
+                // Ticker off = the hidden tab's animations stop and its AI card stays quiet (S124).
+                TickerMode(
+                  enabled: i == _index,
+                  child: PrimaryScrollController(controller: _scrolls[i], child: _tab(i)),
+                )
+              else
+                const SizedBox.shrink(),
+          ],
         ),
         bottomNavigationBar: NexusBottomNav(
           currentIndex: _index,
-          onTap: (i) => setState(() => _index = i),
+          onTap: _openTab,
           onQrTap: _showQrModal,
         ),
       ),

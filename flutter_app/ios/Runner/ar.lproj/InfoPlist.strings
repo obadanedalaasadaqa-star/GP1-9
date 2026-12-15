@@ -4,3 +4,5 @@
 /* Receipt scan (Phase 13). */
 "NSCameraUsageDescription" = "يستخدم Nexus الكاميرا لمسح إيصال لإضافته. لا يحفظ Nexus الصورة.";
 "NSPhotoLibraryUsageDescription" = "يقرأ Nexus صورة الإيصال المختارة لملء إيصال جديد. لا يحفظ Nexus الصورة.";
+/* Share a receipt picture (extra 1): add-only photo permission. */
+"NSPhotoLibraryAddUsageDescription" = "يحفظ Nexus صورة الإيصال التي تختار الاحتفاظ بها.";

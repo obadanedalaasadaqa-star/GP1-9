@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/api_client.dart';
@@ -6,6 +7,7 @@ import '../core/constants.dart';
 import '../core/design.dart';
 import '../core/l10n.dart';
 import '../core/offline_cache.dart';
+import '../core/realtime_service.dart';
 import '../core/theme_provider.dart';
 import '../screens/budgets_screen.dart';
 import '../screens/verify_email_screen.dart';
@@ -27,10 +29,27 @@ class _BudgetsAlertsCardState extends State<BudgetsAlertsCard> {
   bool? _alertsPending;
   bool? _weeklyPending;
 
+  ValueListenable<int>? _tick; // the tab stays mounted: a budget edited elsewhere bumps it
+
   @override
   void initState() {
     super.initState();
     _loadCount();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_tick == null) {
+      _tick = context.read<RealtimeService?>()?.refreshTick;
+      _tick?.addListener(_loadCount); // reads the saved copy only: no request
+    }
+  }
+
+  @override
+  void dispose() {
+    _tick?.removeListener(_loadCount);
+    super.dispose();
   }
 
   Future<void> _loadCount() async {

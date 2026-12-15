@@ -93,7 +93,9 @@ class RealtimeService extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Reload Home, Archive and Trends after the user added, edited or deleted
   /// an own receipt (those send no socket event).
-  void bumpRefresh() => _refreshTick.value++;
+  void bumpRefresh() {
+    if (!_disposed) _refreshTick.value++; // a screen can close while the session is ending
+  }
   bool get connected => _socket?.connected ?? false;
 
   /// Set before [start] when the app opened offline: the first connect then

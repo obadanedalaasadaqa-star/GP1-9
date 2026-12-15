@@ -99,11 +99,32 @@ void main() {
     expect(find.byKey(const ValueKey('switch-2fa')), findsOneWidget);
   });
 
-  testWidgets('Sign Out logs out and clears the token', (tester) async {
+  testWidgets('Sign out asks first: Cancel keeps the session, confirm logs out and clears the token', (tester) async {
     await pumpProfile(tester);
-    await tapVisible(tester, find.text('Sign Out'));
+    await tapVisible(tester, find.text('Sign out').first);
+    expect(find.text('Sign out?'), findsOneWidget);
+    expect(find.text('Your receipts stay in your account.'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('LOGGED OUT'), findsNothing);
+    expect(await ApiClient.getToken(), isNotNull);
+    await tapVisible(tester, find.text('Sign out').first);
+    await run(() async {
+      await tester.tap(find.byKey(const ValueKey('logout-confirm')));
+      await tester.pumpAndSettle();
+    });
     expect(find.text('LOGGED OUT'), findsOneWidget);
     expect(await ApiClient.getToken(), isNull);
+  });
+
+  testWidgets('theme: Light, Dark and Match phone chips; the choice is saved', (tester) async {
+    await pumpProfile(tester);
+    expect(find.text('Match phone'), findsOneWidget);
+    await tapVisible(tester, find.byKey(const ValueKey('theme-light')));
+    expect((await SharedPreferences.getInstance()).getString('nexus_theme_mode'), 'light');
+    await tapVisible(tester, find.byKey(const ValueKey('theme-system')));
+    expect((await SharedPreferences.getInstance()).getString('nexus_theme_mode'), 'system');
+    expect(find.text('LIFETIME POINTS'), findsOneWidget);
   });
 
   testWidgets('Sign out of all devices: confirm, POST /user/logout-all, logged out (no live connection)',

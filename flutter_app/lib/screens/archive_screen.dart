@@ -11,6 +11,7 @@ import '../core/money.dart';
 import '../core/period.dart';
 import '../core/realtime_service.dart';
 import '../core/receipt_model.dart';
+import '../core/receipt_search.dart';
 import '../widgets/add_receipt_sheet.dart';
 import '../widgets/charts/chart_anim.dart';
 import '../widgets/offline_banner.dart';
@@ -31,9 +32,17 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
   bool _offline = false;     // showing receipts saved on the phone
   DateTime? _savedAt;
   Period _period = Period.containing(PeriodType.month, DateTime.now());
+  DateTime _checked = DateTime.now(); // when _period was last known to be current
+  bool _tabShown = true; // false while its tab is hidden (TickerMode off)
   int _requestId = 0; // ignores responses from periods the user already left
   ValueListenable<int>? _refreshTick; // live receipts / reconnect / resume
   String? _category; // filter chip; null = all
+
+  // Search (extra 1): over every date, newest 500 receipts, matched on the phone. In memory only.
+  bool _searching = false;
+  final _search = TextEditingController();
+  // shortcut: the newest 500 receipts only (one server request, matched here); move the search to the server past that.
+  bool get _limited => _searching && _receipts.length >= kMaxRangedReceipts;
 
   static List<(PeriodType, String)> _filters(AppLocalizations l) => [
     (PeriodType.day,    l.periodDay),
@@ -52,6 +61,10 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // Read here so Flutter calls this again when the tab shows: an app left open over midnight catches up.
+    final shown = TickerMode.valuesOf(context).enabled;
+    if (shown && !_tabShown && _period.rolledOver(_checked, DateTime.now()) != _period) _silentLoad();
+    _tabShown = shown;
     if (_refreshTick == null) {
       _refreshTick = context.read<RealtimeService?>()?.refreshTick;
       _refreshTick?.addListener(_silentLoad);
@@ -61,6 +74,7 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
   @override
   void dispose() {
     _refreshTick?.removeListener(_silentLoad);
+    _search.dispose();
     super.dispose();
   }
 
@@ -72,11 +86,18 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
     final id = ++_requestId;
     if (!silent) setState(() { _loading = true; _error = null; });
     try {
-      final result = await ApiClient.loadReceipts(
-        from: _period.start, to: _period.end);
+      final now = DateTime.now();
+      final period = _period.rolledOver(_checked, now);
+      final result = _searching
+          ? await ApiClient.loadReceipts(from: DateTime(2000), to: DateTime(now.year, now.month, now.day + 1))
+          : await ApiClient.loadReceipts(from: period.start, to: period.end);
       if (mounted && id == _requestId) {
         setState(() {
+          _period = period; // with its receipts, so a failed reload never relabels an old list
+          _checked = now;
           _receipts = result.receipts;
+          // A remembered filter with nothing left in it goes back to All.
+          if (_category != null && !result.receipts.any((r) => r.category == _category)) _category = null;
           _offline  = result.offline;
           _savedAt  = result.savedAt;
           _loading  = false;
@@ -93,7 +114,7 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
   }
 
   void _setPeriod(Period p) {
-    setState(() => _period = p);
+    setState(() { _period = p; _checked = DateTime.now(); });
     _load();
   }
 
@@ -137,9 +158,25 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
     if (range != null) _setPeriod(Period.custom(range.start, range.end));
   }
 
-  List<Receipt> get _shown => _category == null
-      ? _receipts
-      : _receipts.where((r) => r.category == _category).toList();
+  void _toggleSearch() {
+    _search.clear();
+    setState(() {
+      _searching = !_searching;
+      _category = null;
+      _receipts = [];
+    });
+    _load();
+  }
+
+  /// What the list is built from: every loaded receipt, or only those matching the search text.
+  List<Receipt> get _base => _searching ? _receipts.where((r) => matchesReceipt(r, _search.text)).toList() : _receipts;
+
+  List<Receipt> get _shown {
+    final base = _base;
+    return _category == null || !base.any((r) => r.category == _category)
+        ? base
+        : base.where((r) => r.category == _category).toList();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -163,7 +200,7 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
                 SliverToBoxAdapter(child: _buildLoading(nx))
               else if (_error != null)
                 SliverToBoxAdapter(child: _buildError(nx))
-              else if (_receipts.isEmpty)
+              else if (_base.isEmpty)
                 SliverToBoxAdapter(child: _buildEmpty(nx))
               else
                 ..._buildContent(nx),
@@ -197,9 +234,28 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
           Row(
             children: [
               Expanded(
-                child: Text(l.archiveTitle,
-                  style: NxType.display(40, color: nx.text, letterSpacing: -1.8)),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(l.archiveTitle,
+                    style: NxType.display(40, color: nx.text, letterSpacing: -1.8)),
+                ),
               ),
+              Tooltip(
+                message: _searching ? l.archiveSearchClose : l.archiveSearchHint,
+                child: Pressable(
+                  key: const ValueKey('archive-search-toggle'),
+                  onTap: _toggleSearch,
+                  child: Container(
+                    width: 44, height: 44,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: nx.line, width: 2)),
+                    child: Icon(_searching ? Icons.close_rounded : Icons.search_rounded, color: nx.text, size: 22),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
               Tooltip(
                 message: l.addReceipt,
                 child: Pressable(
@@ -214,7 +270,7 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               Tooltip(
                 message: l.refresh,
                 child: Pressable(
@@ -232,6 +288,18 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
           ),
           const SizedBox(height: 14),
 
+          if (_searching) ...[
+            TextField(
+              controller: _search,
+              autofocus: true,
+              autocorrect: false,
+              textInputAction: TextInputAction.search,
+              style: NxType.body(15, color: nx.text),
+              decoration: nxInput(nx, hint: l.archiveSearchHint),
+              onChanged: (_) => setState(() {}),
+            ),
+            const SizedBox(height: 8),
+          ] else ...[
           // Navigator: ‹ label ›   (custom: tap the label to change the range)
           Container(
             height: 48,
@@ -303,8 +371,16 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
             }).toList(),
           ),
           const SizedBox(height: 14),
+          ],
           if (!_loading && _error == null && _offline) ...[
             OfflineBanner(savedAt: _savedAt),
+            const SizedBox(height: 12),
+          ],
+          if (_limited && !_loading && _error == null) ...[
+            Semantics(
+              liveRegion: true,
+              child: Text(l.archiveSearchLimit, style: NxType.body(12.5, color: nx.muted)),
+            ),
             const SizedBox(height: 12),
           ],
         ],
@@ -360,7 +436,19 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
 
   // ── Empty state ────────────────────────────────────────────────────────────
 
-  Widget _buildEmpty(Nx nx) => Padding(
+  Widget _buildEmpty(Nx nx) => _searching ? Padding(
+    padding: const EdgeInsets.fromLTRB(32, 40, 32, 32),
+    child: Semantics(
+      liveRegion: true,
+      child: Column(
+        children: [
+          NxIconTile(icon: Icons.search_off_rounded, color: AppColors.lime, size: 64, tilt: -6),
+          const SizedBox(height: 18),
+          Text(context.l10n.archiveSearchNone, style: NxType.display(20, color: nx.text)),
+        ],
+      ),
+    ),
+  ) : Padding(
     padding: const EdgeInsets.fromLTRB(32, 40, 32, 32),
     child: Column(
       children: [
@@ -390,9 +478,11 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
 
   List<Widget> _buildContent(Nx nx) {
     final l      = context.l10n;
-    final totals = Receipt.totalsByCategory(_receipts);
-    final total  = _receipts.fold<double>(0, (s, r) => s + r.spent);
+    final base   = _base;
+    final totals = Receipt.totalsByCategory(base);
+    final total  = base.fold<double>(0, (s, r) => s + r.spent);
     final shown  = _shown;
+    final cat    = _category != null && totals.containsKey(_category) ? _category : null;
 
     // Group the shown receipts by day, newest first (the API order).
     final groups = <DateTime, List<Receipt>>{};
@@ -402,7 +492,7 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
     }
 
     return [
-      SliverToBoxAdapter(
+      if (!_searching) SliverToBoxAdapter(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
           child: Column(
@@ -472,8 +562,8 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 20),
             children: [
               NxChip(
-                label: l.allCount(_receipts.length),
-                filled: _category == null,
+                label: l.allCount(base.length),
+                filled: cat == null,
                 fill: nx.dark ? AppColors.lime : AppColors.ink,
                 height: 46,
                 onTap: () => setState(() => _category = null)),
@@ -481,7 +571,7 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
                 const SizedBox(width: 8),
                 NxChip(
                   label: context.asSent(categoryLabel(l, c)),
-                  filled: _category == c,
+                  filled: cat == c,
                   fill: nx.dark ? AppColors.lime : AppColors.ink,
                   height: 46,
                   onTap: () => setState(() => _category = c)),

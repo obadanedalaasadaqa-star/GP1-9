@@ -11,6 +11,8 @@ import '../core/l10n.dart';
 import '../core/money.dart';
 import '../core/realtime_service.dart';
 import '../core/receipt_model.dart';
+import '../core/stats_model.dart';
+import '../core/trends.dart';
 import '../widgets/add_receipt_sheet.dart';
 import '../widgets/insight_card.dart';
 import '../widgets/offline_banner.dart';
@@ -24,15 +26,20 @@ import 'verify_email_screen.dart';
 class DashboardScreen extends StatefulWidget {
   /// Opens the Archive tab ("All receipts"); null hides the link.
   final VoidCallback? onOpenArchive;
-  const DashboardScreen({super.key, this.onOpenArchive});
+
+  /// Opens the Profile tab (the initials circle); null makes the circle plain.
+  final VoidCallback? onOpenProfile;
+  const DashboardScreen({super.key, this.onOpenArchive, this.onOpenProfile});
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
-  List<Receipt> _receipts = [];
+  List<Receipt>? _receipts; // null = never loaded (no error hidden as an empty list)
+  SpendingStats? _stats; // the month total, count and last month come from here (same as Trends)
   bool _loading = true;
-  bool _offline = false; // showing receipts saved on the phone
+  bool _receiptsOffline = false; // showing receipts saved on the phone
+  bool _statsOffline = false;
   DateTime? _savedAt;
   ValueListenable<int>? _refreshTick; // live receipts / reconnect / resume
   int _requestId = 0; // ignores responses older than the latest load
@@ -59,21 +66,33 @@ class _DashboardScreenState extends State<DashboardScreen> {
     super.dispose();
   }
 
+  /// Two requests, kept apart: a failed one keeps what is on screen (never a made-up 0.00).
+  /// Stats use the default 6 months like Trends: OfflineCache has one slot for them.
   Future<void> _load() async {
     final id = ++_requestId;
-    try {
-      final result = await ApiClient.loadReceipts();
-      if (mounted && id == _requestId) {
-        setState(() {
-          _receipts = result.receipts;
-          _offline = result.offline;
-          _savedAt = result.savedAt;
-          _loading = false;
-        });
+    final receipts = ApiClient.loadReceipts().then<ReceiptsResult?>((v) => v, onError: (_) => null);
+    final stats = ApiClient.loadStats(monthBounds(DateTime.now())).then<StatsResult?>((v) => v, onError: (_) => null);
+    final r = await receipts;
+    final st = await stats;
+    if (!mounted || id != _requestId) return;
+    setState(() {
+      if (r != null) {
+        _receipts = r.receipts;
+        _receiptsOffline = r.offline;
+        _savedAt = r.savedAt;
       }
-    } catch (_) {
-      if (mounted && id == _requestId) setState(() => _loading = false);
-    }
+      if (st != null) {
+        _stats = st.stats;
+        _statsOffline = st.offline;
+        _savedAt ??= st.savedAt;
+      }
+      _loading = false;
+    });
+  }
+
+  void _retry() {
+    setState(() => _loading = true);
+    _load();
   }
 
   // Pull to refresh: the receipts and the AI teaser. Not from _load, which is
@@ -83,36 +102,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _insightKey.currentState?.reload() ?? Future<void>.value(),
   ]);
 
-  // Month totals
-  double get _monthTotal {
+  /// This month's stats, or null when unknown. A saved copy from an earlier month is never
+  /// labelled with this month (checked at build time, so a tab left open over midnight is safe).
+  PeriodStats? get _month {
+    final cur = _stats?.current;
     final now = DateTime.now();
-    return _receipts
-        .where((r) => r.date.year == now.year && r.date.month == now.month)
-        .fold(0.0, (sum, r) => sum + r.spent);
+    if (cur == null || cur.from.year != now.year || cur.from.month != now.month) return null;
+    return cur;
   }
 
-  int get _monthCount {
-    final now = DateTime.now();
-    return _receipts
-        .where((r) => r.date.year == now.year && r.date.month == now.month)
-        .length;
-  }
-
-  double _totalFor(int year, int month) => _receipts
-      .where((r) => r.date.year == year && r.date.month == month)
-      .fold(0.0, (sum, r) => sum + r.spent);
-
-  /// Last month's total, for the "x% less than October" chip.
-  double get _lastMonthTotal {
-    final now = DateTime.now();
-    final last = DateTime(now.year, now.month - 1);
-    return _totalFor(last.year, last.month);
-  }
+  List<Receipt> get _all => _receipts ?? const [];
 
   /// Points from receipts in the last 7 days, for the stamp on the card.
   int get _pointsThisWeek {
     final since = DateTime.now().subtract(const Duration(days: 7));
-    return _receipts
+    return _all
         .where((r) => r.date.isAfter(since))
         .fold(0, (sum, r) => sum + r.pointsEarned);
   }
@@ -120,7 +124,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // Today's receipts
   List<Receipt> get _todayReceipts {
     final now = DateTime.now();
-    return _receipts
+    return _all
         .where(
           (r) =>
               r.date.year == now.year &&
@@ -133,7 +137,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // Recent activity (up to 5, excluding today)
   List<Receipt> get _recentReceipts {
     final now = DateTime.now();
-    return _receipts
+    return _all
         .where(
           (r) =>
               !(r.date.year == now.year &&
@@ -160,8 +164,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final initials =
         (user.firstName.isNotEmpty ? user.firstName[0] : '') +
         (user.lastName.isNotEmpty ? user.lastName[0] : '');
-    final last = _lastMonthTotal;
-    final change = last > 0 ? (_monthTotal - last) / last * 100 : null;
+    final month = _month;
+    final last = _stats?.previous?.total ?? 0;
+    final change = month != null && last > 0 ? (month.total - last) / last * 100 : null;
+    final offline = (_receipts != null && _receiptsOffline) || (_stats != null && _statsOffline);
+    final failed = !_loading && (_receipts == null || month == null);
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
@@ -201,7 +208,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (_offline) ...[
+                      if (offline) ...[
                         OfflineBanner(savedAt: _savedAt),
                         const SizedBox(height: 16),
                       ],
@@ -234,24 +241,32 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               ],
                             ),
                           ),
-                          Container(
-                            width: 44,
-                            height: 44,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: AppColors.lime,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: AppColors.ink,
-                                width: 2,
-                              ),
-                            ),
-                            child: Text(
-                              initials.toUpperCase(),
-                              style: NxType.display(
-                                16,
-                                color: AppColors.ink,
-                                letterSpacing: 0,
+                          Semantics(
+                            button: widget.onOpenProfile != null,
+                            label: l.navProfile,
+                            excludeSemantics: true,
+                            child: Pressable(
+                              onTap: widget.onOpenProfile,
+                              child: Container(
+                                width: 44,
+                                height: 44,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: AppColors.lime,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: AppColors.ink,
+                                    width: 2,
+                                  ),
+                                ),
+                                child: Text(
+                                  initials.toUpperCase(),
+                                  style: NxType.display(
+                                    16,
+                                    color: AppColors.ink,
+                                    letterSpacing: 0,
+                                  ),
+                                ),
                               ),
                             ),
                           ),
@@ -276,11 +291,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               fit: BoxFit.scaleDown,
                               alignment: AlignmentDirectional.centerStart,
                               child: Text.rich(
-                                semanticsLabel: fmt.amountSemantics(_monthTotal),
+                                semanticsLabel: month == null
+                                    ? l.couldNotLoadReceipts
+                                    : fmt.amountSemantics(month.total),
                                 TextSpan(
                                   children: [
                                     TextSpan(
-                                      text: formatJd(_monthTotal),
+                                      // Unknown total: a dash, never 0.00.
+                                      text: month == null ? '—' : formatJd(month.total),
                                       style: NxType.display(
                                         78,
                                         color: nx.dark
@@ -291,17 +309,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                         latin: true,
                                       ),
                                     ),
-                                    TextSpan(
-                                      text: l.unitSuffix,
-                                      style: NxType.display(
-                                        26,
-                                        color: nx.dark
-                                            ? Colors.white
-                                            : AppColors.lime,
-                                        weight: FontWeight.w700,
-                                        letterSpacing: 0,
+                                    if (month != null)
+                                      TextSpan(
+                                        text: l.unitSuffix,
+                                        style: NxType.display(
+                                          26,
+                                          color: nx.dark
+                                              ? Colors.white
+                                              : AppColors.lime,
+                                          weight: FontWeight.w700,
+                                          letterSpacing: 0,
+                                        ),
                                       ),
-                                    ),
                                   ],
                                 ),
                               ),
@@ -324,11 +343,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                       ? l.heroLessThan(change.abs().round(), lastMonthLong)
                                       : l.heroMoreThan(change.abs().round(), lastMonthLong),
                             ),
-                          if (!_loading)
+                          if (!_loading && month != null)
                             _HeroChip(
-                              text: _monthCount == 0
+                              text: month.count == 0
                                   ? l.noReceiptsThisMonth
-                                  : l.receiptsCount(_monthCount),
+                                  : l.receiptsCount(month.count),
                             ),
                         ],
                       ),
@@ -355,6 +374,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      if (failed) ...[
+                        _LoadError(onRetry: _retry),
+                        const SizedBox(height: 18),
+                      ],
                       if (!user.emailVerified) ...[
                         NxCard(
                           color: AppColors.amber,
@@ -403,22 +426,24 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         const SizedBox(height: 18),
                       ],
 
-                      _SectionHead(
-                        title: l.today,
-                        action: widget.onOpenArchive == null
-                            ? null
-                            : l.allReceipts,
-                        onAction: widget.onOpenArchive,
-                      ),
-                      const SizedBox(height: 12),
-                      if (_loading)
-                        _buildMiniLoader(nx)
-                      else if (_todayReceipts.isEmpty)
-                        _buildEmpty(nx, l.noReceiptsToday)
-                      else
-                        ..._todayReceipts.map(
-                          (r) => _CompactReceiptTile(receipt: r, today: true),
+                      if (_receipts != null || _loading) ...[
+                        _SectionHead(
+                          title: l.today,
+                          action: widget.onOpenArchive == null
+                              ? null
+                              : l.allReceipts,
+                          onAction: widget.onOpenArchive,
                         ),
+                        const SizedBox(height: 12),
+                        if (_loading)
+                          _buildMiniLoader(nx)
+                        else if (_todayReceipts.isEmpty)
+                          _buildEmpty(nx, l.noReceiptsToday)
+                        else
+                          ..._todayReceipts.map(
+                            (r) => _CompactReceiptTile(receipt: r, today: true),
+                          ),
+                      ],
 
                       // Shown while loading and offline too (the sheet explains).
                       const SizedBox(height: 6),
@@ -426,7 +451,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         width: double.infinity,
                         child: OutlinedButton.icon(
                           key: const ValueKey('add-receipt'),
-                          onPressed: () => AddReceiptSheet.open(context, offline: _offline),
+                          onPressed: () => AddReceiptSheet.open(context, offline: _receiptsOffline),
                           style: NxButtonStyle.outline(nx),
                           icon: const Icon(Icons.add_rounded, size: 20),
                           label: Text(l.addReceipt),
@@ -440,16 +465,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ),
                       const SizedBox(height: 24),
 
-                      _SectionHead(title: l.recentActivity),
-                      const SizedBox(height: 12),
-                      if (_loading)
-                        _buildMiniLoader(nx)
-                      else if (_recentReceipts.isEmpty)
-                        _buildEmpty(nx, l.noRecentActivity)
-                      else
-                        ..._recentReceipts.map(
-                          (r) => _CompactReceiptTile(receipt: r),
-                        ),
+                      if (_receipts != null || _loading) ...[
+                        _SectionHead(title: l.recentActivity),
+                        const SizedBox(height: 12),
+                        if (_loading)
+                          _buildMiniLoader(nx)
+                        else if (_recentReceipts.isEmpty)
+                          _buildEmpty(nx, l.noRecentActivity)
+                        else
+                          ..._recentReceipts.map(
+                            (r) => _CompactReceiptTile(receipt: r),
+                          ),
+                      ],
                     ],
                   ),
                 ),
@@ -497,6 +524,52 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ),
     ),
   );
+}
+
+// ── Load error ───────────────────────────────────────────────────────────────
+
+class _LoadError extends StatelessWidget {
+  final VoidCallback onRetry;
+  const _LoadError({required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    final nx = Nx.of(context);
+    final l = context.l10n;
+    return Semantics(
+      liveRegion: true,
+      child: NxCard(
+        shadow: 0,
+        color: nx.card,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.wifi_off_rounded, size: 26, color: nx.danger),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    l.couldNotLoadReceipts,
+                    style: NxType.display(16, weight: FontWeight.w700, color: nx.text),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: onRetry,
+                style: NxButtonStyle.solid(nx, height: 48),
+                child: Text(l.retry),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 // ── Hero chip ────────────────────────────────────────────────────────────────
@@ -553,7 +626,8 @@ class _LoyaltyCard extends StatelessWidget {
     final nx = Nx.of(context);
     final fg = nx.dark ? Colors.white : AppColors.ink;
     final l = context.l10n;
-    final chevron = nx.dark ? AppColors.cobaltSoft : AppColors.textMutedLight;
+    final muted = nx.dark ? AppColors.cobaltSoft : AppColors.textMutedLight;
+    final chevron = muted;
     return Semantics(
       button: true,
       hint: l.loyaltyCardHint,
@@ -575,10 +649,8 @@ class _LoyaltyCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    l.loyaltyCard,
-                    style: NxType.label(
-                      nx.dark ? AppColors.cobaltSoft : AppColors.textMutedLight,
-                    ),
+                    l.lifetimePoints.toUpperCase(),
+                    style: NxType.label(muted),
                   ),
                   const SizedBox(height: 2),
                   Text.rich(
@@ -600,6 +672,8 @@ class _LoyaltyCard extends StatelessWidget {
                       ],
                     ),
                   ),
+                  const SizedBox(height: 2),
+                  Text(l.lifetimePointsNote, style: NxType.body(12.5, color: muted)),
                 ],
               ),
             ),
@@ -683,7 +757,8 @@ class _CompactReceiptTile extends StatelessWidget {
     final meta = [
       when,
       if (n > 0) l.itemsCount(n),
-      if (receipt.pointsEarned > 0) l.pointsShort(receipt.pointsEarned, context.ltr('+${receipt.pointsEarned}')),
+      if ((receipt.storePoints?.earned ?? 0) > 0)
+        l.pointsShort(receipt.storePoints!.earned, context.ltr('+${receipt.storePoints!.earned}')),
     ].join(' · ');
 
     final tile = Padding(
@@ -732,14 +807,14 @@ class _CompactReceiptTile extends StatelessWidget {
                       RefundTag(color: nx.text, full: receipt.fullyRefunded),
                       const SizedBox(height: 4),
                       Text(meta,
-                          maxLines: 1,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: NxType.mono(12, color: nx.muted)),
                     ])
                   else
                     Text(
                       meta,
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: NxType.mono(12, color: nx.muted),
                     ),

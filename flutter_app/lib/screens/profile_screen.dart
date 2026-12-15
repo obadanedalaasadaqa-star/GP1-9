@@ -25,27 +25,37 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
+  /// Cancel / confirm dialog for both sign-out buttons; true only when confirmed.
+  Future<bool?> _confirm(String title, String body, Key confirmKey) => showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: Text(title),
+      content: Text(body),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(false),
+          child: Text(context.l10n.cancel)),
+        TextButton(
+          key: confirmKey,
+          onPressed: () => Navigator.of(dialogContext).pop(true),
+          child: Text(context.l10n.signOutShort,
+            style: NxType.body(14, weight: FontWeight.w700, color: Nx.of(context).danger))),
+      ],
+    ),
+  );
+
+  Future<void> _signOut() async {
+    final l = context.l10n;
+    final ok = await _confirm(l.signOutConfirmTitle, l.signOutConfirmBody, const ValueKey('logout-confirm'));
+    if (ok == true && mounted) await context.read<AuthProvider>().logout();
+  }
+
   // Ends every session on the server, this one too, then logs out here. The
   // live connection is stopped first, so the server dropping it can't show
   // "session expired". No context is used after the first await.
   Future<void> _logoutAll() async {
     final l = context.l10n;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(l.logoutAllTitle),
-        content: Text(l.logoutAllBody),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: Text(l.cancel)),
-          TextButton(
-            key: const ValueKey('logout-all-confirm'),
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: Text(l.signOutShort, style: const TextStyle(color: AppColors.alert))),
-        ],
-      ),
-    );
+    final ok = await _confirm(l.logoutAllTitle, l.logoutAllBody, const ValueKey('logout-all-confirm'));
     if (ok != true || !mounted) return;
     final auth = context.read<AuthProvider>();
     final realtime = context.read<RealtimeService?>();
@@ -183,17 +193,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       DashedRule(color: Colors.white.withValues(alpha: 0.8),
                         thickness: 1.5),
                       const SizedBox(height: 10),
+                      // The serial is an LTR island (read out to a cashier).
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Text(user.serialNumber,
+                          key: const ValueKey('member-serial'),
+                          textDirection: TextDirection.ltr,
+                          style: NxType.mono(13, color: Colors.white,
+                            weight: FontWeight.w500, latin: true)),
+                      ),
+                      const SizedBox(height: 8),
+                      // Own row: the label doesn't fit beside the serial at 320 wide.
                       Row(
                         children: [
-                          // The serial is an LTR island (read out to a cashier).
                           Expanded(
-                            child: Align(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
                               alignment: AlignmentDirectional.centerStart,
-                              child: Text(user.serialNumber,
-                                key: const ValueKey('member-serial'),
-                                textDirection: TextDirection.ltr,
-                                style: NxType.mono(13, color: Colors.white,
-                                  weight: FontWeight.w500, latin: true)),
+                              child: Text(l.lifetimePoints.toUpperCase(),
+                                style: NxType.label(AppColors.cobaltSoft)),
                             ),
                           ),
                           Text(l.pointsShort(user.loyaltyPoints, formatPoints(user.loyaltyPoints)),
@@ -207,30 +225,42 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
               const SizedBox(height: 22),
 
-              // Appearance card (theme toggle)
+              // Appearance card (theme choice)
               _card(
                 surface: surface, border: border,
                 children: [
                   _sectionTitle(l.appearance, textMuted),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(l.darkMode,
-                            style: NxType.body(15, weight: FontWeight.w700,
-                              color: textPrimary)),
-                          const SizedBox(height: 2),
-                          Text(isDark ? l.darkModeOn : l.darkModeOff,
-                            style: NxType.body(12.5, color: textMuted)),
-                        ],
-                      ),
-                      Switch(
-                        value: isDark,
-                        onChanged: (_) => theme.toggle(),
-                      ),
-                    ],
+                  Semantics(
+                    container: true,
+                    label: l.appearance,
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final (mode, label) in [
+                          (ThemeMode.light, l.themeLight),
+                          (ThemeMode.dark, l.themeDark),
+                          (ThemeMode.system, l.themeSystem),
+                        ])
+                          Semantics(
+                            button: true,
+                            inMutuallyExclusiveGroup: true,
+                            checked: theme.mode == mode,
+                            label: label,
+                            excludeSemantics: true,
+                            child: IntrinsicWidth(
+                              child: NxChip(
+                                key: ValueKey('theme-${mode.name}'),
+                                label: label,
+                                height: 44,
+                                filled: theme.mode == mode,
+                                fill: nx.dark ? AppColors.lime : AppColors.ink,
+                                onTap: () => theme.setMode(mode),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 10),
                   const NxRowDivider(),
@@ -284,7 +314,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton(
-                  onPressed: () => context.read<AuthProvider>().logout(),
+                  onPressed: _signOut,
                   style: NxButtonStyle.outline(nx, color: nx.danger),
                   child: Text(l.signOut),
                 ),
@@ -319,15 +349,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(context.l10n.emailStatus, style: NxType.body(14.5,
-            weight: FontWeight.w700, color: Nx.of(context).text)),
-          verified
+          Flexible(child: Text(context.l10n.emailStatus, style: NxType.body(14.5,
+            weight: FontWeight.w700, color: Nx.of(context).text))),
+          const SizedBox(width: 8),
+          Flexible(child: verified
               ? _chip(Icons.check_rounded, context.l10n.verified, AppColors.teal)
               : GestureDetector(
                   onTap: () => VerifyEmailScreen.open(context),
                   child: _chip(Icons.error_outline_rounded,
                     context.l10n.notVerifiedVerify, AppColors.amber),
-                ),
+                )),
         ],
       ),
     ),
@@ -343,8 +374,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     child: Row(mainAxisSize: MainAxisSize.min, children: [
       Icon(icon, size: 14, color: AppColors.ink),
       const SizedBox(width: 5),
-      Text(label, style: NxType.body(12.5,
-        weight: FontWeight.w700, color: AppColors.ink)),
+      Flexible(child: Text(label, style: NxType.body(12.5,
+        weight: FontWeight.w700, color: AppColors.ink))),
     ]),
   );
 

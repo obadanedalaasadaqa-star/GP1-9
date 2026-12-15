@@ -7,7 +7,7 @@ import 'package:share_plus/share_plus.dart';
 
 import 'ai_models.dart';
 
-/// The report PDF as a file for the iOS share sheet (Save to Files, AirDrop,
+/// The report PDF (and the receipt picture, extra 1) as a file for the iOS share sheet (Save to Files, AirDrop,
 /// Mail). The file lives only in the temporary directory, under a fixed
 /// name with no name, email or serial in it, and is deleted as soon as the
 /// sheet closes or fails. Leftovers (the app was killed while the sheet was
@@ -26,7 +26,7 @@ class ReportPdfFile {
       (params) => SharePlus.instance.share(params);
 
   static final _iso = RegExp(r'^\d{4}-\d{2}-\d{2}$');
-  static final _ours = RegExp(r'^Nexus-report-[A-Za-z0-9-]*\.pdf$');
+  static final _ours = RegExp(r'^Nexus-(report-[A-Za-z0-9-]*\.pdf|receipt-[0-9-]*\.png)$');
 
   /// `Nexus-report-<from>-to-<to>.pdf` (one day: `Nexus-report-<day>.pdf`),
   /// the same name the server gives the email attachment. ASCII only.
@@ -43,14 +43,15 @@ class ReportPdfFile {
   /// Writes [bytes] as [name], opens the share sheet and deletes the file
   /// afterwards, whether the sheet was used, cancelled or failed.
   /// [origin]: the button's rect, where the sheet points on an iPad.
-  static Future<void> share(Uint8List bytes, String name, {Rect? origin}) async {
+  static Future<void> share(Uint8List bytes, String name,
+      {Rect? origin, String mimeType = 'application/pdf'}) async {
     await sweep();
     final dir = await tempDir();
     final file = File('${dir.path}/$name');
     try {
       await file.writeAsBytes(bytes, flush: true);
       await shareSheet(ShareParams(
-        files: [XFile(file.path, mimeType: 'application/pdf', name: name)],
+        files: [XFile(file.path, mimeType: mimeType, name: name)],
         sharePositionOrigin: origin,
       ));
     } finally {
@@ -58,7 +59,7 @@ class ReportPdfFile {
     }
   }
 
-  /// Deletes every `Nexus-report-*.pdf` left in the temporary directory.
+  /// Deletes every `Nexus-report-*.pdf` and `Nexus-receipt-*.png` left in the temporary directory.
   /// Never throws.
   static Future<void> sweep() async {
     try {

@@ -41,7 +41,7 @@ void main() {
       id: 'f2', storeName: 'A\u2069\u202Eevil', category: 'Food', totalAmount: 52.4,
       items: const ['Tea'], date: DateTime(2026, 11, 20, 10, 0), pointsEarned: 52);
     await pumpScreen(tester, Scaffold(body: SingleChildScrollView(child: NewReceiptSheet(
-        receipt: hostile, pointsEarned: 52, onViewArchive: () {}, onDone: () {}))));
+        receipt: hostile, onViewArchive: () {}, onDone: () {}))));
     // The name is isolated with its own controls stripped.
     expect(find.text('\u2068Aevil\u2069'), findsOneWidget);
     // The amount is its own Text, exactly «52.40 د.أ» (no-break space), with

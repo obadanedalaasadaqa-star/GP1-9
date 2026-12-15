@@ -86,4 +86,26 @@ void main() {
     ReportPdfFile.tempDir = () async => throw const FileSystemException('none');
     await ReportPdfFile.sweep();
   });
+
+  test('a receipt picture: shared as a PNG, deleted after share, cancel and failure; sweep removes a leftover and keeps neighbours (S127)', () async {
+    final png = Uint8List.fromList([0x89, 0x50, 0x4E, 0x47]);
+    await ReportPdfFile.share(png, 'Nexus-receipt-2026-12-14.png', mimeType: 'image/png');
+    expect(shared.single.files!.single.mimeType, 'image/png');
+    expect(seenOnDisk, [true]);
+    expect(dir.listSync(), isEmpty);
+
+    ReportPdfFile.shareSheet = (params) async => throw StateError('sheet failed');
+    await expectLater(ReportPdfFile.share(png, 'Nexus-receipt-2026-12-14.png', mimeType: 'image/png'), throwsStateError);
+    expect(dir.listSync(), isEmpty);
+    ReportPdfFile.shareSheet = (params) async => const ShareResult('', ShareResultStatus.dismissed);
+    await ReportPdfFile.share(png, 'Nexus-receipt-2026-12-14.png', mimeType: 'image/png');
+    expect(dir.listSync(), isEmpty);
+
+    File('${dir.path}/Nexus-receipt-2026-01-01.png').writeAsStringSync('old');
+    File('${dir.path}/Nexus-receipt-x.png.bak').writeAsStringSync('keep');
+    File('${dir.path}/Nexus-receipt-Tea.png').writeAsStringSync('keep'); // a name with letters is never ours
+    await ReportPdfFile.sweep();
+    final left = dir.listSync().map((e) => e.path.split('/').last).toList()..sort();
+    expect(left, ['Nexus-receipt-Tea.png', 'Nexus-receipt-x.png.bak']);
+  });
 }

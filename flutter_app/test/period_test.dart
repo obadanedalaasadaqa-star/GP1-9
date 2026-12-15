@@ -5,6 +5,29 @@ void main() {
   // Saturday 7 Nov 2026, mid-afternoon
   final now = DateTime(2026, 11, 7, 15, 30);
 
+  group('Period.rolledOver', () {
+    final dec = DateTime(2026, 12, 28, 10);
+    final jan = DateTime(2026, 1, 1, 0, 5).copyWith(year: 2027);
+    test('the latest month rolls over when the month turns', () {
+      final p = Period.containing(PeriodType.month, dec).rolledOver(dec, jan);
+      expect(p.start, DateTime(2027, 1));
+    });
+    test('the latest day and year roll over too', () {
+      expect(Period.containing(PeriodType.day, dec).rolledOver(dec, DateTime(2026, 12, 29)).start, DateTime(2026, 12, 29));
+      expect(Period.containing(PeriodType.year, dec).rolledOver(dec, jan).start, DateTime(2027));
+    });
+    test('an older month the user went back to stays', () {
+      final old = Period.containing(PeriodType.month, DateTime(2026, 10, 5));
+      expect(identical(old.rolledOver(dec, jan), old), isTrue);
+    });
+    test('a custom range and the same month stay', () {
+      final c = Period.custom(DateTime(2026, 12, 1), DateTime(2026, 12, 20));
+      expect(identical(c.rolledOver(dec, jan), c), isTrue);
+      final m = Period.containing(PeriodType.month, dec);
+      expect(identical(m.rolledOver(dec, DateTime(2026, 12, 31)), m), isTrue);
+    });
+  });
+
   group('Period.containing', () {
     test('day covers midnight to midnight', () {
       final p = Period.containing(PeriodType.day, now);

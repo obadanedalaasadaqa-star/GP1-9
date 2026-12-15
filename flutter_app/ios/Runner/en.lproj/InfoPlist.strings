@@ -4,3 +4,5 @@
 /* Receipt scan (Phase 13). */
 "NSCameraUsageDescription" = "Nexus uses the camera to scan a receipt you want to add. Nexus doesn't save the photo.";
 "NSPhotoLibraryUsageDescription" = "Nexus reads the receipt photo you choose to fill in a new receipt. Nexus doesn't save the photo.";
+/* Share a receipt picture (extra 1): add-only photo permission. */
+"NSPhotoLibraryAddUsageDescription" = "Nexus saves the receipt picture you choose to keep.";

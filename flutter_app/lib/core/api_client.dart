@@ -32,6 +32,10 @@ String get _kReportSlow => AppStrings.current.apiReportSlow;
 // The email may still arrive after a timeout, so don't invite a resend.
 String get _kEmailSlow => AppStrings.current.apiEmailSlow;
 
+/// The server's `take` for a receipts request with a range (routes/user.js). A reply this long
+/// may be cut off, so only the part it covers is complete.
+const kMaxRangedReceipts = 500;
+
 /// Receipts plus where they came from. [offline]: the server couldn't be
 /// reached, so these are the copies saved on the phone (from [savedAt]).
 typedef ReceiptsResult = ({List<Receipt> receipts, bool offline, DateTime? savedAt});
@@ -551,7 +555,12 @@ class ApiClient {
   /// our server (401, 400, ...) is still thrown, never hidden by the cache.
   static Future<ReceiptsResult> loadReceipts({DateTime? from, DateTime? to}) async {
     final r = await _loadOrCache(() => getReceipts(from: from, to: to),
-        (receipts, gen) => OfflineCache.saveReceipts(receipts, from: from, to: to, generation: gen),
+        (receipts, gen) {
+          // A full reply stops at its oldest receipt: older saved ones are not known to be gone.
+          final cut = receipts.length >= kMaxRangedReceipts && from != null && to != null;
+          final saveFrom = cut ? receipts.map((r) => r.date).reduce((a, b) => a.isBefore(b) ? a : b) : from;
+          return OfflineCache.saveReceipts(receipts, from: saveFrom, to: to, generation: gen);
+        },
         () => OfflineCache.loadReceipts(from: from, to: to), OfflineCache.savedAt);
     return (receipts: r.value, offline: r.offline, savedAt: r.savedAt);
   }

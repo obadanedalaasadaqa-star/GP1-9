@@ -12,7 +12,6 @@ import 'budget_alert.dart';
 /// Bottom sheet shown when a store sends the user a receipt (live, via the socket).
 class NewReceiptSheet extends StatefulWidget {
   final Receipt receipt;
-  final int pointsEarned;
   final VoidCallback onViewArchive;
   final VoidCallback onDone;
 
@@ -23,7 +22,6 @@ class NewReceiptSheet extends StatefulWidget {
   const NewReceiptSheet({
     super.key,
     required this.receipt,
-    required this.pointsEarned,
     required this.onViewArchive,
     required this.onDone,
     this.alerts,
@@ -61,8 +59,10 @@ class _NewReceiptSheetState extends State<NewReceiptSheet> {
     final catColor = CategoryColors.map[r.category] ?? AppColors.lime;
     final shown = r.items.take(NewReceiptSheet.maxItems).toList();
     final more = r.items.length - shown.length;
+    final earned = r.storePoints?.earned ?? 0;
 
-    return NxSheet(
+    return SingleChildScrollView( // scrolls when the sheet is taller than the screen (small phones, budget alerts)
+      child: NxSheet(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -153,6 +153,7 @@ class _NewReceiptSheetState extends State<NewReceiptSheet> {
                       ],
                     ),
                   ),
+                  if (earned > 0)
                   PositionedDirectional(
                     end: -6, bottom: 22,
                     child: Transform.rotate(
@@ -164,7 +165,7 @@ class _NewReceiptSheetState extends State<NewReceiptSheet> {
                           color: AppColors.lime,
                           borderRadius: BorderRadius.circular(20),
                           border: Border.all(color: ink, width: 2.5)),
-                        child: Text(l.pointsShort(widget.pointsEarned, context.ltr('+${widget.pointsEarned}')),
+                        child: Text(l.pointsShort(earned, context.ltr('+$earned')),
                           style: NxType.display(17, color: ink)),
                       ),
                     ),
@@ -173,6 +174,12 @@ class _NewReceiptSheetState extends State<NewReceiptSheet> {
               ),
             ),
           ),
+          if (r.storePoints != null) ...[
+            const SizedBox(height: 8),
+            Text(l.pointsBalanceNow(context.ltr('${r.storePoints!.balance}')),
+              textAlign: TextAlign.center,
+              style: NxType.mono(14, color: nx.text, weight: FontWeight.w500)),
+          ],
           const SizedBox(height: 16),
 
           // Budget alerts for this receipt
@@ -203,6 +210,6 @@ class _NewReceiptSheetState extends State<NewReceiptSheet> {
           ),
         ],
       ),
-    );
+    ));
   }
 }

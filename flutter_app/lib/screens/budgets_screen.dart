@@ -30,7 +30,8 @@ class BudgetsScreen extends StatefulWidget {
           ? const BudgetsScreen()
           : ChangeNotifierProvider<RealtimeService>.value(value: live, child: const BudgetsScreen()),
     );
-    return Navigator.of(context).push(route);
+    // Hidden tabs stay mounted, so tell them a budget may have changed.
+    return Navigator.of(context).push(route).whenComplete(() => live?.bumpRefresh());
   }
 
   @override

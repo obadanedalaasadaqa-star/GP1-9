@@ -74,7 +74,6 @@ mixin LiveSheets<T extends StatefulWidget> on State<T> {
     late final ModalBottomSheetRoute<void> route;
     route = sheetRoute((_) => NewReceiptSheet(
       receipt: e.receipt,
-      pointsEarned: e.pointsEarned,
       alerts: receiptAlerts,
       onViewArchive: () {
         closeSheet(route);

@@ -12,6 +12,7 @@ import 'package:nexus_app/core/app_lock.dart';
 import 'package:nexus_app/core/auth_provider.dart';
 import 'package:nexus_app/core/constants.dart';
 import 'package:nexus_app/core/design.dart';
+import 'package:nexus_app/core/locale_provider.dart';
 import 'package:nexus_app/core/realtime_service.dart';
 import 'package:nexus_app/core/receipt_model.dart';
 import 'package:nexus_app/core/secure_store.dart';
@@ -153,7 +154,7 @@ void main() {
   /// The real app, exactly as main() builds it: one AuthProvider, handed to
   /// AppLock (registered on the binding) and to buildNexusRoot. Face ID is on
   /// and the cold start unlocks through the sign-in tab's auto-prompt.
-  Future<void> openApp(WidgetTester tester, {bool faceId = true}) async {
+  Future<void> openApp(WidgetTester tester, {bool faceId = true, LocaleProvider? locale}) async {
     tester.view.physicalSize = const Size(440, 956);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -168,7 +169,7 @@ void main() {
       appLock = AppLock(auth: auth, now: () => wall, newStopwatch: FakeStopwatch.new);
       tester.binding.addObserver(appLock);
       addTearDown(() => tester.binding.removeObserver(appLock));
-      await tester.pumpWidget(buildNexusRoot(auth: auth, theme: ThemeProvider(), appLock: appLock));
+      await tester.pumpWidget(buildNexusRoot(auth: auth, theme: ThemeProvider(), appLock: appLock, locale: locale));
       await tester.pump(const Duration(seconds: 4)); // the splash
     });
     await frames(tester, 20);
@@ -634,5 +635,46 @@ void main() {
     expect(find.byType(BiometricOfferSheet), findsOneWidget);
     expect(find.text('Use Face ID next time?'), findsOneWidget);
   });
-}
 
+  group('S125 a locked app, with every tab open, asks for nothing', () {
+    testApp('language switch and live ticks while locked send no request', (tester) async {
+      final locale = LocaleProvider(initialCode: 'en');
+      await openApp(tester, locale: locale);
+      await run(() async => sockets.last.fire('connect')); // connected once, so the connect after the unlock is a reconnect (it reloads)
+      for (final tab in ['Archive', 'Trends', 'Profile', 'Home']) {
+        await run(() async => tester.tap(find.descendant(of: find.byType(NexusBottomNav), matching: find.text(tab))));
+        await frames(tester);
+      }
+      fakeStore.nextProtectedResult = ProtectedStatus.cancelled;
+      await away(tester, const Duration(minutes: 6));
+      expect(overlay, findsOneWidget);
+      final service = tester.element(find.byType(NexusBottomNav, skipOffstage: false)).read<RealtimeService?>();
+      requests.clear();
+      await run(() async => locale.setLanguage('ar', sync: false));
+      service?.bumpRefresh();
+      await frames(tester, 20);
+      expect(requests, isEmpty);
+      expect(overlay, findsOneWidget);
+      expect(auth.isLoggedIn, isTrue);
+
+      // Unlocking reloads the tabs: Home (no range), Archive (with a range) and the stats.
+      await run(() async => tester.tap(unlockButton));
+      await frames(tester, 10);
+      await run(() async => sockets.last.fire('connect'));
+      await frames(tester, 20);
+      final receipts = requests.where((r) => r.url.path.endsWith('/user/receipts')).toList();
+      expect(receipts.any((r) => !r.url.queryParameters.containsKey('from')), isTrue);
+      expect(receipts.any((r) => r.url.queryParameters.containsKey('from')), isTrue);
+      expect(requests.any((r) => r.url.path.endsWith('/user/stats')), isTrue);
+    });
+
+    testApp('the password link removes the shell', (tester) async {
+      await openApp(tester);
+      fakeStore.nextProtectedResult = ProtectedStatus.cancelled;
+      await away(tester, const Duration(minutes: 6));
+      await run(() async => tester.tap(passwordLink));
+      await frames(tester, 20);
+      expect(find.byType(NexusBottomNav, skipOffstage: false), findsNothing);
+    });
+  });
+}

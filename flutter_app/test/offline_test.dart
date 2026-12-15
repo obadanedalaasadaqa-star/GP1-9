@@ -130,4 +130,43 @@ void main() {
     expect(await OfflineCache.loadUser(), isNull);
     expect(await OfflineCache.loadReceipts(), isNull);
   });
+
+  // Extra 1: search asks for 2000 -> today and the server stops at 500.
+  test('a full 500-row reply keeps the older saved receipts; a shorter one still removes deleted ones', () async {
+    final base = DateTime.utc(2026, 11, 20);
+    final start = DateTime.utc(2000), end = DateTime.utc(2026, 12, 15);
+    final old = receipt('old', DateTime.utc(2025, 1, 5));
+    await OfflineCache.saveReceipts([old, receipt('gone', DateTime.utc(2026, 11, 25))], generation: OfflineCache.generation);
+    // 500 newest, none of them 'gone' (deleted on the server) and none as old as 'old'.
+    final full = [for (var i = 0; i < kMaxRangedReceipts; i++) receiptJson('n$i', base.subtract(Duration(hours: i)))];
+    await withHttp((_) async => http.Response(jsonEncode(full), 200), () => ApiClient.loadReceipts(from: start, to: end));
+    var saved = (await OfflineCache.loadReceipts(from: start, to: end))!.map((r) => r.id).toSet();
+    expect(saved, contains('old')); // not known to be gone: the reply stopped before it
+    expect(saved, isNot(contains('gone'))); // inside the part the reply covers, and not in it: removed
+    final short = [for (var i = 0; i < kMaxRangedReceipts - 1; i++) receiptJson('m$i', base.subtract(Duration(hours: i)))];
+    await withHttp((_) async => http.Response(jsonEncode(short), 200), () => ApiClient.loadReceipts(from: start, to: end));
+    saved = (await OfflineCache.loadReceipts(from: start, to: end))!.map((r) => r.id).toSet();
+    expect(saved, isNot(contains('old'))); // a complete reply is the full truth for the range
+    expect(saved, isNot(contains('gone')));
+  });
+
+  test('S122: what is saved holds no storePoints and no balance, also after removeReceipt; a wrong-shaped field still parses', () async {
+    final json = {
+      ...receiptJson('r1', nov3),
+      'storePoints': {'earned': 5, 'spent': 0, 'refunded': 0, 'balance': 140},
+    };
+    await withHttp((_) async => http.Response(jsonEncode([json, {...receiptJson('r2', oct5), 'storePoints': 'x'}]), 200),
+        () => ApiClient.loadReceipts());
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('nexus_cache_receipts')!;
+    expect(raw, isNot(contains('storePoints')));
+    expect(raw, isNot(contains('balance')));
+    await OfflineCache.removeReceipt('r2', generation: OfflineCache.generation);
+    final after = prefs.getString('nexus_cache_receipts')!;
+    expect(after, isNot(contains('storePoints')));
+    expect(after, isNot(contains('balance')));
+    expect(Receipt.fromJson(json).storePoints!.balance, 140);
+    expect(Receipt.fromJson({...receiptJson('r3', oct5), 'storePoints': 'x'}).storePoints, isNull);
+    expect(Receipt.fromJson({...receiptJson('r3', oct5), 'storePoints': {'earned': 'a'}}).storePoints, isNull);
+  });
 }

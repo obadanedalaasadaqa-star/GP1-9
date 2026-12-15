@@ -149,8 +149,6 @@ class _StoreCard extends StatelessWidget {
   final bool countUp;
   const _StoreCard({required this.card, required this.countUp});
 
-  static const _shown = 5;
-
   @override
   Widget build(BuildContext context) {
     final nx = Nx.of(context);
@@ -158,7 +156,6 @@ class _StoreCard extends StatelessWidget {
     final f = context.fmt;
     final tile = CategoryColors.of(card.category);
     final rewards = card.rewards;
-    final more = rewards.length - _shown;
     return Semantics(
       container: true,
       child: NxCard(
@@ -230,13 +227,9 @@ class _StoreCard extends StatelessWidget {
                   padding: const EdgeInsets.only(top: 8),
                   child: Text(l.pointsNoRewards, style: NxType.body(13, color: nx.muted)),
                 ),
-              for (var i = 0; i < rewards.length && i < _shown; i++) ...[
+              for (var i = 0; i < rewards.length; i++) ...[
                 if (i > 0) const NxRowDivider(),
                 _RewardRow(reward: rewards[i], points: card.points),
-              ],
-              if (more > 0) ...[
-                const SizedBox(height: 6),
-                Text(l.andMore(more), style: NxType.mono(12, color: nx.muted)),
               ],
             ],
           ],

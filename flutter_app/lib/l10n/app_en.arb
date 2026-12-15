@@ -488,7 +488,6 @@
   "noReceiptsToday": "No receipts today. Show your code at the till and they land here.",
   "recentActivity": "Recent activity",
   "noRecentActivity": "No recent activity",
-  "loyaltyCard": "LOYALTY CARD",
   "agoJustNow": "just now",
   "agoMinutes": "{n, plural, other{{n} min ago}}",
   "@agoMinutes": {
@@ -998,9 +997,6 @@
     }
   },
   "appearance": "APPEARANCE",
-  "darkMode": "Dark mode",
-  "darkModeOn": "On, ink theme",
-  "darkModeOff": "Off, paper theme",
   "language": "Language",
   "languageRowSemantics": "Language, {name}",
   "@languageRowSemantics": {
@@ -1015,7 +1011,7 @@
   "editNameEmail": "Edit name and email",
   "changePassword": "Change password",
   "googleOnlyLine": "You sign in with Google. Add a password to sign in with your email too.",
-  "signOut": "Sign Out",
+  "signOut": "Sign out",
   "signOutAllDevices": "Sign out of all devices",
   "emailStatus": "Email status",
   "verified": "Verified",
@@ -1512,5 +1508,63 @@
   "receiptRefunded": "Refunded",
   "receiptPartlyRefunded": "Partly refunded",
   "receiptRefundedLine": "Refunded",
-  "receiptYouPaid": "YOU PAID"
+  "receiptYouPaid": "YOU PAID",
+  "lifetimePoints": "Lifetime points",
+  "lifetimePointsNote": "Can't be spent. See your store points",
+  "storePointsEarned": "{n, plural, one{{signed} point at this store} other{{signed} points at this store}}",
+  "@storePointsEarned": {
+    "description": "Receipt points card: earned at this store. signed = +12 (shown LTR)",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      },
+      "signed": {
+        "type": "String"
+      }
+    }
+  },
+  "storePointsSpent": "{n, plural, one{{signed} point used} other{{signed} points used}}",
+  "@storePointsSpent": {
+    "description": "Receipt points card: points spent on a reward",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      },
+      "signed": {
+        "type": "String"
+      }
+    }
+  },
+  "storePointsRefund": "{n, plural, one{{signed} point after refund} other{{signed} points after refund}}",
+  "@storePointsRefund": {
+    "description": "Receipt points card: points taken back or returned by a refund. signed = −6 or +50",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      },
+      "signed": {
+        "type": "String"
+      }
+    }
+  },
+  "pointsBalanceNow": "Balance now: {balance}",
+  "@pointsBalanceNow": {
+    "description": "The shopper's balance at this store now",
+    "placeholders": {
+      "balance": {
+        "type": "String"
+      }
+    }
+  },
+  "signOutConfirmTitle": "Sign out?",
+  "signOutConfirmBody": "Your receipts stay in your account.",
+  "archiveSearchHint": "Search store, item or amount",
+  "archiveSearchClose": "Close search",
+  "archiveSearchNone": "No receipts match",
+  "archiveSearchLimit": "Searching your newest 500 receipts.",
+  "themeLight": "Light",
+  "themeDark": "Dark",
+  "themeSystem": "Match phone",
+  "shareReceipt": "Share receipt",
+  "shareReceiptFailed": "Couldn't make the picture. Try again."
 }

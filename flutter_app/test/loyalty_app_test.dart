@@ -263,6 +263,17 @@ void main() {
       expect(find.text('Needs 7 more points'), findsOneWidget);
     });
 
+    testWidgets('#10: a card with 8 rewards lists all 8, none hidden', (tester) async {
+      final rewards = [
+        for (var i = 1; i <= 8; i++) {'id': 'r$i', 'kind': 'credit', 'pointsCost': 10 * i, 'valueFils': 1000 * i, 'itemName': null},
+      ];
+      await open(tester, () async => json({'cards': [cardJson(points: 5, rewards: rewards)]}, 200));
+      await tester.scrollUntilVisible(find.text('8.00 JD off'), 200, scrollable: find.byType(Scrollable).first);
+      for (var i = 1; i <= 8; i++) {
+        expect(find.text('$i.00 JD off', skipOffstage: false), findsOneWidget);
+      }
+    });
+
     testWidgets('an inactive store shows the note instead of rewards', (tester) async {
       await open(tester, () async => json({'cards': [cardJson(active: false)]}, 200));
       expect(find.text(enStrings.pointsStoreOff), findsOneWidget);
@@ -341,7 +352,7 @@ void main() {
       await harness.pumpScreen(tester, lang: 'en', const DashboardScreen(), size: const Size(440, 956));
       handler = (req) => req.url.path.endsWith('/user/loyalty') ? Future.value(json({'cards': [cardJson()]}, 200)) : fakeServer(req);
       await act(() async {
-        await tester.tap(find.text(enStrings.loyaltyCard));
+        await tester.tap(find.text(enStrings.lifetimePoints.toUpperCase()));
         await tester.pumpAndSettle();
       });
       expect(find.byType(PointsCardsScreen), findsOneWidget);
@@ -371,7 +382,7 @@ void main() {
 
       testWidgets('sheet ($lang): our word', (tester) async {
         await harness.pumpScreen(tester, lang: lang, size: const Size(440, 956),
-            SingleChildScrollView(child: NewReceiptSheet(receipt: receipt, pointsEarned: 3, onViewArchive: () {}, onDone: () {})));
+            SingleChildScrollView(child: NewReceiptSheet(receipt: receipt, onViewArchive: () {}, onDone: () {})));
         expect(find.text(s.receiptRewardLine), findsOneWidget);
       });
     }
