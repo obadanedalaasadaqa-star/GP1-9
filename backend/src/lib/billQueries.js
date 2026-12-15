@@ -30,14 +30,16 @@ function inputCte(lines) {
   return Prisma.sql`
   input AS (
     SELECT t.position, t."itemId", t.name, t."qtyMilli", t."maxQtyMilli", t."unitPriceFils", t."taxRateBp",
-           t."lineTotalFils", t.voided, NULLIF(t.serial, '') AS serial
+           t."lineTotalFils", t.voided, NULLIF(t.serial, '') AS serial, t."itemDiscountFils", t."billDiscountFils"
       FROM unnest(
       ${lines.map((l) => l.position)}::int[], ${lines.map((l) => l.itemId)}::text[],
       ${lines.map((l) => l.name)}::text[], ${lines.map((l) => l.qty * 1000)}::int[],
       ${lines.map((l) => l.maxQty * 1000)}::int[], ${lines.map((l) => l.unitPriceFils)}::int[],
       ${lines.map((l) => l.taxRateBp)}::int[], ${lines.map((l) => l.lineTotalFils)}::int[],
-      ${lines.map((l) => l.voided)}::boolean[], ${lines.map((l) => (l.voided ? '' : (l.serial ?? '')))}::text[]
-    ) AS t(position, "itemId", name, "qtyMilli", "maxQtyMilli", "unitPriceFils", "taxRateBp", "lineTotalFils", voided, serial)
+      ${lines.map((l) => l.voided)}::boolean[], ${lines.map((l) => (l.voided ? '' : (l.serial ?? '')))}::text[],
+      ${lines.map((l) => l.itemDiscountFils ?? 0)}::int[], ${lines.map((l) => l.billDiscountFils ?? 0)}::int[]
+    ) AS t(position, "itemId", name, "qtyMilli", "maxQtyMilli", "unitPriceFils", "taxRateBp", "lineTotalFils", voided, serial,
+           "itemDiscountFils", "billDiscountFils")
   )`;
 }
 
@@ -143,12 +145,12 @@ function pay(p) {
     ),` : Prisma.sql`
     bill AS (
       INSERT INTO nexus_bills (id, "businessId", "clientId", number, "staffId", status, "customerId", "receiptId",
-                               "pricesIncludeTax", "subtotalFils", "taxFils", "discountFils", "totalFils",
+                               "pricesIncludeTax", "subtotalFils", "taxFils", "discountFils", "saleDiscountFils", "totalFils",
                                "paymentMethod", "tenderedFils", "changeFils", "claimCodeHash", "emailCopy", "loyaltyEarned")
       SELECT ${billId}, ${bid}, ${clientId}, nb.number, ${staffId}, 'paid',
              ${hasCustomer ? Prisma.sql`(SELECT id FROM u)` : Prisma.sql`NULL`},
              ${hasCustomer ? Prisma.sql`(SELECT id FROM r)` : Prisma.sql`NULL`},
-             ${p.business.pricesIncludeTax}::boolean, ${totals.subtotalFils}::int, ${totals.taxFils}::int, 0,
+             ${p.business.pricesIncludeTax}::boolean, ${totals.subtotalFils}::int, ${totals.taxFils}::int, 0, ${totals.saleDiscountFils}::int,
              ${totals.totalFils}::int, ${payment.method}, ${payment.tenderedFils ?? null}::int, ${change}::int,
              CASE WHEN ${!hasCustomer}::boolean AND (SELECT status FROM biz) = 'active' THEN ${p.claimHash ?? null}::text END,
              ${p.emailCopy}::boolean, (${earned})::int
@@ -157,9 +159,9 @@ function pay(p) {
     ),
     ln AS (
       INSERT INTO nexus_bill_lines ("businessId", "billId", position, kind, "itemId", name, "qtyMilli", "maxQtyMilli",
-                                    "unitPriceFils", "taxRateBp", "lineTotalFils", "serialId", voided)
+                                    "unitPriceFils", "taxRateBp", "lineTotalFils", "serialId", voided, "itemDiscountFils", "billDiscountFils")
       SELECT ${bid}, ${billId}, x.position, 'item', x."itemId", x.name, x."qtyMilli", x."maxQtyMilli",
-             x."unitPriceFils", x."taxRateBp", x."lineTotalFils", s.id, x.voided
+             x."unitPriceFils", x."taxRateBp", x."lineTotalFils", s.id, x.voided, x."itemDiscountFils", x."billDiscountFils"
         FROM input x JOIN bill ON true
         LEFT JOIN ser s ON s."itemId" = x."itemId" AND s.serial = x.serial AND NOT x.voided
        WHERE ${OK}
@@ -330,18 +332,18 @@ async function open(p) {
       RETURNING b."lastBillNo" AS number, b."pricesIncludeTax" AS incl
     ), bill AS (
       INSERT INTO nexus_bills (id, "businessId", "clientId", number, "staffId", status, "customerId", "pricesIncludeTax",
-                               "subtotalFils", "taxFils", "discountFils", "totalFils", "rewardId", "loyaltySpent",
+                               "subtotalFils", "taxFils", "discountFils", "saleDiscountFils", "totalFils", "rewardId", "loyaltySpent",
                                approval, "approvalUntil")
       SELECT ${billId}, ${bid}, ${clientId}, nb.number, ${staffId}, 'open', (SELECT id FROM cust), nb.incl,
-             ${totals.subtotalFils}::int, ${totals.taxFils}::int, ${credit}::int, ${totals.totalFils}::int,
+             ${totals.subtotalFils}::int, ${totals.taxFils}::int, ${credit}::int, ${totals.saleDiscountFils}::int, ${totals.totalFils}::int,
              rw.id, rw."pointsCost", 'pending', NOW() + make_interval(mins => ${APPROVAL_MINUTES}::int)
         FROM nb JOIN rw ON true WHERE ${OK}
       RETURNING *
     ), ln AS (
       INSERT INTO nexus_bill_lines ("businessId", "billId", position, kind, "itemId", name, "qtyMilli", "maxQtyMilli",
-                                    "unitPriceFils", "taxRateBp", "lineTotalFils", "serialId", voided)
+                                    "unitPriceFils", "taxRateBp", "lineTotalFils", "serialId", voided, "itemDiscountFils", "billDiscountFils")
       SELECT ${bid}, ${billId}, x.position, 'item', x."itemId", x.name, x."qtyMilli", x."maxQtyMilli",
-             x."unitPriceFils", x."taxRateBp", x."lineTotalFils", s.id, x.voided
+             x."unitPriceFils", x."taxRateBp", x."lineTotalFils", s.id, x.voided, x."itemDiscountFils", x."billDiscountFils"
         FROM input x JOIN bill ON true
         LEFT JOIN ser s ON s."itemId" = x."itemId" AND s.serial = x.serial AND NOT x.voided
        WHERE ${OK}
@@ -402,7 +404,7 @@ function catalogRows(bid, ids) {
 
 const BILL_SELECT = Prisma.sql`
   SELECT b.id, b."businessId", b.number, b."createdAt", b.status, b."staffId", b."customerId", b."receiptId", b."claimedAt",
-         b."claimCodeHash", b."pricesIncludeTax", b."subtotalFils", b."taxFils", b."discountFils", b."totalFils",
+         b."claimCodeHash", b."pricesIncludeTax", b."subtotalFils", b."taxFils", b."discountFils", b."saleDiscountFils", b."totalFils",
          b."paymentMethod", b."tenderedFils", b."changeFils", b."rewardId", b."loyaltySpent", b."loyaltyEarned", b."refundedFils",
          b.approval, b."approvalUntil", rw.kind AS "rewardKind", rw."pointsCost" AS "rewardCost", rw."valueFils" AS "rewardValueFils",
          ri.name AS "rewardItemName",
@@ -411,7 +413,8 @@ const BILL_SELECT = Prisma.sql`
          (SELECT coalesce(json_agg(json_build_object(
                   'position', l.position, 'kind', l.kind, 'itemId', l."itemId", 'name', l.name, 'qtyMilli', l."qtyMilli", 'maxQtyMilli', l."maxQtyMilli",
                   'unitPriceFils', l."unitPriceFils", 'taxRateBp', l."taxRateBp", 'lineTotalFils', l."lineTotalFils",
-                  'serial', s.serial, 'voided', l.voided, 'refundedQtyMilli', l."refundedQtyMilli") ORDER BY l.position), '[]'::json)
+                  'serial', s.serial, 'voided', l.voided, 'refundedQtyMilli', l."refundedQtyMilli",
+                  'itemDiscountFils', l."itemDiscountFils", 'billDiscountFils', l."billDiscountFils") ORDER BY l.position), '[]'::json)
             FROM nexus_bill_lines l LEFT JOIN nexus_item_serials s ON s.id = l."serialId" AND s."businessId" = l."businessId"
            WHERE l."billId" = b.id AND l."businessId" = b."businessId") AS lines,
          (SELECT coalesce(json_agg(json_build_object(
@@ -461,7 +464,7 @@ function listBills({ bid, staffId, cursor, limit, number = null, from = null, to
 async function findForClaim(hash, windowDays) {
   const rows = await prisma.$queryRaw`
     SELECT b.id, b.status, b."customerId", b."receiptId", b."claimedAt", b."createdAt", b."totalFils",
-           b."pricesIncludeTax", b."taxFils",
+           b."pricesIncludeTax", b."taxFils", b."saleDiscountFils",
            (b."createdAt" > NOW() - make_interval(days => ${windowDays}::int)) AS fresh,
            biz.status AS "businessStatus", biz.name AS "storeName", biz.category, biz.specialty, biz."storeId",
            (SELECT coalesce(json_agg(json_build_object('name', l.name, 'qtyMilli', l."qtyMilli",

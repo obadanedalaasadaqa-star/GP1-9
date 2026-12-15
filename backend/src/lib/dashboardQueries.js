@@ -6,20 +6,28 @@ const prisma = require('./prisma');
 
 const SALES = Prisma.sql`status IN ('paid', 'partly_refunded', 'refunded')`;
 
+// What is left of a bill line after discounts and refunds, in fils (Extra 3): its net less the refunded share.
+// bigint division floors, as refundAmount's back(m). An undiscounted line gives price * qty left, as before.
+// [l] is the alias of nexus_bill_lines.
+const lineLeftFils = (l) => Prisma.sql`sum((${Prisma.raw(l)}."lineTotalFils" - ${Prisma.raw(l)}."itemDiscountFils" - ${Prisma.raw(l)}."billDiscountFils")::bigint
+           - (${Prisma.raw(l)}."lineTotalFils" - ${Prisma.raw(l)}."itemDiscountFils" - ${Prisma.raw(l)}."billDiscountFils")::bigint
+             * ${Prisma.raw(l)}."refundedQtyMilli" / ${Prisma.raw(l)}."qtyMilli")`;
+
 /** One row of json columns: sales, refunds, payments, cashiers, topItems, loyalty. [from, to) are Dates. */
 async function summary(bid, from, to) {
   const f = from.toISOString();
   const t = to.toISOString();
   const rows = await prisma.$queryRaw`
     WITH sb AS (
-      SELECT id, "staffId", "paymentMethod", "totalFils" FROM nexus_bills
+      SELECT id, "staffId", "paymentMethod", "totalFils", "saleDiscountFils" FROM nexus_bills
        WHERE "businessId" = ${bid} AND ${SALES} AND "createdAt" >= ${f}::timestamptz AND "createdAt" < ${t}::timestamptz
     ), rf AS (
       SELECT "billId", "amountFils" FROM nexus_bill_refunds
        WHERE "businessId" = ${bid} AND "createdAt" >= ${f}::timestamptz AND "createdAt" < ${t}::timestamptz
     )
     SELECT
-      (SELECT json_build_object('bills', count(*), 'grossFils', coalesce(sum("totalFils"), 0)) FROM sb) AS sales,
+      (SELECT json_build_object('bills', count(*), 'grossFils', coalesce(sum("totalFils"), 0),
+         'discountFils', coalesce(sum("saleDiscountFils"), 0)) FROM sb) AS sales,
       (SELECT json_build_object('count', count(*), 'fils', coalesce(sum("amountFils"), 0)) FROM rf) AS refunds,
       (SELECT coalesce(json_agg(p ORDER BY p.method), '[]'::json) FROM (
          SELECT m AS method, sum(bills) AS bills, sum(gross) AS "grossFils", sum(refund) AS "refundFils" FROM (
@@ -34,7 +42,7 @@ async function summary(bid, from, to) {
           GROUP BY st.id, st."firstName", st."lastName") c) AS cashiers,
       (SELECT coalesce(json_agg(q ORDER BY q."qtyMilli" DESC, q.name, q."itemId"), '[]'::json) FROM (
          SELECT l."itemId", COALESCE(i.name, max(l.name)) AS name, sum(l."qtyMilli" - l."refundedQtyMilli") AS "qtyMilli",
-                sum(l."unitPriceFils"::bigint * (l."qtyMilli" - l."refundedQtyMilli") / 1000) AS "salesFils"
+                ${lineLeftFils('l')} AS "salesFils"
            FROM nexus_bill_lines l
            JOIN sb ON sb.id = l."billId" AND l."businessId" = ${bid}
            LEFT JOIN nexus_catalog_items i ON i.id = l."itemId" AND i."businessId" = ${bid}
@@ -66,4 +74,28 @@ async function lowStock(bid, limit = 50) {
   return rows[0];
 }
 
-module.exports = { summary, lowStock, LOW, SALES };
+/**
+ * The sales export (Extra 3): one row per sale bill (by its createdAt) and one per refund (by its own createdAt),
+ * oldest first, so the totals add up to the dashboard's net. At most [cap] + 1 rows leave the database (S151).
+ * Refund rows keep the bill's payment method and have a negative total and nulls before it.
+ */
+function salesRows(bid, from, to, cap) {
+  const f = from.toISOString();
+  const t = to.toISOString();
+  return prisma.$queryRaw`
+    SELECT * FROM (
+      SELECT 'sale' AS type, b.number, b."createdAt", st."firstName" || ' ' || st."lastName" AS "staffName", b."paymentMethod",
+             b."pricesIncludeTax", b."subtotalFils", b."saleDiscountFils", b."taxFils", b."discountFils" AS "rewardFils", b."totalFils"
+        FROM nexus_bills b JOIN nexus_business_staff st ON st.id = b."staffId" AND st."businessId" = b."businessId"
+       WHERE b."businessId" = ${bid} AND ${SALES} AND b."createdAt" >= ${f}::timestamptz AND b."createdAt" < ${t}::timestamptz
+      UNION ALL
+      SELECT 'refund', b.number, r."createdAt", st."firstName" || ' ' || st."lastName", b."paymentMethod",
+             NULL::boolean, NULL::int, NULL::int, NULL::int, NULL::int, -r."amountFils"
+        FROM nexus_bill_refunds r
+        JOIN nexus_bills b ON b.id = r."billId" AND b."businessId" = r."businessId"
+        JOIN nexus_business_staff st ON st.id = r."staffId" AND st."businessId" = r."businessId"
+       WHERE r."businessId" = ${bid} AND r."createdAt" >= ${f}::timestamptz AND r."createdAt" < ${t}::timestamptz
+    ) x ORDER BY "createdAt", type DESC, number LIMIT ${cap + 1}::int`;
+}
+
+module.exports = { summary, lowStock, LOW, SALES, lineLeftFils, salesRows };

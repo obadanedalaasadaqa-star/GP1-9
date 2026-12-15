@@ -163,6 +163,20 @@ describe('queryTopProducts', () => {
     expect(category.receiptsChecked).toBe(inserted);
   }, SLOW);
 
+  test('Tax, Points reward and Discount lines of a store receipt are not products (Extra 3)', async () => {
+    await add(userId, {
+      storeName: 'Kind Shop', createdAt: at(5000),
+      items: ['Cola x2', 'Discount', 'Tax', 'Points reward'],
+      lineItems: [
+        { name: 'Cola', qty: 2, unitPrice: 1 }, { name: 'Discount', qty: 1, unitPrice: -0.5, kind: 'discount' },
+        { name: 'Tax', qty: 1, unitPrice: 0.2, kind: 'tax' }, { name: 'Points reward', qty: 1, unitPrice: -0.1, kind: 'credit' },
+      ],
+    });
+    const res = await queryTopProducts(userId, { store: 'Kind Shop', limit: 20 });
+    expect(res.products.map((p) => p.name)).toEqual(['Cola']);
+    expect(res.products[0]).toMatchObject({ quantity: 2, spent: 2 }); // spent is before any discount
+  }, SLOW);
+
   test('a user with no receipts gets an empty answer', async () => {
     const res = await queryTopProducts('00000000-0000-4000-8000-00000000ffff', {});
     expect(res).toEqual({ products: [], receiptsChecked: 0, receiptsWithPrices: 0, firstAt: null, lastAt: null });

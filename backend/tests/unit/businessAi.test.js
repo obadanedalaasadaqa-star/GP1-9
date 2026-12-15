@@ -6,7 +6,7 @@ const {
 const { GLOSSARY_AR } = require('../../src/lib/i18n/aiLang');
 
 const row = (gross, refund, extra = {}) => ({
-  sales: { bills: 4, grossFils: gross }, refunds: { count: 1, fils: refund },
+  sales: { bills: 4, grossFils: gross, discountFils: 1500 }, refunds: { count: 1, fils: refund },
   payments: [{ method: 'cash', bills: 1, grossFils: 16000, refundFils: 0 }],
   cashiers: [{ id: 'staff-id-9', name: 'Sara Lastmarker', firstName: 'Sara', bills: 2, grossFils: 23000 }],
   topItems: Array.from({ length: 8 }, (_, i) => ({ itemId: `item-id-${i}`, name: `Item ${i}`, qtyMilli: 1500, salesFils: 1255 })),
@@ -20,7 +20,7 @@ test('facts: exact JD strings, change and difference, first names, at most 5 low
   const f = buildBusinessReportFacts(row(31000, 8000), row(10000, 0), low, r);
   expect(f).toMatchObject({
     currency: 'JD', period: r.label, previousPeriod: r.previous.label, periodSoFar: true,
-    net: '23.000', gross: '31.000', refunds: '8.000', bills: 4, averageBill: '7.750',
+    net: '23.000', gross: '31.000', refunds: '8.000', discountsGiven: '1.500', bills: 4, averageBill: '7.750',
     previousNet: '10.000', previousBills: 4, change: '+130%', difference: '+13.000',
   });
   expect(f.cashiers).toEqual([{ cashier: 'Sara', bills: 2, gross: '23.000' }]);

@@ -58,6 +58,7 @@ function buildBusinessReportFacts(curRows, prevRows, low, r) {
     net: jd(cur.sales.netFils),
     gross: jd(cur.sales.grossFils),
     refunds: jd(cur.sales.refundFils),
+    discountsGiven: jd(cur.sales.discountFils),
     bills: cur.sales.bills,
     averageBill: jd(cur.sales.averageFils),
     previousNet: jd(prev.sales.netFils),

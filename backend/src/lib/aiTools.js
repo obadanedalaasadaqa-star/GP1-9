@@ -294,6 +294,9 @@ async function comparePeriods(userId, input, tz, queries) {
   }, 'categories');
 }
 
+// Tax, Points reward and Discount lines carry a kind; they are not products.
+const productLines = (lines) => lines.filter((l) => !(l && typeof l === 'object' && l.kind));
+
 async function listReceipts(userId, input, tz, queries) {
   const { fromUtc, toUtc } = localRangeToUtc(input.from, input.to, tz);
   const rows = await queries.queryReceipts(userId, fromUtc, toUtc, {
@@ -306,7 +309,7 @@ async function listReceipts(userId, input, tz, queries) {
       category: cleanLabel(r.category),
       total: formatAmount(r.totalAmount - (r.refundedAmount ?? 0)),
       ...(r.refundedAmount > 0 && { refunded: formatAmount(r.refundedAmount) }),
-      itemCount: Array.isArray(r.lineItems) ? r.lineItems.length
+      itemCount: Array.isArray(r.lineItems) ? productLines(r.lineItems).length
         : Array.isArray(r.items) ? r.items.length : 0,
     })),
     truncated: rows.length > input.limit,
@@ -339,7 +342,7 @@ async function lineItems(userId, input, tz, queries) {
   });
   return capOutput({
     receipts: rows.map((r) => {
-      const all = Array.isArray(r.lineItems) && r.lineItems.length > 0 ? r.lineItems
+      const all = Array.isArray(r.lineItems) && r.lineItems.length > 0 ? productLines(r.lineItems)
         : Array.isArray(r.items) ? r.items : [];
       return {
         date: localDateOf(r.createdAt, tz),
@@ -373,7 +376,7 @@ async function topProducts(userId, input, tz, queries) {
       spent: p.spent == null ? null : formatAmount(p.spent),
     })),
     truncated: r.products.length > input.limit,
-    note: 'spent is only known for receipts sent by stores with prices.',
+    note: 'spent is only known for receipts sent by stores with prices, before any discount.',
   }, 'products');
 }
 

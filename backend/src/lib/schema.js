@@ -862,6 +862,61 @@ async function ensurePosSchema() {
       PRIMARY KEY ("businessId", day, kind)
     );
   `);
+  // Extra 3 (additive). nexus_bills."discountFils" is the points-reward credit; the sale discount has its own names.
+  await prisma.$executeRawUnsafe(`ALTER TABLE nexus_businesses ADD COLUMN IF NOT EXISTS "cashierDiscountMaxBp" INTEGER NOT NULL DEFAULT 0;`);
+  await prisma.$executeRawUnsafe(`ALTER TABLE nexus_bills ADD COLUMN IF NOT EXISTS "saleDiscountFils" INTEGER NOT NULL DEFAULT 0;`);
+  await prisma.$executeRawUnsafe(`ALTER TABLE nexus_bill_lines ADD COLUMN IF NOT EXISTS "itemDiscountFils" INTEGER NOT NULL DEFAULT 0;`);
+  await prisma.$executeRawUnsafe(`ALTER TABLE nexus_bill_lines ADD COLUMN IF NOT EXISTS "billDiscountFils" INTEGER NOT NULL DEFAULT 0;`);
+  // Like refunds: staffId is a DEFERRABLE FK with no SET NULL, and a trigger refuses UPDATE (S150).
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS nexus_cash_counts (
+      id                 TEXT        PRIMARY KEY,
+      "businessId"       TEXT        NOT NULL REFERENCES nexus_businesses(id) ON DELETE CASCADE,
+      "clientId"         TEXT        NOT NULL,
+      number             INTEGER     NOT NULL,
+      "staffId"          TEXT        NOT NULL,
+      "sinceAt"          TIMESTAMPTZ NOT NULL,
+      "openingFils"      INTEGER     NOT NULL CHECK ("openingFils" BETWEEN 0 AND 100000000),
+      "countedFils"      INTEGER     NOT NULL CHECK ("countedFils" BETWEEN 0 AND 100000000),
+      "salesFils"        BIGINT      NOT NULL,
+      "refundFils"       BIGINT      NOT NULL,
+      "salesTotalFils"   BIGINT      NOT NULL,
+      "refundTotalFils"  BIGINT      NOT NULL,
+      "createdAt"        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT nexus_cash_counts_staff_fkey FOREIGN KEY ("staffId", "businessId")
+        REFERENCES nexus_business_staff (id, "businessId") DEFERRABLE INITIALLY DEFERRED,
+      CONSTRAINT nexus_cash_counts_client_key UNIQUE ("businessId", "clientId"),
+      CONSTRAINT nexus_cash_counts_number_key UNIQUE ("businessId", number)
+    );
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE OR REPLACE FUNCTION nexus_cash_counts_no_update() RETURNS trigger
+      LANGUAGE plpgsql AS $$
+    BEGIN
+      RAISE EXCEPTION 'nexus_cash_counts is append-only';
+    END $$;
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE OR REPLACE TRIGGER nexus_cash_counts_no_update
+      BEFORE UPDATE ON nexus_cash_counts
+      FOR EACH ROW EXECUTE FUNCTION nexus_cash_counts_no_update();
+  `);
+  const extra3Checks = [
+    ['nexus_businesses', 'nexus_businesses_cashier_discount_check', `CHECK ("cashierDiscountMaxBp" BETWEEN 0 AND 10000)`],
+    ['nexus_bills', 'nexus_bills_sale_discount_check', `CHECK ("saleDiscountFils" BETWEEN 0 AND "subtotalFils")`],
+    ['nexus_bill_lines', 'nexus_bill_lines_discount_check', `CHECK ("itemDiscountFils" >= 0 AND "billDiscountFils" >= 0
+      AND (kind <> 'item' OR "itemDiscountFils" + "billDiscountFils" <= "lineTotalFils"))`],
+  ];
+  for (const [table, name, def] of extra3Checks) {
+    await prisma.$executeRawUnsafe(`
+      DO $$
+      BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = '${name}' AND conrelid = '${table}'::regclass) THEN
+          ALTER TABLE ${table} ADD CONSTRAINT ${name} ${def};
+        END IF;
+      END $$;
+    `);
+  }
   console.log('   DB: POS tables ready');
 }
 

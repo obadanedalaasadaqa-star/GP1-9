@@ -264,6 +264,8 @@ model Business {
   // Phase 18: earn rule, floor(total / (loyaltyEarnPerJd JD)) * loyaltyEarnPoints
   loyaltyEarnPoints Int      @default(1)
   loyaltyEarnPerJd  Int      @default(1)
+  // Extra 3: the most a cashier may take off a bill, in basis points of the subtotal (0 = owner only)
+  cashierDiscountMaxBp Int   @default(0)
   statusChangedAt  DateTime? @db.Timestamptz(6)
   statusChangedBy  String?
   createdAt        DateTime  @default(now()) @db.Timestamptz(6)
@@ -414,6 +416,8 @@ model Bill {
   subtotalFils     Int
   taxFils          Int
   discountFils     Int       @default(0)
+  // Extra 3: item discounts plus the bill discount. discountFils above is the points-reward credit, not this
+  saleDiscountFils Int       @default(0)
   totalFils        Int
   paymentMethod    String?
   tenderedFils     Int?
@@ -455,6 +459,9 @@ model BillLine {
   voided        Boolean @default(false)
   // Phase 19: refunded quantity of this line (thousandths)
   refundedQtyMilli Int  @default(0)
+  // Extra 3: this line's own discount, and its share of the bill discount (before tax)
+  itemDiscountFils Int  @default(0)
+  billDiscountFils Int  @default(0)
 
   bill Bill @relation(fields: [billId], references: [id], onDelete: Cascade)
 
@@ -478,6 +485,27 @@ model BillRefund {
 
   @@unique([businessId, clientId], map: "nexus_bill_refunds_client_key")
   @@map("nexus_bill_refunds")
+}
+
+// Extra 3: one row per cash count. Append-only (trigger); the staff FK lives in SQL.
+model CashCount {
+  id              String   @id
+  businessId      String
+  clientId        String
+  number          Int
+  staffId         String
+  sinceAt         DateTime @db.Timestamptz(6)
+  openingFils     Int
+  countedFils     Int
+  salesFils       BigInt
+  refundFils      BigInt
+  salesTotalFils  BigInt
+  refundTotalFils BigInt
+  createdAt       DateTime @default(now()) @db.Timestamptz(6)
+
+  @@unique([businessId, clientId], map: "nexus_cash_counts_client_key")
+  @@unique([businessId, number], map: "nexus_cash_counts_number_key")
+  @@map("nexus_cash_counts")
 }
 
 // Phase 19: what each refund took back, by bill line position.

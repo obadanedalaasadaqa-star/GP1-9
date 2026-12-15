@@ -41,7 +41,7 @@ const tool = (name, description, properties, required) => ({
 
 const BIZ_TOOLS = [
   tool('get_sales_summary',
-    'Sales for this business between two local dates (both inclusive): net, gross, refunds, bills, average bill, payments (cash and card), sales per cashier, the top 10 items and loyalty points. Use it for any total over a period.',
+    'Sales for this business between two local dates (both inclusive): net, gross, refunds, discounts given, bills, average bill, payments (cash and card), sales per cashier, the top 10 items and loyalty points. Use it for any total over a period.',
     RANGE_PROPS, ['from', 'to']),
   tool('compare_periods',
     'Compares the net sales of period A with period B (local dates, inclusive): bills, the difference A minus B and the change in percent. Use it for any comparison.',
@@ -137,7 +137,7 @@ async function salesSummary(bid, { from, to }, tz, q) {
   const d = shape(rows, NO_LOW, fromUtc, toUtc); // totals, payments, items and loyalty; cashiers come from the raw rows
   return capOutput({
     from, to,
-    net: jd(d.sales.netFils), gross: jd(d.sales.grossFils), refunds: jd(d.sales.refundFils),
+    net: jd(d.sales.netFils), gross: jd(d.sales.grossFils), refunds: jd(d.sales.refundFils), discountsGiven: jd(d.sales.discountFils),
     bills: d.sales.bills, averageBill: jd(d.sales.averageFils),
     payments: d.payments.map((p) => ({ method: p.method, bills: p.bills, gross: jd(p.grossFils), refunds: jd(p.refundFils) })),
     cashiers: cashiersOf(rows),

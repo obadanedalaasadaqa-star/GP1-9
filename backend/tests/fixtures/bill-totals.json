@@ -204,5 +204,315 @@
       "taxFils": 480,
       "totalFils": 2480
     }
+  },
+  {
+    "name": "discount A: item discount, prices include tax",
+    "pricesIncludeTax": true,
+    "businessTaxBp": 1600,
+    "billDiscountFils": 0,
+    "lines": [
+      {
+        "qty": 2,
+        "priceFils": 5000,
+        "taxRateBp": null,
+        "voided": false,
+        "itemDiscountFils": 1000
+      }
+    ],
+    "expected": {
+      "subtotalFils": 10000,
+      "saleDiscountFils": 1000,
+      "taxFils": 1241,
+      "totalFils": 9000,
+      "billDiscountSharesFils": [
+        0
+      ],
+      "netFils": [
+        9000
+      ]
+    }
+  },
+  {
+    "name": "discount B: item discount, prices exclude tax",
+    "pricesIncludeTax": false,
+    "businessTaxBp": 1600,
+    "billDiscountFils": 0,
+    "lines": [
+      {
+        "qty": 2,
+        "priceFils": 5000,
+        "taxRateBp": null,
+        "voided": false,
+        "itemDiscountFils": 1000
+      }
+    ],
+    "expected": {
+      "subtotalFils": 10000,
+      "saleDiscountFils": 1000,
+      "taxFils": 1440,
+      "totalFils": 10440,
+      "billDiscountSharesFils": [
+        0
+      ],
+      "netFils": [
+        9000
+      ]
+    }
+  },
+  {
+    "name": "discount C: bill discount over three tax rates, excluded",
+    "pricesIncludeTax": false,
+    "businessTaxBp": 1600,
+    "billDiscountFils": 1500,
+    "lines": [
+      {
+        "qty": 1,
+        "priceFils": 10000,
+        "taxRateBp": 1600,
+        "voided": false
+      },
+      {
+        "qty": 2,
+        "priceFils": 2500,
+        "taxRateBp": 0,
+        "voided": false
+      },
+      {
+        "qty": 3,
+        "priceFils": 333,
+        "taxRateBp": 400,
+        "voided": false
+      }
+    ],
+    "expected": {
+      "subtotalFils": 15999,
+      "saleDiscountFils": 1500,
+      "taxFils": 1486,
+      "totalFils": 15985,
+      "billDiscountSharesFils": [
+        937,
+        469,
+        94
+      ],
+      "netFils": [
+        9063,
+        4531,
+        905
+      ]
+    }
+  },
+  {
+    "name": "discount C: bill discount over three tax rates, included",
+    "pricesIncludeTax": true,
+    "businessTaxBp": 1600,
+    "billDiscountFils": 1500,
+    "lines": [
+      {
+        "qty": 1,
+        "priceFils": 10000,
+        "taxRateBp": 1600,
+        "voided": false
+      },
+      {
+        "qty": 2,
+        "priceFils": 2500,
+        "taxRateBp": 0,
+        "voided": false
+      },
+      {
+        "qty": 3,
+        "priceFils": 333,
+        "taxRateBp": 400,
+        "voided": false
+      }
+    ],
+    "expected": {
+      "subtotalFils": 15999,
+      "saleDiscountFils": 1500,
+      "taxFils": 1285,
+      "totalFils": 14499,
+      "billDiscountSharesFils": [
+        937,
+        469,
+        94
+      ],
+      "netFils": [
+        9063,
+        4531,
+        905
+      ]
+    }
+  },
+  {
+    "name": "discount D: item and bill discount, then a points reward",
+    "pricesIncludeTax": false,
+    "businessTaxBp": 1600,
+    "creditFils": 500,
+    "billDiscountFils": 470,
+    "lines": [
+      {
+        "qty": 3,
+        "priceFils": 1000,
+        "taxRateBp": 1600,
+        "voided": false,
+        "itemDiscountFils": 300
+      },
+      {
+        "qty": 1,
+        "priceFils": 2000,
+        "taxRateBp": 400,
+        "voided": false
+      }
+    ],
+    "expected": {
+      "subtotalFils": 5000,
+      "saleDiscountFils": 770,
+      "taxFils": 461,
+      "totalFils": 4191,
+      "billDiscountSharesFils": [
+        270,
+        200
+      ],
+      "netFils": [
+        2430,
+        1800
+      ]
+    }
+  },
+  {
+    "name": "discount E: the spread keeps every fil",
+    "pricesIncludeTax": true,
+    "businessTaxBp": 1600,
+    "billDiscountFils": 100,
+    "lines": [
+      {
+        "qty": 1,
+        "priceFils": 1000,
+        "taxRateBp": null,
+        "voided": false
+      },
+      {
+        "qty": 1,
+        "priceFils": 1000,
+        "taxRateBp": null,
+        "voided": false
+      },
+      {
+        "qty": 1,
+        "priceFils": 1000,
+        "taxRateBp": null,
+        "voided": false
+      }
+    ],
+    "expected": {
+      "subtotalFils": 3000,
+      "saleDiscountFils": 100,
+      "taxFils": 399,
+      "totalFils": 2900,
+      "billDiscountSharesFils": [
+        33,
+        33,
+        34
+      ],
+      "netFils": [
+        967,
+        967,
+        966
+      ]
+    }
+  },
+  {
+    "name": "discount F: a 100% bill discount gives a 0 bill",
+    "pricesIncludeTax": false,
+    "businessTaxBp": 1600,
+    "billDiscountFils": 1160,
+    "lines": [
+      {
+        "qty": 1,
+        "priceFils": 1160,
+        "taxRateBp": null,
+        "voided": false
+      }
+    ],
+    "expected": {
+      "subtotalFils": 1160,
+      "saleDiscountFils": 1160,
+      "taxFils": 0,
+      "totalFils": 0,
+      "billDiscountSharesFils": [
+        1160
+      ],
+      "netFils": [
+        0
+      ]
+    }
+  },
+  {
+    "name": "discount G: a voided line takes no share",
+    "pricesIncludeTax": true,
+    "businessTaxBp": 1600,
+    "billDiscountFils": 160,
+    "lines": [
+      {
+        "qty": 1,
+        "priceFils": 1160,
+        "taxRateBp": null,
+        "voided": false
+      },
+      {
+        "qty": 5,
+        "priceFils": 999,
+        "taxRateBp": null,
+        "voided": true
+      }
+    ],
+    "expected": {
+      "subtotalFils": 1160,
+      "saleDiscountFils": 160,
+      "taxFils": 138,
+      "totalFils": 1000,
+      "billDiscountSharesFils": [
+        160,
+        0
+      ],
+      "netFils": [
+        1000,
+        0
+      ]
+    }
+  },
+  {
+    "name": "discount H: B x running total passes 2^53 (needs BigInt)",
+    "pricesIncludeTax": false,
+    "businessTaxBp": 1600,
+    "billDiscountFils": 96000001,
+    "lines": [
+      {
+        "qty": 1,
+        "priceFils": 97997439,
+        "taxRateBp": 0,
+        "voided": false
+      },
+      {
+        "qty": 1,
+        "priceFils": 1718977,
+        "taxRateBp": 1600,
+        "voided": false
+      }
+    ],
+    "expected": {
+      "subtotalFils": 99716416,
+      "saleDiscountFils": 96000001,
+      "taxFils": 10250,
+      "totalFils": 3726665,
+      "billDiscountSharesFils": [
+        94345089,
+        1654912
+      ],
+      "netFils": [
+        3652350,
+        64065
+      ]
+    }
   }
 ]

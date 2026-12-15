@@ -3,7 +3,7 @@ const { ToolInputError } = require('../../src/lib/aiTools');
 const { BIZ_TOOLS, runBusinessTool, cashiersOf, jd } = require('../../src/lib/businessAiTools');
 
 const RAW = {
-  sales: { bills: 3, grossFils: 31000 }, refunds: { count: 1, fils: 8000 },
+  sales: { bills: 3, grossFils: 31000, discountFils: 1500 }, refunds: { count: 1, fils: 8000 },
   payments: [{ method: 'cash', bills: 1, grossFils: 16000, refundFils: 0 }, { method: 'card', bills: 2, grossFils: 15000, refundFils: 8000 }],
   cashiers: [{ id: 'staff-id-1', name: 'Sara Lastmarker', firstName: 'Sara', bills: 2, grossFils: 23000 }],
   topItems: [{ itemId: 'item-id-1', name: 'Dog\nfood', qtyMilli: 4000, salesFils: 32000 }],
@@ -74,7 +74,7 @@ test('bid comes from the context only', async () => {
 test('outputs: JD with 3 decimals, names cleaned, no ids, first names only (S89)', async () => {
   const q = fake();
   const s = await run('get_sales_summary', OK, q);
-  expect(s).toMatchObject({ net: '23.000', gross: '31.000', refunds: '8.000', bills: 3, averageBill: '10.333' });
+  expect(s).toMatchObject({ net: '23.000', gross: '31.000', refunds: '8.000', discountsGiven: '1.500', bills: 3, averageBill: '10.333' });
   expect(s.cashiers).toEqual([{ cashier: 'Sara', bills: 2, gross: '23.000' }]);
   expect(s.topItems[0]).toEqual({ item: 'Dog food', qty: 4, sales: '32.000' });
   expect(s.loyalty).toEqual({ pointsEarned: 207, pointsRedeemed: 10, rewardsUsed: 1, customers: 2 });

@@ -3,7 +3,7 @@
 // `sort` map through the constant fragments below; item, limit and tz are bound.
 const { Prisma } = require('@prisma/client');
 const prisma = require('./prisma');
-const { SALES, LOW } = require('./dashboardQueries');
+const { SALES, LOW, lineLeftFils } = require('./dashboardQueries');
 const { escapeLike } = require('./posItems');
 const { localDateOf, addDays, addMonthsClamped } = require('./aiDates');
 
@@ -72,7 +72,7 @@ async function itemSales(bid, fromUtc, toUtc, { name, sort, limit }) {
        WHERE "businessId" = ${bid} AND ${SALES} AND "createdAt" >= ${f}::timestamptz AND "createdAt" < ${t}::timestamptz
     )
     SELECT l."itemId", COALESCE(i.name, max(l.name)) AS name, sum(l."qtyMilli" - l."refundedQtyMilli")::bigint AS "qtyMilli",
-           sum(l."unitPriceFils"::bigint * (l."qtyMilli" - l."refundedQtyMilli") / 1000)::bigint AS "salesFils",
+           (${lineLeftFils('l')})::bigint AS "salesFils",
            count(DISTINCT l."billId")::int AS bills
       FROM nexus_bill_lines l
       JOIN sb ON sb.id = l."billId" AND l."businessId" = ${bid}

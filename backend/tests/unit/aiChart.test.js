@@ -42,7 +42,7 @@ const TOP = (sort, extra = {}) => ({
     { name: 'Milk', timesBought: 4, quantity: 7, spent: '2.30' },
     { name: 'Eggs', timesBought: 1, quantity: 12, spent: null },
   ],
-  truncated: false, note: 'spent is only known for receipts sent by stores with prices.',
+  truncated: false, note: 'spent is only known for receipts sent by stores with prices, before any discount.',
   ...extra,
 });
 

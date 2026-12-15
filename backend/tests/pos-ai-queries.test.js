@@ -106,3 +106,20 @@ test('isolation: nothing of B reaches A, and stockItems(lowOnly) matches lowStoc
   expect(mine.items.map((i) => i.name).sort()).toEqual(low.items.map((i) => i.name).sort());
   expect(mine.lowTotal).toBe(low.total);
 });
+
+test('itemSales counts a discounted line at its net, less the refunded share (Extra 3)', async () => {
+  const shop = await L.shop(app);
+  const cola = await P.addItem(app, shop.biz, { name: 'Cola', priceFils: 5000 });
+  await restock(app, shop.biz, cola, 10);
+  // 2 x 5.000, 1.000 item discount and 1.500 bill discount: net 7.500; one unit refunded: 3.750 left
+  const paid = await sell(app, shop.biz, payBody([line(cola, 2, { itemDiscountFils: 1000 })], { billDiscountFils: 1500, totalFils: 7500 }));
+  expect(paid.status).toBe(201);
+  const now = Date.now();
+  const [full] = await Q.itemSales(shop.bid, new Date(now - 3_600_000), new Date(now + 3_600_000), { sort: 'sales', limit: 5 });
+  expect(full).toMatchObject({ name: 'Cola', qtyMilli: 2000, salesFils: 7500 });
+  const rf = await request(app).post(`/api/pos/bills/${paid.body.bill.id}/refund`).set(P.bearer(shop.biz.token))
+    .send({ clientId: crypto.randomUUID(), lines: [{ position: 0, qty: 1 }], totalFils: 3750 });
+  expect(rf.status).toBe(201);
+  const [half] = await Q.itemSales(shop.bid, new Date(now - 3_600_000), new Date(now + 3_600_000), { sort: 'sales', limit: 5 });
+  expect(half).toMatchObject({ qtyMilli: 1000, salesFils: 3750 });
+});

@@ -83,7 +83,7 @@ describe('D6 numbers', () => {
     const res = await dash(S.biz, { bounds: bounds(now - 12 * H, now + H) });
     expect(res.status).toBe(200);
     const d = res.body;
-    expect(d.sales).toEqual({ bills: 3, grossFils: 31000, refunds: 2, refundFils: 16000, netFils: 15000, averageFils: 10333 });
+    expect(d.sales).toEqual({ bills: 3, grossFils: 31000, discountFils: 0, refunds: 2, refundFils: 16000, netFils: 15000, averageFils: 10333 });
     expect(d.payments).toEqual([
       { method: 'cash', bills: 1, grossFils: 16000, refundFils: 0 },
       { method: 'card', bills: 2, grossFils: 15000, refundFils: 16000 },
@@ -106,7 +106,7 @@ describe('D6 numbers', () => {
   test('empty period: zeros and no rows', async () => {
     const now = Date.now();
     const d = (await dash(S.biz, { bounds: bounds(now + 2 * H, now + 3 * H) })).body;
-    expect(d.sales).toEqual({ bills: 0, grossFils: 0, refunds: 0, refundFils: 0, netFils: 0, averageFils: 0 });
+    expect(d.sales).toEqual({ bills: 0, grossFils: 0, discountFils: 0, refunds: 0, refundFils: 0, netFils: 0, averageFils: 0 });
     expect(d.payments).toEqual([]);
     expect(d.topItems).toEqual([]);
     expect(d.lowStock.total).toBe(2);
@@ -152,5 +152,62 @@ describe('D7 low stock', () => {
     expect((await setLow(S.till, item, 3)).status).toBe(403);
     const got = await request(app).get('/api/pos/items').set(P.bearer(S.till.token)).query({ q: 'Low A' });
     expect(got.body.items[0].lowStockQty).toBe(5);
+  });
+});
+
+describe('Extra 3 sales export (S151)', () => {
+  const exp = (who, query, a = app) => request(a).get('/api/pos/sales-export').set(P.bearer(who.token)).query(query);
+  const KEYS = ['createdAt', 'number', 'paymentMethod', 'pricesIncludeTax', 'rewardFils', 'saleDiscountFils', 'staffName', 'subtotalFils', 'taxFils', 'totalFils', 'type'];
+
+  test('the totals add up to the dashboard net for the same dates, with a partly and a fully refunded bill in range', async () => {
+    const now = Date.now();
+    const q = { bounds: bounds(now - 48 * H, now + H) };
+    const res = await exp(S.biz, q);
+    expect(res.status).toBe(200);
+    const total = res.body.rows.reduce((s, r) => s + r.totalFils, 0);
+    expect(total).toBe((await dash(S.biz, q)).body.sales.netFils);
+    const refunds = res.body.rows.filter((r) => r.type === 'refund');
+    expect(refunds.length).toBe(2);
+    expect(refunds.every((r) => r.totalFils < 0 && r.subtotalFils === null && r.taxFils === null && r.saleDiscountFils === null && r.rewardFils === null && r.pricesIncludeTax === null)).toBe(true);
+    const times = res.body.rows.map((r) => r.createdAt);
+    expect([...times].sort()).toEqual(times); // oldest first
+    expect(res.body.rows.filter((r) => r.type === 'sale').length).toBe(5);
+  });
+
+  test('every row has exactly the listed keys, also on a bill that has a customer; no ids, names or serials leak', async () => {
+    const c = await L.customer(app);
+    const shop = await L.shop(app);
+    await sell(app, shop.till, payBody([line(shop.item, 1)], { customerCode: c.user.serialNumber }));
+    const now = Date.now();
+    const res = await exp(shop.biz, { bounds: bounds(now - H, now + H) });
+    expect(res.body.rows).toHaveLength(1);
+    expect(Object.keys(res.body.rows[0]).sort()).toEqual(KEYS);
+    expect(res.body.rows[0]).toMatchObject({ type: 'sale', totalFils: 8000, saleDiscountFils: 0, rewardFils: 0 });
+    const text = JSON.stringify(res.body);
+    for (const k of [c.user.serialNumber, c.user.email, 'customerId', 'clientId', shop.bid]) expect(text).not.toContain(k);
+  });
+
+  test('a cashier is 403, another business sees only its own, bad bounds are 400', async () => {
+    const now = Date.now();
+    const q = { bounds: bounds(now - 48 * H, now + H) };
+    expect((await exp(S.till, q)).status).toBe(403);
+    expect((await exp(other.biz, q)).body.rows.length).toBeGreaterThan(0);
+    expect((await exp(other.biz, q)).body.rows.map((r) => r.staffName)).not.toContain('Zed Other');
+    for (const bad of [{}, { bounds: bounds(now + H, now) }, { bounds: bounds(now - 401 * 86_400_000, now) }]) {
+      const r = await exp(S.biz, bad);
+      expect(r.status).toBe(400);
+      expect(r.body.error).toBe('Choose a valid period.');
+    }
+  });
+
+  test('over the cap: 409 too_many, and the database never returns more than cap + 1 rows', async () => {
+    const capped = createApp({ rateLimit: false, posCaps: { exportRows: 3 } });
+    const now = Date.now();
+    const res = await exp(S.biz, { bounds: bounds(now - 48 * H, now + H) }, capped);
+    expect(res.status).toBe(409);
+    expect(res.body).toMatchObject({ code: 'too_many', error: 'Too many sales for one file. Choose a shorter period.' });
+    expect(res.body.rows).toBeUndefined();
+    const { salesRows } = require('../src/lib/dashboardQueries');
+    expect(await salesRows(S.bid, new Date(now - 48 * H), new Date(now + H), 3)).toHaveLength(4);
   });
 });

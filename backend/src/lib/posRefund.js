@@ -42,9 +42,11 @@ const propRound = (a, b, c) => Number((2n * BigInt(a) * BigInt(b) + BigInt(c)) /
 
 /**
  * The money back for [req] ([{ position, qty }]). bill: { totalFils, discountFils, refundedFils, pricesIncludeTax };
- * lines: the stored live item lines { position, qtyMilli, refundedQtyMilli, unitPriceFils, taxRateBp }.
- * Returns { amountFils, full }. A points-reward credit is shared in proportion to the line values (Q3);
- * the refund that finishes the bill gives back exactly what is left, so rounding never loses a fil.
+ * lines: the stored live item lines { position, qtyMilli, refundedQtyMilli, unitPriceFils, taxRateBp,
+ * itemDiscountFils?, billDiscountFils? }. Returns { amountFils, full }.
+ * A discounted line is refunded by running total, back(m) = floor(net * m / qty), so the units add up to its net
+ * (Extra 3); with no discount a unit is its price. A points-reward credit is shared in proportion to the line values
+ * (Q3); the refund that finishes the bill gives back exactly what is left, so rounding never loses a fil.
  */
 function refundAmount(bill, lines, req) {
   const qty = new Map(req.map((r) => [r.position, r.qty * 1000]));
@@ -54,7 +56,9 @@ function refundAmount(bill, lines, req) {
     const q = qty.get(l.position) ?? 0;
     full = full && l.refundedQtyMilli + q === l.qtyMilli;
     if (!q) continue;
-    const portion = (q / 1000) * l.unitPriceFils;
+    const net = (l.unitPriceFils * l.qtyMilli) / 1000 - (l.itemDiscountFils ?? 0) - (l.billDiscountFils ?? 0);
+    const back = (m) => Math.floor((net * m) / l.qtyMilli); // net <= 1e8, m <= 1e7: under 2^53
+    const portion = back(l.refundedQtyMilli + q) - back(l.refundedQtyMilli);
     value += bill.pricesIncludeTax ? portion : portion + divRound(portion * l.taxRateBp, 10000);
   }
   const left = bill.totalFils - bill.refundedFils;

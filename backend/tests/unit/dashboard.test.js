@@ -13,7 +13,7 @@ const to = new Date('2026-12-02T00:00:00Z');
 
 test('average rounds half up, a negative net is kept, quantities are in units, cash comes before card', () => {
   const d = shape(rows(), low, from, to);
-  expect(d.sales).toEqual({ bills: 3, grossFils: 31000, refunds: 1, refundFils: 40000, netFils: -9000, averageFils: 10333 });
+  expect(d.sales).toEqual({ bills: 3, grossFils: 31000, discountFils: 0, refunds: 1, refundFils: 40000, netFils: -9000, averageFils: 10333 });
   expect(d.payments.map((p) => p.method)).toEqual(['cash', 'card']);
   expect(d.topItems[0].qty).toBe(4);
   expect(d.lowStock).toEqual({ items: [{ id: 'i1', name: 'Milk', stockQty: 3, lowStockQty: 5 }], total: 1 });

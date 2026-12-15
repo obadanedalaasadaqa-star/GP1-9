@@ -13,7 +13,7 @@ function shape(rows, low, from, to) {
     from: from.toISOString(),
     to: to.toISOString(),
     sales: {
-      bills, grossFils: gross, refunds: Number(rows.refunds.count), refundFils,
+      bills, grossFils: gross, discountFils: Number(rows.sales.discountFils ?? 0), refunds: Number(rows.refunds.count), refundFils,
       netFils: gross - refundFils, averageFils: bills === 0 ? 0 : divRound(gross, bills),
     },
     payments: rows.payments.filter((p) => METHODS.includes(p.method))

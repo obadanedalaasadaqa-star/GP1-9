@@ -131,7 +131,7 @@ async function queryTopProducts(userId, { fromUtc, toUtc, store, category, sort 
         CROSS JOIN LATERAL jsonb_array_elements(
                CASE WHEN jsonb_typeof(s."lineItems") = 'array' THEN s."lineItems" ELSE '[]'::jsonb END
              ) WITH ORDINALITY AS t(e, pos)
-       WHERE s."hasLines"
+       WHERE s."hasLines" AND t.e->>'kind' IS NULL
       UNION ALL
       SELECT s.id, s."createdAt", t.pos,
              COALESCE(q.m[1], r.raw) AS name,

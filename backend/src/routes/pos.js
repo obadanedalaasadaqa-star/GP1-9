@@ -35,7 +35,7 @@ const { parseEarnRule } = require('../lib/loyalty');
 
 // Pending-only caps (D11), except refundsPerBill and recipeIngredientsPerBill, which bound every bill (S70, S79).
 const DEFAULT_POS_CAPS = { staff: 50, items: 5000, serials: 20000, bills: 500, rewards: 100, refunds: 500, refundsPerBill: 50,
-  recipeIngredientsPerBill: 300 };
+  recipeIngredientsPerBill: 300, exportRows: 20000 };
 const TYPES = ['retail', 'restaurant', 'services'];
 const CODE_RE = /^[23456789ABCDEFGHJKMNPQRSTVWXYZ]{6}$/;
 const LOGIN_FAILED = 'Invalid business code, username or password.';
@@ -50,7 +50,7 @@ const STAFF_COLS = Prisma.sql`id, "businessId", role, username, "firstName", "la
 const ITEM_COLS = Prisma.sql`id, kind, name, category, "priceFils", "taxRateBp", barcode, "trackStock",
   "serialTracked", "stockMilli", "lowStockMilli", "imageUrl", favourite, active, "createdAt", "updatedAt"`;
 const BUSINESS_COLS = Prisma.sql`id, code, name, type, category, specialty, status, "taxRateBp", "pricesIncludeTax",
-  "loyaltyEarnPoints", "loyaltyEarnPerJd"`;
+  "loyaltyEarnPoints", "loyaltyEarnPerJd", "cashierDiscountMaxBp"`;
 
 const safeItem = (r) => ({
   id: r.id, kind: r.kind, name: r.name, category: r.category, priceFils: r.priceFils, taxRateBp: r.taxRateBp,
@@ -285,7 +285,7 @@ module.exports = function posRoutes(limiters, { caps, getAiClient, aiCaps, produ
   // Phase 18: rewards (owner writes, staff reads).
   router.use(posRewardRoutes({ posCaps, handle }));
   // Phase 19: the owner's dashboard.
-  router.use(posDashboardRoutes(limiters, { handle }));
+  router.use(posDashboardRoutes(limiters, { handle, posCaps }));
   // Phase 22: business AI. aiCaps.business only comes from createApp options (tests), never env or a request.
   router.use(posAiRoutes(limiters, { getAiClient, caps: aiCaps?.business }));
 
@@ -356,7 +356,7 @@ module.exports = function posRoutes(limiters, { caps, getAiClient, aiCaps, produ
     res.json({ staff: safeStaff(req.staff), business: safeBusiness(req.business) });
   });
 
-  // PATCH /api/pos/business — { name?, specialty?, taxRateBp?, pricesIncludeTax?, loyaltyEarnPoints?, loyaltyEarnPerJd? }
+  // PATCH /api/pos/business — { name?, specialty?, taxRateBp?, pricesIncludeTax?, loyaltyEarnPoints?, loyaltyEarnPerJd?, cashierDiscountMaxBp? }
   router.patch('/business', ready, ownerOnly, handle('business', async (req, res) => {
     const b = req.body;
     if (!isPlainObject(b)) return res.status(400).json({ error: 'Invalid request.' });
@@ -379,6 +379,12 @@ module.exports = function posRoutes(limiters, { caps, getAiClient, aiCaps, produ
     if (b.pricesIncludeTax !== undefined) {
       if (typeof b.pricesIncludeTax !== 'boolean') return res.status(400).json({ error: 'Invalid request.' });
       sets.push(Prisma.sql`"pricesIncludeTax" = ${b.pricesIncludeTax}`);
+    }
+    if (b.cashierDiscountMaxBp !== undefined) {
+      if (!Number.isSafeInteger(b.cashierDiscountMaxBp) || b.cashierDiscountMaxBp < 0 || b.cashierDiscountMaxBp > 10000) {
+        return res.status(400).json({ error: 'The cashier discount limit must be between 0% and 100%.' });
+      }
+      sets.push(Prisma.sql`"cashierDiscountMaxBp" = ${b.cashierDiscountMaxBp}::int`);
     }
     const rule = parseEarnRule(b);
     if (rule.error) return res.status(400).json({ error: rule.error });

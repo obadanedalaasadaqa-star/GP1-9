@@ -9,9 +9,9 @@ const MAX_TENDERED_FILS = 1_000_000_000;
 const MAX_LINES = 300;
 const MAX_QTY = 9999;
 const SERIAL_RE = /^[\x20-\x7E]{1,64}$/;
-const TOP_KEYS = ['clientId', 'cancel', 'customerCode', 'lines', 'payment', 'totalFils', 'emailCopy', 'redeem'];
+const TOP_KEYS = ['clientId', 'cancel', 'customerCode', 'lines', 'payment', 'totalFils', 'emailCopy', 'redeem', 'billDiscountFils'];
 const PAY_OPEN_KEYS = ['payment', 'totalFils', 'emailCopy'];
-const LINE_KEYS = ['itemId', 'qty', 'maxQty', 'unitPriceFils', 'serial', 'voided'];
+const LINE_KEYS = ['itemId', 'qty', 'maxQty', 'unitPriceFils', 'serial', 'voided', 'itemDiscountFils'];
 
 const isInt = (v, min, max) => Number.isSafeInteger(v) && v >= min && v <= max;
 const BAD = { error: 'Invalid request.' };
@@ -38,7 +38,10 @@ function parseLine(l) {
   }
   // A line is capped even when voided: qty * price must fit (S30).
   if (l.qty * l.unitPriceFils > MAX_FILS) return TOO_BIG;
-  return { line: { itemId: l.itemId.toLowerCase(), qty: l.qty, maxQty: l.maxQty, unitPriceFils: l.unitPriceFils, serial, voided: l.voided } };
+  // Extra 3: an item discount is at most the line's own price; a voided line keeps none.
+  if (l.itemDiscountFils !== undefined && !isInt(l.itemDiscountFils, 0, l.qty * l.unitPriceFils)) return BAD;
+  const itemDiscountFils = l.voided ? 0 : (l.itemDiscountFils ?? 0);
+  return { line: { itemId: l.itemId.toLowerCase(), qty: l.qty, maxQty: l.maxQty, unitPriceFils: l.unitPriceFils, serial, voided: l.voided, itemDiscountFils } };
 }
 
 /** { data } or { error }. data.customerSerial is the normalized serial or null. */
@@ -48,6 +51,7 @@ function parseBill(body) {
   if (body.cancel !== undefined && body.cancel !== true) return BAD;
   if (body.emailCopy !== undefined && typeof body.emailCopy !== 'boolean') return BAD;
   const cancel = body.cancel === true;
+  if (body.billDiscountFils !== undefined && (cancel || !isInt(body.billDiscountFils, 0, MAX_FILS))) return BAD;
 
   // redeem makes this the OPEN action (Phase 18): a customer, no payment, no cancel.
   let redeem = null;
@@ -91,7 +95,7 @@ function parseBill(body) {
     if (p.error) return p;
     payment = p.payment;
   }
-  return { data: { clientId: body.clientId.toLowerCase(), cancel, redeem, customerSerial: serial, lines, payment, totalFils: body.totalFils, emailCopy: body.emailCopy === true } };
+  return { data: { clientId: body.clientId.toLowerCase(), cancel, redeem, customerSerial: serial, lines, payment, totalFils: body.totalFils, billDiscountFils: body.billDiscountFils ?? 0, emailCopy: body.emailCopy === true } };
 }
 
 /** { payment } or { error }: cash needs the amount received, card takes none. */
@@ -122,33 +126,46 @@ function parsePayOpen(body) {
 const divRound = (a, b) => Math.floor((2 * a + b) / (2 * b));
 
 /**
- * Prices a bill on the SERVER's numbers. lines: [{ itemId, qty, voided }],
+ * Prices a bill on the SERVER's numbers. lines: [{ itemId, qty, voided, itemDiscountFils? }],
  * items: Map itemId -> { priceFils, taxRateBp (null = the business rate), name },
  * business: { taxRateBp, pricesIncludeTax }. Voided lines count for nothing.
- * creditFils (a points reward) comes off the total AFTER tax, so taxFils doesn't change.
- * Returns { lines: [{ itemId, unitPriceFils, taxRateBp, lineTotalFils }], subtotalFils,
- * taxFils, discountFils, totalFils } or { error } past a cap (S30), or { error, code: 'reward_too_big' }.
+ * Order (Extra 3): item discounts, the bill discount spread by running total, tax per line on the
+ * net, then creditFils (a points reward) off the total AFTER tax, so taxFils doesn't change.
+ * Returns { lines: [{ itemId, unitPriceFils, taxRateBp, lineTotalFils, itemDiscountFils, billDiscountFils, netFils }],
+ * subtotalFils, saleDiscountFils, taxFils, discountFils, totalFils } or { error } past a cap (S30),
+ * { error, code: 'reward_too_big' } or { error, code: 'discount_too_big' }.
  */
-function priceBill(lines, items, business, creditFils = 0) {
-  let subtotal = 0;
-  let tax = 0;
-  const priced = lines.map((l) => {
-    const item = items.get(l.itemId);
-    const bp = item.taxRateBp ?? business.taxRateBp;
-    const lineTotalFils = l.qty * item.priceFils;
-    if (lineTotalFils > MAX_FILS) return { error: true };
-    if (!l.voided) {
-      subtotal += lineTotalFils;
-      tax += business.pricesIncludeTax ? divRound(lineTotalFils * bp, 10000 + bp) : divRound(lineTotalFils * bp, 10000);
-    }
-    return { itemId: l.itemId, unitPriceFils: item.priceFils, taxRateBp: bp, lineTotalFils };
-  });
-  const gross = business.pricesIncludeTax ? subtotal : subtotal + tax;
-  if (priced.some((p) => p.error) || subtotal > MAX_FILS || tax > MAX_FILS || gross > MAX_FILS) {
-    return { error: 'This bill is too large.' };
+function priceBill(lines, items, business, creditFils = 0, billDiscountFils = 0) {
+  const gross = lines.map((l) => (l.voided ? 0 : l.qty * items.get(l.itemId).priceFils));
+  const disc = lines.map((l) => (l.voided ? 0 : (l.itemDiscountFils ?? 0)));
+  const sum = (a) => a.reduce((x, y) => x + y, 0);
+  const subtotal = sum(gross);
+  const itemDiscounts = sum(disc);
+  const afterItems = subtotal - itemDiscounts;
+  if (lines.some((l) => l.qty * items.get(l.itemId).priceFils > MAX_FILS) || subtotal > MAX_FILS) return { error: 'This bill is too large.' };
+  if (disc.some((d, i) => d > gross[i]) || billDiscountFils > afterItems) {
+    return { error: 'The discount is more than the bill.', code: 'discount_too_big' };
   }
-  if (creditFils > gross) return { error: 'This reward is worth more than the bill.', code: 'reward_too_big' };
-  return { lines: priced, subtotalFils: subtotal, taxFils: tax, discountFils: creditFils, totalFils: gross - creditFils };
+  // B x C passes 2^53 on a big bill, so the spread uses BigInt (case H); the till does the same.
+  let running = 0;
+  let spread = 0n;
+  let tax = 0;
+  const priced = lines.map((l, i) => {
+    const it = items.get(l.itemId);
+    const bp = it.taxRateBp ?? business.taxRateBp;
+    running += gross[i] - disc[i];
+    const upTo = afterItems === 0 ? 0n : (BigInt(billDiscountFils) * BigInt(running)) / BigInt(afterItems);
+    const billDiscount = Number(upTo - spread);
+    spread = upTo;
+    const net = gross[i] - disc[i] - billDiscount;
+    if (!l.voided) tax += business.pricesIncludeTax ? divRound(net * bp, 10000 + bp) : divRound(net * bp, 10000);
+    return { itemId: l.itemId, unitPriceFils: it.priceFils, taxRateBp: bp, lineTotalFils: l.qty * it.priceFils, itemDiscountFils: disc[i], billDiscountFils: billDiscount, netFils: net };
+  });
+  const saleDiscountFils = itemDiscounts + billDiscountFils;
+  const total = subtotal - saleDiscountFils + (business.pricesIncludeTax ? 0 : tax);
+  if (tax > MAX_FILS || total > MAX_FILS) return { error: 'This bill is too large.' };
+  if (creditFils > total) return { error: 'This reward is worth more than the bill.', code: 'reward_too_big' };
+  return { lines: priced, subtotalFils: subtotal, saleDiscountFils, taxFils: tax, discountFils: creditFils, totalFils: total - creditFils };
 }
 
 /**
@@ -156,11 +173,13 @@ function priceBill(lines, items, business, creditFils = 0) {
  * lines { name, qty, unitPriceFils }. With prices EXCLUDING tax one qty-1 Tax
  * line (kind 'tax') makes the lines add up to the total. itemStrings and
  * lineItems are built from one list in one order, so items[i] and lineItems[i]
- * describe the same line. A points reward (bill.discountFils) adds one last negative
+ * describe the same line. A sale discount (Extra 3) adds one negative 'discount' line before the Tax line,
+ * item lines keep their full price. A points reward (bill.discountFils) adds one last negative
  * 'credit' line after the tax line, so the lines still add up to the paid total.
  */
 function billToReceipt(bill, lines) {
   const list = lines.map((l) => ({ name: l.name, qty: l.qty, unitPrice: l.unitPriceFils / 1000 }));
+  if (bill.saleDiscountFils > 0) list.push({ name: 'Discount', qty: 1, unitPrice: -bill.saleDiscountFils / 1000, kind: 'discount' });
   if (!bill.pricesIncludeTax && bill.taxFils > 0) list.push({ name: 'Tax', qty: 1, unitPrice: bill.taxFils / 1000, kind: 'tax' });
   if (bill.discountFils > 0) list.push({ name: 'Points reward', qty: 1, unitPrice: -bill.discountFils / 1000, kind: 'credit' });
   return {

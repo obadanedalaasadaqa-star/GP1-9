@@ -52,6 +52,7 @@ function presentBill(r, { owner }) {
     subtotalFils: r.subtotalFils,
     taxFils: r.taxFils,
     discountFils: r.discountFils,
+    saleDiscountFils: r.saleDiscountFils ?? 0,
     totalFils: r.totalFils,
     paymentMethod: r.paymentMethod,
     tenderedFils: r.tenderedFils,
@@ -77,6 +78,8 @@ function presentBill(r, { owner }) {
       unitPriceFils: l.unitPriceFils,
       taxRateBp: l.taxRateBp,
       lineTotalFils: l.lineTotalFils,
+      itemDiscountFils: l.itemDiscountFils ?? 0,
+      billDiscountFils: l.billDiscountFils ?? 0,
       serial: l.serial ?? null,
       voided: l.voided,
       refundedQty: (l.refundedQtyMilli ?? 0) / 1000,
@@ -194,15 +197,35 @@ module.exports = function posBillRoutes(limiters, { posCaps, handle, uniqueViola
     if (reward?.kind === 'item' && !d.lines.some((l) => !l.voided && l.itemId === reward.itemId && l.qty >= 1)) {
       return res.status(409).json({ error: ITEM_MISSING, code: 'reward_item_missing' });
     }
-    const priced = priceBill(d.lines, items, biz, reward ? rewardCredit(reward, items.get(reward.itemId), biz) : 0);
-    if (priced.code) return res.status(409).json({ error: priced.error, code: priced.code });
-    if (priced.error) return res.status(400).json({ error: priced.error });
+    // The price check comes first: a dropped price must read as prices_changed, not as a discount error (S145).
     const changed = d.lines.filter((l) => !l.voided && l.unitPriceFils !== items.get(l.itemId).priceFils);
     if (changed.length) {
       return res.status(409).json({
         error: 'Prices changed. Check the new total.', code: 'prices_changed',
         items: [...new Set(changed.map((l) => l.itemId))].map((id) => catalogItem(items.get(id))),
       });
+    }
+    let priced = priceBill(d.lines, items, biz, 0, d.billDiscountFils);
+    if (priced.code) return res.status(409).json({ error: priced.error, code: priced.code });
+    if (priced.error) return res.status(400).json({ error: priced.error });
+    // S144: fail closed. A missing limit (NaN) makes the comparison false, so a cashier is refused.
+    const limit = Math.floor((priced.subtotalFils * biz.cashierDiscountMaxBp) / 10000);
+    if (priced.saleDiscountFils > 0 && !isOwner(req) && !(priced.saleDiscountFils <= limit)) {
+      return res.status(403).json({ error: 'This discount is more than you can give.', code: 'discount_limit', maxBp: biz.cashierDiscountMaxBp ?? 0 });
+    }
+    if (reward) {
+      let credit = 0;
+      if (reward.kind === 'credit') credit = rewardCredit(reward, null, biz);
+      else {
+        // An item reward is worth one unit at the line's discounted price (rule 6); the last live line of the item.
+        const at = d.lines.findLastIndex((l) => !l.voided && l.itemId === reward.itemId && l.qty >= 1);
+        const item = items.get(reward.itemId);
+        credit = rewardCredit(reward, { priceFils: Math.floor(priced.lines[at].netFils / d.lines[at].qty), taxRateBp: item.taxRateBp }, biz);
+        if (credit < 1) return res.status(409).json({ error: 'This item is already free on this bill.', code: 'reward_no_value' });
+      }
+      priced = priceBill(d.lines, items, biz, credit, d.billDiscountFils);
+      if (priced.code) return res.status(409).json({ error: priced.error, code: priced.code });
+      if (priced.error) return res.status(400).json({ error: priced.error });
     }
     if (d.totalFils !== priced.totalFils) {
       return res.status(409).json({ error: 'The total changed. Check the bill and pay again.', code: 'total_mismatch', totalFils: priced.totalFils });
@@ -213,6 +236,7 @@ module.exports = function posBillRoutes(limiters, { posCaps, handle, uniqueViola
       position: i, itemId: l.itemId, name: items.get(l.itemId).name, qty: l.qty, maxQty: l.maxQty,
       unitPriceFils: priced.lines[i].unitPriceFils, taxRateBp: priced.lines[i].taxRateBp,
       lineTotalFils: priced.lines[i].lineTotalFils, voided: l.voided, serial: l.serial,
+      itemDiscountFils: priced.lines[i].itemDiscountFils, billDiscountFils: priced.lines[i].billDiscountFils,
     }));
     const common = { bid, billId, clientId: d.clientId, staffId: req.staff.id, lines, billCap: posCaps.bills, recipeCap: posCaps.recipeIngredientsPerBill };
 
@@ -237,7 +261,7 @@ module.exports = function posBillRoutes(limiters, { posCaps, handle, uniqueViola
           claimHash: d.customerSerial ? null : hashClaimCode(claimCodeFor(billId)),
           receipt: d.customerSerial ? {
             store: { id: biz.storeId, name: biz.name, category: biz.category, specialty: biz.specialty },
-            ...billToReceipt({ totalFils: priced.totalFils, taxFils: priced.taxFils, pricesIncludeTax: biz.pricesIncludeTax }, live),
+            ...billToReceipt({ totalFils: priced.totalFils, taxFils: priced.taxFils, saleDiscountFils: priced.saleDiscountFils, pricesIncludeTax: biz.pricesIncludeTax }, live),
           } : undefined,
         });
       }
@@ -301,7 +325,7 @@ module.exports = function posBillRoutes(limiters, { posCaps, handle, uniqueViola
       staffName: `${req.staff.firstName} ${req.staff.lastName}`, customerId: sent ? row.userId : null,
       receiptId: sent ? row.id : null, claimedAt: null, claimCodeHash: row.claimCodeHash,
       pricesIncludeTax: biz.pricesIncludeTax, subtotalFils: d.cancel ? 0 : priced.subtotalFils,
-      taxFils: d.cancel ? 0 : priced.taxFils, discountFils: 0, totalFils: d.cancel ? 0 : priced.totalFils,
+      taxFils: d.cancel ? 0 : priced.taxFils, discountFils: 0, saleDiscountFils: d.cancel ? 0 : priced.saleDiscountFils, totalFils: d.cancel ? 0 : priced.totalFils,
       paymentMethod: d.payment?.method ?? null, tenderedFils: d.payment?.tenderedFils ?? null,
       changeFils: d.payment?.method === 'cash' ? d.payment.tenderedFils - priced.totalFils : null,
       customerFirstName: sent ? row.customerFirstName : null, pointsEarned: sent ? row.pointsEarned : null,
@@ -310,6 +334,7 @@ module.exports = function posBillRoutes(limiters, { posCaps, handle, uniqueViola
         position: l.position, name: l.name, qtyMilli: l.qty * 1000, maxQtyMilli: l.maxQty * 1000,
         unitPriceFils: l.unitPriceFils, taxRateBp: l.taxRateBp, lineTotalFils: l.lineTotalFils,
         serial: l.voided ? null : l.serial, voided: l.voided,
+        itemDiscountFils: l.itemDiscountFils, billDiscountFils: l.billDiscountFils,
       })),
     }, { owner: isOwner(req) });
     res.status(201).json({ bill });
@@ -357,8 +382,10 @@ module.exports = function posBillRoutes(limiters, { posCaps, handle, uniqueViola
         items: [...new Set(changed.map((l) => l.itemId))].map((id) => catalogItem(items.get(id))),
       });
     }
-    const lines = stored.map((l) => ({ itemId: l.itemId, name: l.name, qty: l.qtyMilli / 1000, unitPriceFils: l.unitPriceFils, voided: l.voided }));
-    const priced = priceBill(lines, items, biz, rec.discountFils);
+    // The discounts are the stored ones; the customer approved that total and the limit isn't checked again (S146).
+    const lines = stored.map((l) => ({ itemId: l.itemId, name: l.name, qty: l.qtyMilli / 1000, unitPriceFils: l.unitPriceFils, voided: l.voided, itemDiscountFils: l.itemDiscountFils }));
+    const storedBillDiscount = stored.reduce((n, l) => n + (l.voided ? 0 : l.billDiscountFils), 0);
+    const priced = priceBill(lines, items, biz, rec.discountFils, storedBillDiscount);
     if (priced.code) return res.status(409).json({ error: priced.error, code: priced.code });
     if (priced.error) return res.status(400).json({ error: priced.error });
     if (d.totalFils !== priced.totalFils) {
@@ -371,7 +398,7 @@ module.exports = function posBillRoutes(limiters, { posCaps, handle, uniqueViola
       totals: priced, payment: d.payment, emailCopy: d.emailCopy,
       receipt: {
         store: { id: biz.storeId, name: biz.name, category: biz.category, specialty: biz.specialty },
-        ...billToReceipt({ totalFils: priced.totalFils, taxFils: priced.taxFils, pricesIncludeTax: biz.pricesIncludeTax, discountFils: priced.discountFils },
+        ...billToReceipt({ totalFils: priced.totalFils, taxFils: priced.taxFils, saleDiscountFils: priced.saleDiscountFils, pricesIncludeTax: biz.pricesIncludeTax, discountFils: priced.discountFils },
           lines.filter((l) => !l.voided)),
       },
     });

@@ -283,6 +283,25 @@ describe('runTool', () => {
     expect(Buffer.byteLength(JSON.stringify(out))).toBeLessThanOrEqual(MAX_OUTPUT_BYTES);
   });
 
+  test('Tax, Points reward and Discount lines are not counted or listed as items (Extra 3); a text-only receipt is unchanged', async () => {
+    const lineItems = [
+      { name: 'Cola', qty: 2, unitPrice: 1 }, { name: 'Discount', qty: 1, unitPrice: -0.5, kind: 'discount' },
+      { name: 'Tax', qty: 1, unitPrice: 0.2, kind: 'tax' }, { name: 'Points reward', qty: 1, unitPrice: -0.1, kind: 'credit' },
+    ];
+    const q = fakeQueries({
+      receipts: [
+        { createdAt: new Date('2026-11-03T09:00:00Z'), storeName: 'Shop', category: 'Supermarket', totalAmount: 1.6, items: ['Cola x2', 'Discount', 'Tax', 'Points reward'], lineItems },
+        { createdAt: new Date('2026-11-02T09:00:00Z'), storeName: 'Old', category: 'Food', totalAmount: 5, items: ['Milk x2', 'Tax'], lineItems: null },
+      ],
+    });
+    const list = await runTool('list_receipts', { ...R, limit: 5 }, ctx(q));
+    expect(list.receipts.map((r) => r.itemCount)).toEqual([1, 2]);
+    const lines = await runTool('get_line_items', R, ctx(q));
+    expect(lines.receipts[0].items).toEqual([{ name: 'Cola', qty: 2, unitPrice: '1.00', lineTotal: '2.00' }]);
+    expect(lines.receipts[0].total).toBe('1.60');
+    expect(lines.receipts[1].items.map((i) => i.name)).toEqual(['Milk x2', 'Tax']);
+  });
+
   test('bad input never reaches a query', async () => {
     const q = fakeQueries();
     await expect(runTool('get_spending_summary', { ...R, userId: 'other' }, ctx(q))).rejects.toBeInstanceOf(ToolInputError);

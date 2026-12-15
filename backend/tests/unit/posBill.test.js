@@ -14,10 +14,16 @@ describe('priceBill against the shared vectors (the POS web test reads the same 
   test.each(vectors.map((v) => [v.name, v]))('%s', (_n, v) => {
     const ids = v.lines.map(() => crypto.randomUUID());
     const items = new Map(v.lines.map((l, i) => [ids[i], { priceFils: l.priceFils, taxRateBp: l.taxRateBp, name: `i${i}` }]));
-    const r = priceBill(v.lines.map((l, i) => ({ itemId: ids[i], qty: l.qty, voided: l.voided })), items,
-      { taxRateBp: v.businessTaxBp, pricesIncludeTax: v.pricesIncludeTax }, v.creditFils ?? 0);
-    expect({ subtotalFils: r.subtotalFils, taxFils: r.taxFils, totalFils: r.totalFils }).toEqual(v.expected);
+    const r = priceBill(v.lines.map((l, i) => ({ itemId: ids[i], qty: l.qty, voided: l.voided, itemDiscountFils: l.itemDiscountFils })), items,
+      { taxRateBp: v.businessTaxBp, pricesIncludeTax: v.pricesIncludeTax }, v.creditFils ?? 0, v.billDiscountFils ?? 0);
+    const { saleDiscountFils = 0, billDiscountSharesFils, netFils, ...money } = v.expected;
+    expect({ subtotalFils: r.subtotalFils, taxFils: r.taxFils, totalFils: r.totalFils }).toEqual(money);
+    expect(r.saleDiscountFils).toBe(saleDiscountFils);
     expect(r.discountFils).toBe(v.creditFils ?? 0);
+    if (netFils) {
+      expect(r.lines.map((l) => l.billDiscountFils)).toEqual(billDiscountSharesFils);
+      expect(r.lines.map((l) => l.netFils)).toEqual(netFils);
+    }
   });
 });
 
@@ -136,5 +142,37 @@ describe('Phase 18: points reward', () => {
     expect(r.lineItems.at(-1)).toEqual({ name: 'Points reward', qty: 1, unitPrice: -0.5, kind: 'credit' });
     expect(r.itemStrings).toHaveLength(r.lineItems.length);
     expect(r.lineItems.reduce((s, l) => s + l.qty * l.unitPrice, 0)).toBeCloseTo(r.totalAmount, 6);
+  });
+});
+
+describe('Extra 3: discounts', () => {
+  test('item and bill discount fields: strict integers, voided lines keep none, cancel refuses a bill discount (S145)', () => {
+    expect(parseBill(body({ billDiscountFils: 100, lines: [lineOf({ itemDiscountFils: 1000 })] })).data).toMatchObject({ billDiscountFils: 100 });
+    expect(parseBill(body()).data).toMatchObject({ billDiscountFils: 0 });
+    expect(parseBill(body()).data.lines[0].itemDiscountFils).toBe(0);
+    expect(parseBill(body({ lines: [lineOf({ itemDiscountFils: 5 }), lineOf({ voided: true, itemDiscountFils: 5 })] })).data.lines[1].itemDiscountFils).toBe(0);
+    const bad = [
+      body({ billDiscountFils: '5' }), body({ billDiscountFils: 1.5 }), body({ billDiscountFils: -1 }), body({ billDiscountFils: null }),
+      body({ billDiscountFils: 100_000_001 }), body({ lines: [lineOf({ itemDiscountFils: '5' })] }), body({ lines: [lineOf({ itemDiscountFils: 1.5 })] }),
+      body({ lines: [lineOf({ itemDiscountFils: -1 })] }), body({ lines: [lineOf({ itemDiscountFils: null })] }),
+      body({ lines: [lineOf({ itemDiscountFils: 1001 })] }), // more than the line's own price
+    ];
+    for (const b of bad) expect(parseBill(b).error).toBeDefined();
+    const c = { clientId: crypto.randomUUID(), cancel: true, totalFils: 0, lines: [lineOf({ voided: true })] };
+    expect(parseBill({ ...c, billDiscountFils: 0 }).error).toBeDefined();
+  });
+  test('priceBill: a discount past the bill is discount_too_big', () => {
+    const items = new Map([[ID, { priceFils: 1000, taxRateBp: null }]]);
+    const biz = { taxRateBp: 1600, pricesIncludeTax: true };
+    expect(priceBill([{ itemId: ID, qty: 1, voided: false }], items, biz, 0, 1001)).toMatchObject({ code: 'discount_too_big' });
+    expect(priceBill([{ itemId: ID, qty: 1, voided: false, itemDiscountFils: 1001 }], items, biz)).toMatchObject({ code: 'discount_too_big' });
+    expect(priceBill([{ itemId: ID, qty: 1, voided: false }], items, biz, 0, 1000).totalFils).toBe(0);
+  });
+  test('billToReceipt: one Discount line before Tax and the reward, and the lines add up (case C)', () => {
+    const r = billToReceipt({ totalFils: 15985, taxFils: 1486, saleDiscountFils: 1500, pricesIncludeTax: false },
+      [{ name: 'A', qty: 1, unitPriceFils: 10000 }, { name: 'B', qty: 2, unitPriceFils: 2500 }, { name: 'C', qty: 3, unitPriceFils: 333 }]);
+    expect(r.lineItems.map((l) => l.kind)).toEqual([undefined, undefined, undefined, 'discount', 'tax']);
+    expect(r.lineItems[3]).toEqual({ name: 'Discount', qty: 1, unitPrice: -1.5, kind: 'discount' });
+    expect(r.lineItems.reduce((s, l) => s + l.qty * l.unitPrice, 0)).toBeCloseTo(15.985, 6);
   });
 });

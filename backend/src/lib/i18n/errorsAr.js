@@ -361,6 +361,14 @@ const EXACT = {
   'Too many points requests. Try again in a few minutes.': 'طلبات نقاط كثيرة. يمكنك المحاولة بعد دقائق.',
   'Choose an item.': 'يلزم اختيار صنف.',
   'Reward not found.': 'لم يُعثر على المكافأة.',
+  // Extra 3 (discounts, cash count, sales export): routes/posBills.js, pos.js, posDashboard.js. Arabic drafts for Obada's sign-off.
+  'This discount is more than you can give.': 'هذا الخصم أكبر مما يمكنك منحه.',
+  'The discount is more than the bill.': 'الخصم أكبر من الفاتورة.',
+  'This item is already free on this bill.': 'هذا الصنف مجاني بالفعل على هذه الفاتورة.',
+  'The cashier discount limit must be between 0% and 100%.': 'يجب أن يكون حد خصم الكاشير بين 0% و100%.',
+  'Enter the cash as an amount from 0 to 100,000 JD.': 'يلزم إدخال النقد كمبلغ من 0 إلى 100,000 د.أ.',
+  'Sales changed while you were counting. Check the expected cash again.': 'تغيّرت المبيعات أثناء العدّ. يلزم التحقق من النقد المتوقع مرة أخرى.',
+  'Too many sales for one file. Choose a shorter period.': 'مبيعات كثيرة لملف واحد. يلزم اختيار فترة أقصر.',
 };
 
 // "Password must contain …": one EXACT entry per set of missing rules, built

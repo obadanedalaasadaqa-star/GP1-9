@@ -26,7 +26,8 @@ async function readForRefund({ bid, id, clientId }) {
          FROM nexus_bills b WHERE b.id = ${id} AND b."businessId" = ${bid}) AS bill,
       (SELECT coalesce(json_agg(json_build_object('position', l.position, 'kind', l.kind, 'voided', l.voided,
                 'serialId', l."serialId", 'qtyMilli', l."qtyMilli", 'refundedQtyMilli', l."refundedQtyMilli",
-                'unitPriceFils', l."unitPriceFils", 'taxRateBp', l."taxRateBp") ORDER BY l.position), '[]'::json)
+                'unitPriceFils', l."unitPriceFils", 'taxRateBp', l."taxRateBp",
+                'itemDiscountFils', l."itemDiscountFils", 'billDiscountFils', l."billDiscountFils") ORDER BY l.position), '[]'::json)
          FROM nexus_bill_lines l WHERE l."billId" = ${id} AND l."businessId" = ${bid}) AS lines`;
   return rows[0];
 }
