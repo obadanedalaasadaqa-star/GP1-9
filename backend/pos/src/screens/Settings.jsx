@@ -1,11 +1,11 @@
 // Settings (owner, design §3.9).
 import { useEffect, useRef, useState } from 'react';
-import { api } from '../api.js';
+import { api, store, TOKEN_KEY } from '../api.js';
 import { t } from '../i18n/index.js';
 import { formatBp, parseBp } from '../lib/money.js';
 import { Icon } from '../icons.jsx';
 import {
-  BusinessCode, CancelButton, Dialog, Field, FormError, Ltr, SubmitButton, errorText, useToast,
+  BusinessCode, CancelButton, Dialog, Field, FormError, Ltr, NewPasswordField, PasswordInput, SubmitButton, errorText, useToast,
 } from '../ui.jsx';
 import { PageHead } from './Shell.jsx';
 
@@ -93,6 +93,51 @@ function ReceiptApi({ business }) {
   );
 }
 
+// Change the owner's password (Extra 2). The new token replaces this till's; other tills are signed out by the server.
+function ChangePassword() {
+  const toast = useToast();
+  const formRef = useRef(null);
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [currentError, setCurrentError] = useState(null);
+  const submit = async (e) => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    setCurrentError(null);
+    try {
+      const data = await api('/api/pos/auth/password', { method: 'PATCH', body: { currentPassword: current, newPassword: next } });
+      store(localStorage, TOKEN_KEY, data.token);
+      setCurrent('');
+      setNext('');
+      toast(t('pw.change.done'));
+    } catch (err) {
+      if (err.body?.code === 'wrong_password') {
+        setCurrentError(err.message);
+        formRef.current?.elements.currentPassword?.focus();
+      } else setError(errorText(err));
+    }
+    setBusy(false);
+  };
+  return (
+    <section className="nx-card nx-card--feature nx-stack nx-gap-16 nx-w-640" aria-labelledby="pw-h">
+      <h2 id="pw-h" className="nx-display nx-fs-18">{t('pw.change.title')}</h2>
+      <p className="nx-help">{t('pw.change.help')}</p>
+      <form ref={formRef} className="nx-stack nx-gap-16" onSubmit={submit}>
+        <Field label={t('pw.change.current')} error={currentError}>
+          {(a) => <PasswordInput {...a} name="currentPassword" required value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" />}
+        </Field>
+        <NewPasswordField label={t('forgot.newPassword')} name="newPassword" value={next} onChange={setNext} />
+        <FormError text={error} />
+        <div><SubmitButton busy={busy} className="nx-btn nx-btn--outline">{t('pw.change.button')}</SubmitButton></div>
+      </form>
+    </section>
+  );
+}
+
 export function Settings({ session, onSaved }) {
   const { business } = session;
   const toast = useToast();
@@ -160,6 +205,7 @@ export function Settings({ session, onSaved }) {
           <div><SubmitButton busy={busy}>{t('settings.save')}</SubmitButton></div>
         </form>
       </section>
+      <ChangePassword />
       <ReceiptApi business={business} />
     </>
   );

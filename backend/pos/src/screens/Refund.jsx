@@ -6,7 +6,7 @@ import { t } from '../i18n/index.js';
 import { toLatinDigits } from '../lib/digits.js';
 import { formatFils } from '../lib/money.js';
 import { refundAmount } from '../lib/refund.js';
-import { CancelButton, Dialog, FormError, Ltr, Sent, Spinner, errorText, useToast } from '../ui.jsx';
+import { CancelButton, ChipGroup, Dialog, FormError, Ltr, Sent, Spinner, errorText, useToast } from '../ui.jsx';
 import { Icon } from '../icons.jsx';
 
 // '' is 0; a whole number from 0 to [left], else NaN.
@@ -15,6 +15,9 @@ function parseQty(text, left) {
   if (s === '') return 0;
   return /^\d{1,4}$/.test(s) && Number(s) <= left ? Number(s) : NaN;
 }
+
+// The closed list the server accepts (backend/src/lib/posRefund.js).
+export const REASONS = ['damaged', 'wrong_item', 'changed_mind', 'other'];
 
 const itemLines = (bill) => bill.lines.filter((l) => l.kind === 'item' && !l.voided);
 const leftOf = (l) => l.qty - l.refundedQty;
@@ -41,7 +44,9 @@ export function Refund({ bill: first, onClose, onDone }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [banner, setBanner] = useState(null);
+  const [reason, setReason] = useState('');
   const inputs = useRef({});
+  const reasonRef = useRef(null);
 
   const lines = itemLines(bill).filter((l) => leftOf(l) > 0);
   const { chosen, amountFils, full } = calc(bill, text);
@@ -66,12 +71,13 @@ export function Refund({ bill: first, onClose, onDone }) {
       setError(t('refund.pickOne'));
       return inputs.current[lines[0]?.position]?.focus();
     }
+    if (!reason) return reasonRef.current?.querySelector('input')?.focus();
     setBusy(true);
     setError(null);
     setBanner(null);
     try {
       const data = await api(`/api/pos/bills/${encodeURIComponent(bill.id)}/refund`, {
-        method: 'POST', body: { clientId, lines: chosen, totalFils: amountFils },
+        method: 'POST', body: { clientId, lines: chosen, totalFils: amountFils, reason },
       });
       toast(t(cash ? 'refund.toastCash' : 'refund.toastCard', { amount: formatFils(data.refund.amountFils) }));
       onDone(data.bill);
@@ -136,6 +142,13 @@ export function Refund({ bill: first, onClose, onDone }) {
               </div>
             );
           })}
+        </div>
+        <div ref={reasonRef} className="nx-stack nx-gap-6">
+          <ChipGroup
+            legend={t('refund.reason')} name="reason" options={REASONS} value={reason} onChange={setReason}
+            label={(o) => t(`refund.reason.${o}`)} describedBy={submitted && !reason ? 'refund-reason-err' : undefined}
+          />
+          {submitted && !reason && <p id="refund-reason-err" className="nx-error"><Icon name="alert" size={18} />{t('refund.chooseReason')}</p>}
         </div>
         <div className="nx-stack nx-gap-6">
           <p className="nx-label nx-muted">{t(cash ? 'refund.giveCash' : 'refund.giveCard')}</p>

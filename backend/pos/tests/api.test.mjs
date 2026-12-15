@@ -52,6 +52,16 @@ test('a staff 401 removes the token and goes to Sign in with ?ended=1', async ()
   assert.equal(globalThis.location.replaced, '/pos/login?ended=1');
 });
 
+test('a 401 for an old token does not sign out a newer one (S137)', async () => {
+  replies.push({ status: 401, body: { error: 'Your session has ended. Sign in again.' } });
+  const first = api('/api/pos/items');
+  // the owner changed the password while the call was in flight: a new token is stored
+  globalThis.localStorage.setItem('nx-pos-token', 'new-tok');
+  await assert.rejects(first, { status: 401 });
+  assert.equal(globalThis.localStorage.getItem('nx-pos-token'), 'new-tok');
+  assert.equal(globalThis.location.replaced, null);
+});
+
 test('a wrong sign-in 401 is not an ended session', async () => {
   replies.push({ status: 401, body: { error: 'Invalid business code, username or password.' } });
   await assert.rejects(api('/api/pos/auth/login', { method: 'POST', body: {} }), { message: 'Invalid business code, username or password.' });

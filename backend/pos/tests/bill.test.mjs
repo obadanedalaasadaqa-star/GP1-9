@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { billReducer, clearStoredBills, hasSerial, MAX_LINES, newBill, qtyLimit, restoreBill, serializeBill, toRequestLines } from '../src/lib/bill.js';
+import {
+  afterSale, billReducer, clearStoredBills, hasSerial, heldKey, MAX_HELD, MAX_LINES, newBill, qtyLimit, restoreBill, restoreHeld,
+  serializeBill, serializeHeld, stockLeft, toRequestLines,
+} from '../src/lib/bill.js';
 
 const ID = '11111111-1111-4111-8111-111111111111';
 const A = '22222222-2222-4222-8222-222222222222';
@@ -144,4 +147,92 @@ test('restoreBill keeps a valid open request and the customer points, and drops 
   const noCustomer = JSON.parse(serializeBill(b));
   noCustomer.customer = null;
   assert.equal(restoreBill(JSON.stringify(noCustomer), A).open, null);
+});
+
+// --- Extra 2 ---
+const C = '55555555-5555-4555-8555-555555555555';
+const held = (bill, heldAt = '2026-12-15T10:32:00.000Z') => ({ heldAt, bill });
+
+test('hold and restore round-trip: lines, customer, clientId and heldAt; the held key is under the Sign out prefix', () => {
+  const b = withCustomer();
+  const back = restoreHeld(serializeHeld([held(b)]));
+  assert.equal(back.length, 1);
+  assert.equal(back[0].heldAt, '2026-12-15T10:32:00.000Z');
+  assert.equal(back[0].bill.clientId, ID);
+  assert.deepEqual(back[0].bill.customer, b.customer);
+  assert.deepEqual(toRequestLines(back[0].bill), toRequestLines(b));
+  assert.ok(heldKey('s1').startsWith('nx-pos-bill:'));
+  const m = new Map([[heldKey('s1'), 'x'], ['nx-pos-bill:s1', 'y'], ['nx-pos-lang', 'ar']]);
+  clearStoredBills({ get length() { return m.size; }, key: (i) => [...m.keys()][i] ?? null, removeItem: (k) => m.delete(k) });
+  assert.deepEqual([...m.keys()], ['nx-pos-lang']);
+});
+
+test('held bills: junk gives [], more than MAX_HELD is cut, empty and bad-time entries are dropped (S142)', () => {
+  for (const raw of [null, '', 'nope', '{}', '"x"', '[1,"a",null]', '[{"heldAt":"x","bill":"{}"}]']) assert.deepEqual(restoreHeld(raw), []);
+  const one = withCustomer();
+  assert.equal(restoreHeld(serializeHeld(Array.from({ length: 9 }, () => held(one)))).length, MAX_HELD);
+  assert.deepEqual(restoreHeld(serializeHeld([held(newBill(ID))])), []);
+  assert.deepEqual(restoreHeld(JSON.stringify([{ heldAt: 'not a time', bill: serializeBill(one) }])), []);
+  assert.deepEqual(restoreHeld(JSON.stringify([{ heldAt: '2026-12-15T10:00:00Z', bill: 5 }])), []);
+});
+
+test('a held bill never revives a points request, even if the stored text has one (S142)', () => {
+  const open = run(withCustomer(), { type: 'setOpen', open: OPEN });
+  assert.equal(restoreHeld(serializeHeld([held(open)]))[0].bill.open, null);
+  const tampered = JSON.stringify([{ heldAt: '2026-12-15T10:00:00Z', bill: serializeBill(open) }]);
+  assert.deepEqual(restoreHeld(tampered), []);
+});
+
+test('stockLeft: counts live lines of the item, ignores voided ones, null when untracked or unknown', () => {
+  const it = { ...milk, trackStock: true, stockMilli: 5000 };
+  assert.equal(stockLeft(newBill(ID), it), 5);
+  let b = run(newBill(ID), { type: 'add', item: it, qty: 2 });
+  b = run(b, { type: 'add', item: it, qty: 1 });
+  assert.equal(stockLeft(b, it), 2);
+  b = run(b, { type: 'void', key: b.lines[0].key });
+  assert.equal(stockLeft(b, it), 5);
+  assert.equal(stockLeft(b, { ...it, trackStock: false }), null);
+  assert.equal(stockLeft(b, { ...it, stockMilli: undefined }), null);
+  assert.equal(stockLeft(run(newBill(ID), { type: 'add', item: it, qty: 7 }), it), -2);
+});
+
+test('afterSale lowers only tracked items by live quantities and leaves voided lines out', () => {
+  const tracked = { ...milk, trackStock: true, stockMilli: 5000 };
+  const other = { id: C, name: 'Tea', priceFils: 500, trackStock: true, stockMilli: 3000 };
+  const menu = { id: B, name: 'Meal', priceFils: 900, trackStock: false, stockMilli: 0 };
+  let b = run(newBill(ID), { type: 'add', item: tracked, qty: 2 }, { type: 'add', item: other }, { type: 'add', item: menu });
+  b = run(b, { type: 'void', key: b.lines[1].key });
+  const changed = afterSale([tracked, other, menu], b.lines);
+  assert.deepEqual(changed.map((i) => [i.id, i.stockMilli]), [[A, 3000]]);
+});
+
+test('undoVoid adds a copy as a new live line and keeps the voided one', () => {
+  let b = run(newBill(ID), { type: 'add', item: milk, qty: 3 });
+  const key = b.lines[0].key;
+  b = run(b, { type: 'void', key });
+  const undone = run(b, { type: 'undoVoid', key });
+  assert.equal(undone.lines.length, 2);
+  assert.equal(undone.lines[0].voided, true);
+  assert.deepEqual([undone.lines[1].voided, undone.lines[1].qty, undone.lines[1].maxQty, undone.lines[1].itemId], [false, 3, 3, A]);
+  assert.notEqual(undone.lines[1].key, key);
+  assert.equal(undone.last, undone.lines[1].key);
+});
+
+test('undoVoid does nothing on a live line, an unknown key, at 300 lines, while open, or when the serial is live again', () => {
+  let b = run(newBill(ID), { type: 'add', item: milk });
+  assert.equal(run(b, { type: 'undoVoid', key: b.lines[0].key }), b);
+  assert.equal(run(b, { type: 'undoVoid', key: 'zz' }), b);
+  const voided = run(b, { type: 'void', key: b.lines[0].key });
+  const full = { ...voided, lines: [...voided.lines, ...Array.from({ length: MAX_LINES - 1 }, (_, i) => ({ ...voided.lines[0], key: `f${i}`, voided: false }))] };
+  assert.equal(run(full, { type: 'undoVoid', key: voided.lines[0].key }), full);
+  const open = { ...voided, customer: { serial: 'NXS-AAAAA-BBBBB', firstName: 'L', points: 0 }, open: OPEN };
+  assert.equal(run(open, { type: 'undoVoid', key: voided.lines[0].key }), open);
+  let s = run(newBill(ID), { type: 'add', item: phone, serial: 'S1' });
+  s = run(s, { type: 'void', key: s.lines[0].key }, { type: 'add', item: phone, serial: 'S1' });
+  assert.equal(run(s, { type: 'undoVoid', key: s.lines[0].key }), s);
+  // the serial line goes back when the same serial is not live
+  const sv = run(newBill(ID), { type: 'add', item: phone, serial: 'S2' });
+  const undoS = run(sv, { type: 'void', key: sv.lines[0].key }, { type: 'undoVoid', key: sv.lines[0].key });
+  assert.equal(undoS.lines.length, 2);
+  assert.ok(hasSerial(undoS, 'S2'));
 });

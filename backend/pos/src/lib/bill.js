@@ -5,6 +5,9 @@ export const MAX_LINES = 300;
 export const MAX_QTY = 9999;
 const KEY_PREFIX = 'nx-pos-bill:';
 export const billKey = (staffId) => `${KEY_PREFIX}${staffId}`;
+// Held bills share the prefix, so an explicit Sign out removes them with the open bill (Extra 2).
+export const heldKey = (staffId) => `${KEY_PREFIX}${staffId}:held`;
+export const MAX_HELD = 5;
 
 // open: { id, until, creditFils, cost, itemName } while a points request waits for the customer (Phase 18).
 export const newBill = (clientId) => ({ clientId, lines: [], customer: null, multiplier: null, last: null, next: 1, open: null });
@@ -48,7 +51,7 @@ const mapLine = (bill, key, fn) => ({
 
 export function billReducer(bill, a) {
   // The lines are frozen while the customer decides (the open bill is what they approve).
-  if (bill.open && ['add', 'setQty', 'void', 'setCustomer', 'clearCustomer'].includes(a.type)) return bill;
+  if (bill.open && ['add', 'setQty', 'void', 'undoVoid', 'setCustomer', 'clearCustomer'].includes(a.type)) return bill;
   switch (a.type) {
     case 'setOpen': return { ...bill, open: a.open };
     case 'unlock': return { ...bill, open: null, clientId: a.clientId }; // the dropped reward needs a new clientId
@@ -60,6 +63,12 @@ export function billReducer(bill, a) {
         return { ...l, qty: q, maxQty: Math.max(l.maxQty, q) };
       });
     case 'void': return mapLine(bill, a.key, (l) => ({ ...l, voided: true, flag: null }));
+    case 'undoVoid': { // a copy goes back as a new live line; the voided one stays, so the owner still sees the void
+      const v = bill.lines.find((l) => l.key === a.key);
+      if (!v?.voided || bill.lines.length >= MAX_LINES || (v.serial && hasSerial(bill, v.serial))) return bill;
+      const key = `l${bill.next}`;
+      return { ...bill, lines: [...bill.lines, { ...v, key, voided: false, maxQty: v.qty, flag: null }], last: key, next: bill.next + 1 };
+    }
     case 'setCustomer': return { ...bill, customer: { serial: a.serial, firstName: a.firstName, points: a.points ?? 0 } };
     case 'clearCustomer': return { ...bill, customer: null };
     case 'setMultiplier': return { ...bill, multiplier: a.qty };
@@ -78,6 +87,20 @@ export function billReducer(bill, a) {
       };
     default: return bill;
   }
+}
+
+/** Units left of a stock-tracked [item] once the live lines of [bill] are sold; null when untracked or unknown. */
+export function stockLeft(bill, item) {
+  if (!item.trackStock || !Number.isFinite(item.stockMilli)) return null;
+  return item.stockMilli / 1000 - liveLines(bill).filter((l) => l.itemId === item.id).reduce((n, l) => n + l.qty, 0);
+}
+
+/** The cached [items] a paid bill touched, with their stock lowered by the live quantities of [lines]. */
+export function afterSale(items, lines) {
+  const sold = new Map();
+  for (const l of lines) if (!l.voided) sold.set(l.itemId, (sold.get(l.itemId) ?? 0) + l.qty);
+  return items.filter((i) => i.trackStock && Number.isFinite(i.stockMilli) && sold.has(i.id))
+    .map((i) => ({ ...i, stockMilli: i.stockMilli - sold.get(i.id) * 1000 }));
 }
 
 /** The request lines for POST /api/pos/bills. */
@@ -99,6 +122,26 @@ export const serializeBill = (bill) => JSON.stringify({
   open: bill.open,
   lines: bill.lines.map(({ itemId, name, priceFils, taxRateBp, qty, maxQty, serial, voided }) => ({ itemId, name, priceFils, taxRateBp, qty, maxQty, serial, voided })),
 });
+
+/** Held bills as stored text. A held bill never keeps a points request (S142). */
+export const serializeHeld = (list) => JSON.stringify(list.map(({ heldAt, bill }) => ({ heldAt, bill: serializeBill({ ...bill, open: null }) })));
+
+/** Stored held bills: at most MAX_HELD, each checked by restoreBill; empty, open or oddly-timed entries are dropped; junk gives []. */
+export function restoreHeld(raw) {
+  try {
+    const list = JSON.parse(raw);
+    if (!Array.isArray(list)) return [];
+    const out = [];
+    for (const e of list.slice(0, MAX_HELD)) {
+      if (!e || typeof e.heldAt !== 'string' || Number.isNaN(Date.parse(e.heldAt)) || typeof e.bill !== 'string') continue;
+      const bill = restoreBill(e.bill, null);
+      if (bill.clientId && !bill.open && (bill.lines.length || bill.customer)) out.push({ heldAt: e.heldAt, bill });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
 
 /** Parses stored text with every field checked; falls back to an empty bill with `fallbackId`. */
 export function restoreBill(raw, fallbackId) {

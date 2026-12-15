@@ -75,6 +75,7 @@ export function ItemFormDialog({ business, item, initial, onClose, onSaved }) {
     rate: item?.taxRateBp != null ? formatBp(item.taxRateBp) : '',
     barcode: item?.barcode ?? initial?.barcode ?? '',
     imageUrl: item?.imageUrl ?? null,
+    favourite: item?.favourite ?? false,
     trackStock: item?.trackStock ?? true,
     serialTracked: item?.serialTracked ?? false,
     low: item?.lowStockQty != null ? String(item.lowStockQty) : '',
@@ -110,6 +111,7 @@ export function ItemFormDialog({ business, item, initial, onClose, onSaved }) {
       taxRateBp: f.own ? parseBp(f.rate) ?? f.rate : null,
       barcode: toLatinDigits(f.barcode).trim() || null,
       imageUrl: f.imageUrl,
+      favourite: f.favourite,
     };
     if (pickType) body.kind = f.kind;
     if (!noStock) body.lowStockQty = level;
@@ -237,6 +239,12 @@ export function ItemFormDialog({ business, item, initial, onClose, onSaved }) {
             />
           )}
         </Field>
+        <div className="nx-stack">
+          <label className="nx-check-row">
+            <input type="checkbox" name="favourite" checked={f.favourite} onChange={set('favourite')} />
+            <Icon name="star" size={18} />{t('item.favourite')}
+          </label>
+        </div>
         {!noStock && <div className="nx-stack">
           <label className="nx-check-row">
             <input ref={nextRef} type="checkbox" name="trackStock" disabled={locked} checked={f.trackStock || f.serialTracked} onChange={set('trackStock')} />

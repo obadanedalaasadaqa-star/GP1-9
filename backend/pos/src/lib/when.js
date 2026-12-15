@@ -10,3 +10,6 @@ export const formatWhen = (iso) => new Intl.DateTimeFormat(lang() === 'ar' ? 'ar
 export const formatDayRange = (from, to, l = lang()) => new Intl.DateTimeFormat(l === 'ar' ? 'ar-JO-u-nu-latn' : 'en-GB', {
   day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
 }).formatRange(new Date(`${from}T00:00:00Z`), new Date(`${to}T00:00:00Z`));
+
+// "14:32" in Latin digits.
+export const formatTime = (iso) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));

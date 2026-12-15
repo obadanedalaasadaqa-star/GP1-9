@@ -6,7 +6,7 @@ import { Link } from '../nav.jsx';
 import { Icon } from '../icons.jsx';
 import { toLatinDigits } from '../lib/digits.js';
 import {
-  BusinessCode, errorText, Field, FormError, LangSwitch, Ltr, NewPasswordField, PasswordInput, SubmitButton, rich, useToast,
+  BusinessCode, ChipGroup, errorText, Field, FormError, LangSwitch, Ltr, NewPasswordField, PasswordInput, SubmitButton, rich, useToast,
 } from '../ui.jsx';
 
 const TYPES = ['retail', 'restaurant', 'services'];
@@ -95,28 +95,12 @@ export function SignIn({ onSignedIn, onLang }) {
         <Field label={t('signIn.password')}>
           {(a) => <PasswordInput {...a} name="password" required value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />}
         </Field>
+        <Link className="nx-link" to="/pos/forgot">{t('forgot.link')}</Link>
         <FormError text={error} />
         <SubmitButton busy={busy} className="nx-btn nx-btn--block">{t('signIn.button')}</SubmitButton>
       </form>
       <p className="nx-row nx-center nx-gap-6 nx-fs-14">{t('signIn.toSignUp')} <Link className="nx-link" to="/pos/signup">{t('signIn.toSignUpLink')}</Link></p>
     </Hero>
-  );
-}
-
-function ChipGroup({ legend, help, name, options, value, onChange, label, dot }) {
-  return (
-    <fieldset className="nx-stack nx-gap-6">
-      <legend className="nx-field-label">{legend}</legend>
-      {help && <p className="nx-help">{help}</p>}
-      <div className="nx-chips">
-        {options.map((o) => (
-          <label key={o} className="nx-chip">
-            <input className="nx-visually-hidden" type="radio" name={name} value={o} required checked={value === o} onChange={() => onChange(o)} />
-            {dot && <span className={`nx-dot nx-dot--${o}`} />}{label(o)}
-          </label>
-        ))}
-      </div>
-    </fieldset>
   );
 }
 
@@ -237,6 +221,105 @@ export function Verify({ session, onVerified, onLang }) {
       <div className="nx-stack nx-center">
         <button type="button" className="nx-text-btn" onClick={() => signOut()}>{t('common.signOut')}</button>
       </div>
+    </Hero>
+  );
+}
+
+// Owner forgot password: business code + email, then the emailed 6-digit code and a new password (Extra 2).
+// The server answers the same whether or not the owner exists, so step 2 never says the account was found.
+export function Forgot({ onSignedIn, onLang }) {
+  const toast = useToast();
+  const saved = read(localStorage, CODE_KEY) ?? '';
+  const [step, setStep] = useState(1);
+  const [code, setCode] = useState(saved);
+  const [email, setEmail] = useState('');
+  const [otp, setOtp] = useState('');
+  const [password, setPassword] = useState('');
+  const [wait, setWait] = useState(0);
+  const [ready, setReady] = useState('');
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState(null);
+  useEffect(() => {
+    if (wait <= 0) return undefined;
+    const id = setTimeout(() => {
+      setWait(wait - 1);
+      if (wait === 1) setReady(t('verify.resendReady'));
+    }, 1000);
+    return () => clearTimeout(id);
+  }, [wait]);
+  const send = async (e) => {
+    e?.preventDefault();
+    if (sending) return;
+    setSending(true);
+    setSendError(null);
+    setReady('');
+    try {
+      await api('/api/pos/auth/forgot-password', { method: 'POST', body: { businessCode: code, email } });
+      setStep(2);
+      setWait(60);
+    } catch (err) {
+      setSendError(errorText(err));
+    }
+    setSending(false);
+  };
+  const { busy, error, submit } = useSubmit(async () => {
+    const data = await api('/api/pos/auth/reset-password', {
+      method: 'POST', body: { businessCode: code, email, code: toLatinDigits(otp).trim(), newPassword: password },
+    });
+    store(localStorage, CODE_KEY, data.business.code);
+    toast(t('pw.change.done'));
+    onSignedIn(data);
+  });
+  const back = <div className="nx-stack nx-center"><Link className="nx-link" to="/pos/login">{t('forgot.back')}</Link></div>;
+  return (
+    <Hero title={t('forgot.title')} onLang={onLang}>
+      {step === 1 ? (
+        <form className="nx-stack nx-gap-16" onSubmit={send}>
+          <p>{t('forgot.intro')}</p>
+          <Field label={t('signIn.code')} help={t('signIn.codeHelp')}>
+            {(a) => (
+              <input
+                {...a} className="nx-input nx-mono nx-latin" name="businessCode" required value={code} maxLength={6} dir="ltr"
+                autoComplete="off" autoCapitalize="characters" spellCheck="false" autoCorrect="off" autoFocus={!saved}
+                onChange={(e) => setCode(rewrite(e, (v) => toLatinDigits(v).toUpperCase()))}
+              />
+            )}
+          </Field>
+          <Field label={t('forgot.email')}>
+            {(a) => (
+              <input
+                {...a} className="nx-input" name="email" type="email" required dir="ltr" autoComplete="username" spellCheck="false"
+                autoFocus={!!saved} value={email} onChange={(e) => setEmail(e.target.value)}
+              />
+            )}
+          </Field>
+          <p className="nx-help">{t('forgot.cashierNote')}</p>
+          <FormError text={sendError} />
+          <SubmitButton busy={sending} className="nx-btn nx-btn--block">{t('forgot.send')}</SubmitButton>
+        </form>
+      ) : (
+        <form className="nx-stack nx-gap-16" onSubmit={submit}>
+          <Field label={t('verify.code')} help={rich('forgot.sent', { email: <Ltr className="nx-w700">{email.trim()}</Ltr> })}>
+            {(a) => (
+              <input
+                {...a} className="nx-input nx-input--code nx-mono nx-latin" name="code" required inputMode="numeric" autoComplete="one-time-code"
+                maxLength={6} dir="ltr" autoFocus value={otp} onChange={(e) => setOtp(rewrite(e, toLatinDigits))}
+              />
+            )}
+          </Field>
+          <NewPasswordField label={t('forgot.newPassword')} value={password} onChange={setPassword} />
+          <FormError text={error} />
+          <SubmitButton busy={busy} className="nx-btn nx-btn--block">{t('forgot.set')}</SubmitButton>
+          <div className="nx-stack nx-center">
+            <button type="button" className="nx-text-btn" disabled={wait > 0 || sending} onClick={send}>
+              {wait > 0 ? rich('forgot.resendIn', { time: <Ltr className="nx-mono nx-latin">{mmss(wait)}</Ltr> }) : t('forgot.resend')}
+            </button>
+            <p className="nx-visually-hidden" aria-live="polite">{ready}</p>
+            <FormError text={sendError} />
+          </div>
+        </form>
+      )}
+      {back}
     </Hero>
   );
 }

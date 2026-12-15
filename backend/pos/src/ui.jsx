@@ -53,6 +53,24 @@ export function Field({ label, help, error, optional, children, helpLive }) {
   );
 }
 
+// Radio chips in a fieldset (Sign up, Refund reason).
+export function ChipGroup({ legend, help, name, options, value, onChange, label, dot, describedBy }) {
+  return (
+    <fieldset className="nx-stack nx-gap-6" aria-describedby={describedBy}>
+      <legend className="nx-field-label">{legend}</legend>
+      {help && <p className="nx-help">{help}</p>}
+      <div className="nx-chips">
+        {options.map((o) => (
+          <label key={o} className="nx-chip">
+            <input className="nx-visually-hidden" type="radio" name={name} value={o} required checked={value === o} onChange={() => onChange(o)} />
+            {dot && <span className={`nx-dot nx-dot--${o}`} />}{label(o)}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 export function PasswordInput({ autoComplete, ...props }) {
   const [shown, setShown] = useState(false);
   return (

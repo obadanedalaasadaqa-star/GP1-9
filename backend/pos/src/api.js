@@ -41,8 +41,9 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
   const staff = path.startsWith('/api/pos/');
   const admin = path.startsWith('/api/admin/');
   const headers = { 'Accept-Language': globalThis.document?.documentElement.lang === 'ar' ? 'ar' : 'en' };
+  let token = null; // the token this request used, so a late 401 of an old one can't end a newer session (S137)
   if (staff) {
-    const token = read(localStorage, TOKEN_KEY);
+    token = read(localStorage, TOKEN_KEY);
     if (token) headers.Authorization = `Bearer ${token}`;
   }
   if (admin) {
@@ -60,7 +61,7 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
   const data = await res.json().catch(() => ({}));
   if (res.ok) return data;
   // A wrong sign-in is a 401 too, but it isn't an ended session.
-  if (res.status === 401 && staff && path !== '/api/pos/auth/login') signOut(true);
+  if (res.status === 401 && staff && path !== '/api/pos/auth/login' && read(localStorage, TOKEN_KEY) === token) signOut(true);
   if (res.status === 401 && admin) {
     store(sessionStorage, ADMIN_KEY, null);
     handlers.adminLocked();

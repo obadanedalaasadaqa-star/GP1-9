@@ -24,6 +24,8 @@ const paths = {
   chart: <path d="M5 20V10M12 20V4M19 20V13" />,
   chat: <path d="M4 5h16v11H9l-5 4V5Z" />,
   star: <path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z" />,
+  volume: <><path d="M4 9v6h4l5 4V5L8 9H4Z" /><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" /></>,
+  volumeOff: <><path d="M4 9v6h4l5 4V5L8 9H4Z" /><path d="m17 9 5 6m0-6-5 6" /></>,
   dot: <circle cx="12" cy="12" r="3" fill="currentColor" />,
 };
 

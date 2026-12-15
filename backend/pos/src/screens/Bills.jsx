@@ -8,10 +8,11 @@ import { rewardLabel } from './Redeem.jsx';
 import { formatFils, formatSigned } from '../lib/money.js';
 import { initialList, listReducer } from '../lib/paging.js';
 import { formatWhen } from '../lib/when.js';
-import { Dialog, ErrorCard, LoadingCard, Ltr, Sent, Spinner, errorText, useToast } from '../ui.jsx';
+import { toLatinDigits } from '../lib/digits.js';
+import { Dialog, ErrorCard, Field, LoadingCard, Ltr, Sent, Spinner, SubmitButton, errorText, useToast } from '../ui.jsx';
 import { PageHead } from './Shell.jsx';
 import { PrintBill, printNow } from './PrintBill.jsx';
-import { Refund } from './Refund.jsx';
+import { REASONS, Refund } from './Refund.jsx';
 
 // A bill that was paid, even if it has been refunded since.
 const PAID = ['paid', 'partly_refunded', 'refunded'];
@@ -35,36 +36,89 @@ function Badges({ b }) {
   );
 }
 
+// A local day ('YYYY-MM-DD') as the server's bounds=<from>,<to>: this midnight to the next.
+const dayBounds = (ymd) => {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return `${new Date(y, m - 1, d).toISOString()},${new Date(y, m - 1, d + 1).toISOString()}`;
+};
+
 export function Bills({ session }) {
   const owner = session.staff.role === 'owner';
   const [list, dispatch] = useReducer(listReducer, initialList);
   const reqRef = useRef(0);
+  const [number, setNumber] = useState('');
+  const [date, setDate] = useState('');
+  const filter = useRef({ number: '', date: '' }); // what the list shows; "Load more" and "Try again" keep it
+  const numberRef = useRef(null);
 
   const load = (append) => {
     const req = ++reqRef.current;
     dispatch({ type: 'start', req, append });
-    api(`/api/pos/bills${append ? `?cursor=${encodeURIComponent(list.nextCursor)}` : ''}`).then(
+    const q = new URLSearchParams();
+    if (append) q.set('cursor', list.nextCursor);
+    if (filter.current.number) q.set('number', filter.current.number);
+    if (filter.current.date) q.set('bounds', dayBounds(filter.current.date));
+    const qs = q.toString();
+    api(`/api/pos/bills${qs ? `?${qs}` : ''}`).then(
       (d) => dispatch({ type: 'done', req, data: { items: d.bills, nextCursor: d.nextCursor, total: null } }),
       (error) => dispatch({ type: 'fail', req, error }),
     );
   };
   useEffect(() => load(false), []);
 
+  const find = (e) => {
+    e.preventDefault();
+    filter.current = { number, date };
+    load(false);
+  };
+  const clear = () => {
+    setNumber('');
+    setDate('');
+    filter.current = { number: '', date: '' };
+    load(false);
+    numberRef.current?.focus();
+  };
+
   const { items, nextCursor, loading, error } = list;
   const first = loading && items.length === 0;
+  const filtered = !!(filter.current.number || filter.current.date);
   return (
     <>
       <PageHead title={t('bills.title')} business={session.business} />
+      <search>
+        <form className="nx-find" onSubmit={find}>
+          <Field label={t('bills.number')}>
+            {(a) => (
+              <input
+                {...a} ref={numberRef} className="nx-input nx-mono nx-latin" name="number" inputMode="numeric" maxLength={9} dir="ltr" autoComplete="off"
+                enterKeyHint="search" value={number} onChange={(e) => setNumber(toLatinDigits(e.target.value).replace(/\D/g, ''))}
+              />
+            )}
+          </Field>
+          <Field label={t('bills.date')}>
+            {(a) => <input {...a} className="nx-input" name="date" type="date" dir="ltr" max={new Date().toLocaleDateString('en-CA')} value={date} onChange={(e) => setDate(e.target.value)} />}
+          </Field>
+          <SubmitButton busy={loading}>{t('bills.find')}</SubmitButton>
+          <button type="button" className="nx-btn nx-btn--outline" onClick={clear}>{t('bills.clear')}</button>
+        </form>
+      </search>
       {first && <LoadingCard />}
       {error && items.length === 0 && <ErrorCard error={error} onRetry={() => load(false)} />}
       {!first && !(error && items.length === 0) && (
         <div className="nx-card nx-card--flush" aria-busy={loading || undefined}>
           {items.length === 0 ? (
-            <div className="nx-stack nx-gap-8 nx-pad-22">
-              <p className="nx-display nx-fs-18">{t('bills.empty')}</p>
-              <p className="nx-fs-13 nx-muted">{t('bills.emptyHelp')}</p>
-              <div><Link to="/pos/sell" className="nx-btn nx-btn--outline nx-btn--compact">{t('bills.goSell')}</Link></div>
-            </div>
+            filtered ? (
+              <div className="nx-stack nx-gap-8 nx-pad-22" role="status">
+                <p className="nx-display nx-fs-18">{t('bills.noMatch')}</p>
+                <p className="nx-fs-13 nx-muted">{t(owner ? 'bills.noMatchHelp' : 'bills.noMatchCashier')}</p>
+              </div>
+            ) : (
+              <div className="nx-stack nx-gap-8 nx-pad-22">
+                <p className="nx-display nx-fs-18">{t('bills.empty')}</p>
+                <p className="nx-fs-13 nx-muted">{t('bills.emptyHelp')}</p>
+                <div><Link to="/pos/sell" className="nx-btn nx-btn--outline nx-btn--compact">{t('bills.goSell')}</Link></div>
+              </div>
+            )
           ) : (
             <table className="nx-table">
               <thead>
@@ -297,6 +351,7 @@ export function BillDetail({ id, session }) {
                 <th scope="col">{t('refunds.colDate')}</th>
                 {owner && <th scope="col">{t('refunds.colBy')}</th>}
                 <th scope="col">{t('refunds.colItems')}</th>
+                <th scope="col">{t('refund.reason')}</th>
                 {owner && <th scope="col" className="nx-end">{t('refunds.colPoints')}</th>}
                 <th scope="col" className="nx-end">{t('refunds.colAmount')}</th>
               </tr>
@@ -309,6 +364,7 @@ export function BillDetail({ id, session }) {
                   <td className="nx-fs-14">
                     {r.lines.map((l) => <p key={l.position}><Sent>{l.name}</Sent> × <Ltr className="nx-mono nx-latin">{l.qty}</Ltr></p>)}
                   </td>
+                  <td className="nx-fs-14">{REASONS.includes(r.reason) ? t(`refund.reason.${r.reason}`) : <span className="nx-muted">—</span>}</td>
                   {owner && (
                     <td className="nx-end nx-nowrap">
                       {bill.receiptSent || bill.claimed ? <Ltr className="nx-mono nx-latin">{formatSigned(r.loyaltyDelta)}</Ltr> : <span className="nx-muted">—</span>}

@@ -450,12 +450,12 @@ dialog.nx-dialog::backdrop { background: var(--nx-backdrop); }
 
 /* Phase 19: single-line names in tables, and the refund dialog's line list */
 .nx-clip { display: block; max-inline-size: 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nx-refund-lines { border: 2px solid var(--nx-line); border-radius: 14px; max-block-size: 30dvh; overflow-y: auto; overscroll-behavior: contain; }
-.nx-refund-line {
+.nx-refund-lines, .nx-held-list { border: 2px solid var(--nx-line); border-radius: 14px; max-block-size: 30dvh; overflow-y: auto; overscroll-behavior: contain; }
+.nx-refund-line, .nx-held-line {
   display: grid; grid-template-columns: 1fr auto; gap: var(--nx-s12); align-items: center; min-block-size: 52px;
   padding: var(--nx-s12) var(--nx-s14); border-block-end: 2px dotted var(--nx-hairline);
 }
-.nx-refund-line:last-child { border-block-end: 0; }
+.nx-refund-line:last-child, .nx-held-line:last-child { border-block-end: 0; }
 .nx-refund-check { display: grid; place-items: center; inline-size: 44px; block-size: 44px; cursor: pointer; }
 .nx-refund-check input { inline-size: 20px; block-size: 20px; }
 /* Phase 22: Ask AI messages and report tips (design §8) */
@@ -480,3 +480,6 @@ dialog.nx-dialog::backdrop { background: var(--nx-backdrop); }
   border-radius: 999px; background: transparent; color: var(--nx-text); font: 700 var(--nx-fs-15) var(--nx-font-body); cursor: pointer;
 }
 .nx-photo-row { display: flex; align-items: flex-start; gap: var(--nx-s12); }
+/* Extra 2: the Bills search row lines its buttons up with the bottom of the inputs */
+.nx-find { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--nx-s12); }
+.nx-find .nx-field { flex: 1 1 160px; max-inline-size: 240px; }

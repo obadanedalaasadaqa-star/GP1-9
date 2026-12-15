@@ -4,14 +4,19 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api, read, store } from '../api.js';
 import { t } from '../i18n/index.js';
 import { Icon } from '../icons.jsx';
-import { billKey, billReducer, hasSerial, liveLines, MAX_LINES, newBill, restoreBill, serializeBill, toRequestLines } from '../lib/bill.js';
+import {
+  afterSale, billKey, billReducer, hasSerial, heldKey, liveLines, MAX_HELD, MAX_LINES, newBill, restoreBill, restoreHeld, serializeBill,
+  serializeHeld, stockLeft, toRequestLines,
+} from '../lib/bill.js';
 import { startCamera } from '../lib/camera.js';
 import { toLatinDigits } from '../lib/digits.js';
-import { formatFils, parseFils } from '../lib/money.js';
+import { formatFils, formatInt, parseFils } from '../lib/money.js';
 import { rewardCredit, rewardLine } from '../lib/loyalty.js';
 import { createQueue } from '../lib/queue.js';
 import { parseScan } from '../lib/scan.js';
+import { beep, setSound, soundOn } from '../lib/sound.js';
 import { computeTotals } from '../lib/totals.js';
+import { formatTime } from '../lib/when.js';
 import { Dialog, Field, FormError, Ltr, Sent, Spinner, SubmitButton, errorText, isPlainEnter, rich, useToast } from '../ui.jsx';
 import { ReceiptStatus } from './Bills.jsx';
 import { ItemFormDialog } from './Item.jsx';
@@ -39,6 +44,8 @@ function useCatalogue() {
     }
     setVersion((v) => v + 1);
   };
+  // A sale lowers the cached stock without a /catalog call (posCatalog allows only 30 per 10 minutes); the 5-minute sync corrects it.
+  const sold = (lines) => upsert(afterSale([...items.current.values()], lines));
   const load = (delta) => {
     const p = api(`/api/pos/catalog${delta && at.current ? `?since=${encodeURIComponent(at.current)}` : ''}`).then(
       (d) => { upsert(d.items); at.current = d.at; setState('ready'); },
@@ -58,7 +65,7 @@ function useCatalogue() {
     return m;
   }, [version]);
   const all = useMemo(() => [...items.current.values()], [version]);
-  return { state, byBarcode, all, upsert, reload: load, ready };
+  return { state, byBarcode, all, upsert, sold, reload: load, ready };
 }
 
 function CameraPanel({ onCode, onClose }) {
@@ -227,6 +234,39 @@ function CancelDialog({ onKeep, onConfirm }) {
   );
 }
 
+function HeldDialog({ held, business, canBring, onBring, onClose }) {
+  return (
+    <Dialog title={t('hold.list', { n: held.length })} onClose={onClose}>
+      <div className="nx-stack nx-gap-16">
+        {!canBring && <p id="held-hint" className="nx-help">{t('hold.finish')}</p>}
+        <ul className="nx-held-list nx-rules">
+          {held.map((h, i) => {
+            const time = formatTime(h.heldAt);
+            return (
+              <li key={h.bill.clientId} className="nx-held-line">
+                <div className="nx-stack nx-gap-6">
+                  {h.bill.customer ? <span className="nx-w600"><Sent>{h.bill.customer.firstName}</Sent></span> : <span className="nx-muted">{t('hold.noCustomer')}</span>}
+                  <span className="nx-mono nx-fs-13 nx-muted">
+                    {rich('hold.meta', { items: t('sell.itemsCount', { n: liveLines(h.bill).length }), time: <Ltr>{time}</Ltr> })}
+                  </span>
+                </div>
+                <div className="nx-stack nx-gap-6" style={{ alignItems: 'flex-end' }}>
+                  <Ltr className="nx-mono nx-latin nx-nowrap">{formatFils(computeTotals(h.bill.lines, business).totalFils)}</Ltr>
+                  <button
+                    type="button" className="nx-btn nx-btn--outline nx-btn--compact" data-autofocus={i === 0 || undefined} disabled={!canBring}
+                    aria-describedby={canBring ? undefined : 'held-hint'} aria-label={t('hold.bringLabel', { time })} onClick={() => onBring(h)}
+                  >{t('hold.bring')}</button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        <p className="nx-help">{t('hold.stay')}</p>
+      </div>
+    </Dialog>
+  );
+}
+
 export function Sell({ session }) {
   const { staff, business } = session;
   const owner = staff.role === 'owner';
@@ -237,6 +277,9 @@ export function Sell({ session }) {
     const raw = read(localStorage, billKey(staff.id));
     return raw ? restoreBill(raw, newId()) : newBill(newId());
   });
+  // Held bills (Extra 2): this staff member's, never one that is also the open bill (S142).
+  const [held, setHeld] = useState(() => restoreHeld(read(localStorage, heldKey(staff.id))).filter((h) => h.bill.clientId !== bill.clientId));
+  const [sound, setSoundState] = useState(soundOn);
   const billRef = useRef(bill);
   const act = (a) => {
     billRef.current = billReducer(billRef.current, a);
@@ -301,6 +344,15 @@ export function Sell({ session }) {
   const payable = lives.length > 0 && !gone;
 
   // --- adding ---
+  // After an item went on the bill: the live text, the sound, and the low-stock warning (advice only; the sale is never blocked).
+  const added = (next, item, n) => {
+    const left = stockLeft(next, item);
+    const low = left !== null && item.lowStockQty != null && left <= item.lowStockQty
+      ? t(left >= 1 ? 'sell.lowStock' : 'sell.noStock', { n: formatInt(Math.trunc(left)), name: item.name }) : null;
+    setMsg(low ? { text: low } : null);
+    say(`${t('say.added', { name: item.name, n, amount: money(computeTotals(next.lines, business).totalFils) })}${low ? ` ${low}` : ''}`);
+    beep(true);
+  };
   const addItem = (item) => {
     const b = billRef.current;
     if (b.open) { warn(t('wait.locked')); return; }
@@ -313,21 +365,20 @@ export function Sell({ session }) {
     const merges = b.lines.some((l) => l.itemId === item.id && !l.voided && !l.serial);
     if (!merges && b.lines.length >= MAX_LINES) { warn(t('msg.lineCap')); return; }
     const next = act({ type: 'add', item, qty: mult ?? 1 });
-    setMsg(null);
     const line = next.lines.find((l) => l.key === next.last);
-    say(t('say.added', { name: item.name, n: line?.qty ?? 1, amount: money(computeTotals(next.lines, business).totalFils) }));
+    added(next, item, line?.qty ?? 1);
   };
   const addSerial = (item, serial) => {
     setDialog(null);
     if (billRef.current.lines.length >= MAX_LINES) { warn(t('msg.lineCap')); return; }
     const next = act({ type: 'add', item, serial });
-    setMsg(null);
-    say(t('say.added', { name: item.name, n: 1, amount: money(computeTotals(next.lines, business).totalFils) }));
+    added(next, item, 1);
     focusScan();
   };
 
   const unknown = (code) => {
     const text = t(owner ? 'msg.unknownOwner' : 'msg.unknownCashier', { code });
+    beep(false);
     warn(text, owner ? { label: t('msg.addItem'), run: () => setDialog({ addBarcode: code }) } : undefined);
   };
 
@@ -339,10 +390,11 @@ export function Sell({ session }) {
       const { items } = await api(`/api/pos/items?barcode=${encodeURIComponent(code)}`);
       const it = items[0];
       if (!it) return unknown(code);
-      if (!it.active) return warn(t('msg.archived'));
+      if (!it.active) { beep(false); return warn(t('msg.archived')); }
       cat.upsert([it]);
       return addItem(it);
     } catch (err) {
+      beep(false);
       return warn(errorText(err));
     }
   }
@@ -355,8 +407,10 @@ export function Sell({ session }) {
       if (!serial) return undefined;
       act({ type: 'setCustomer', serial, firstName: customer.firstName, points: customer.points });
       setMsg(null);
+      beep(true);
       return say(t('say.customer', { name: customer.firstName }));
     } catch (err) {
+      beep(false);
       return warn(err instanceof ApiError && err.status === 403 ? t('msg.pending') : errorText(err));
     }
   }
@@ -364,11 +418,11 @@ export function Sell({ session }) {
   const submitCode = async (raw) => {
     const p = parseScan(raw);
     if (billRef.current.open && p.kind !== 'arabic') return warn(t('wait.locked'));
-    if (p.kind === 'arabic') return warn(t('catalogue.arabicKeys'));
+    if (p.kind === 'arabic') { beep(false); return warn(t('catalogue.arabicKeys')); }
     if (p.kind === 'multiplier') { act({ type: 'setMultiplier', qty: p.qty }); return setMsg(null); }
     if (p.kind === 'customer') return addCustomer(p.code);
     if (p.kind === 'barcode') return addByBarcode(p.code);
-    if (p.kind === 'text') return warn(t('sell.noMatch', { text: p.text }));
+    if (p.kind === 'text') { beep(false); return warn(t('sell.noMatch', { text: p.text })); }
     return undefined;
   };
   // The queue lives across renders, so it calls the newest submitCode through a ref.
@@ -388,7 +442,8 @@ export function Sell({ session }) {
   const showResults = debounced !== '' && debounced === query && ['text', 'barcode'].includes(parseScan(query).kind);
   const restaurant = business.type === 'restaurant';
   const services = business.type === 'services';
-  const quick = useMemo(() => cat.all.filter((i) => !i.barcode).slice(0, 40), [cat.all]);
+  const favourites = useMemo(() => cat.all.filter((i) => i.favourite).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 24), [cat.all]);
+  const quick = useMemo(() => cat.all.filter((i) => !i.barcode && !i.favourite).slice(0, 40), [cat.all]);
 
   const clearBox = () => { setQuery(''); setDebounced(''); setActive(-1); };
   const onScanKey = (e) => {
@@ -428,11 +483,47 @@ export function Sell({ session }) {
     else if (e.key === 'End') go(rows.length - 1);
     else if (e.key === 'Escape') { e.preventDefault(); setEditing(null); scanRef.current?.focus(); }
   };
-  const setQty = (line, qty) => { act({ type: 'setQty', key: line.key, qty }); };
+  const setQty = (line, qty) => { act({ type: 'setQty', key: line.key, qty }); setMsg(null); };
+  // Undo puts a copy back as a new live line; the voided line stays, so the owner still sees the void.
+  const undoVoid = (line) => {
+    const before = billRef.current;
+    if (act({ type: 'undoVoid', key: line.key }) === before) {
+      warn(line.serial && hasSerial(before, line.serial) ? t('serial.dup', { serial: line.serial }) : t('msg.lineCap'));
+    } else {
+      setMsg(null);
+      say(t('say.undone', { name: line.name }));
+    }
+    focusScan();
+  };
   const voidLine = (line) => {
     const next = act({ type: 'void', key: line.key });
     setEditing(null);
+    setMsg({ text: t('sell.voidedBanner', { name: line.name }), action: { label: t('sell.undo'), run: () => undoVoid(line) } });
     say(t('say.voided', { name: line.name, amount: money(computeTotals(next.lines, business).totalFils) }));
+    focusScan();
+  };
+
+  // --- holding bills ---
+  const saveHeld = (list) => { store(localStorage, heldKey(staff.id), list.length ? serializeHeld(list) : null); setHeld(list); };
+  const holdBill = () => {
+    const b = billRef.current;
+    if (b.open || held.length >= MAX_HELD || (!b.lines.length && !b.customer)) return;
+    // Written before the bill is replaced, so a crash can't leave one clientId both held and open (S142).
+    saveHeld([...held, { heldAt: new Date().toISOString(), bill: b }]);
+    resetBill();
+    setMsg(null);
+    setEditing(null);
+    toast(t('hold.done'));
+    focusScan();
+  };
+  const bringBack = (h) => {
+    if (billRef.current.lines.length || billRef.current.customer) return;
+    saveHeld(held.filter((x) => x !== h));
+    billRef.current = h.bill;
+    setBillState(h.bill);
+    setMsg(null);
+    setDialog(null);
+    refreshPoints();
     focusScan();
   };
 
@@ -456,6 +547,7 @@ export function Sell({ session }) {
       const { bill: saved } = await api(b.open ? `/api/pos/bills/${b.open.id}/pay` : '/api/pos/bills', { method: 'POST', body });
       // The server refuses a pay on a cancelled bill (409); this guards a stored bill that says otherwise.
       if (saved.status !== 'paid') return setPayError(t('error.network'));
+      cat.sold(b.lines);
       resetBill();
       setDialog(null);
       setMsg(null);
@@ -574,7 +666,7 @@ export function Sell({ session }) {
   const outcomeRef = useRef(null);
   outcomeRef.current = (s) => {
     const name = billRef.current.customer?.firstName ?? '';
-    if (s.status === 'paid') { resetBill(); setDialog(null); setPaid(s); return; }
+    if (s.status === 'paid') { cat.sold(billRef.current.lines); resetBill(); setDialog(null); setPaid(s); return; }
     if (s.status === 'cancelled') { unlock(t(s.approval === 'declined' ? 'msg.declined' : 'msg.cancelled', { name }), s.approval !== 'declined'); return; }
     if (s.approval === 'expired') {
       api(`/api/pos/bills/${s.id}/cancel`, { method: 'POST' }).then(() => unlock(t('msg.expired', { name })), () => {});
@@ -710,6 +802,10 @@ export function Sell({ session }) {
           <button type="button" className="nx-btn nx-btn--outline nx-btn--compact" aria-pressed={camera} disabled={!!bill.open} onClick={() => setCamera((c) => !c)}>
             <Icon name="camera" />{t('sell.camera')}
           </button>
+          <button
+            type="button" className="nx-btn nx-btn--outline nx-btn--compact" aria-pressed={sound} aria-label={t('sound.label')} title={t('sound.label')}
+            onClick={() => { setSound(!sound); setSoundState(!sound); }}
+          ><Icon name={sound ? 'volume' : 'volumeOff'} /></button>
         </div>
         <p id="sell-hint" className="nx-fs-13 nx-muted">{!msg && (bill.open ? t('wait.locked') : loading ? t('sell.hintLoading') : t('sell.hint'))}</p>
         {msg && (
@@ -723,6 +819,20 @@ export function Sell({ session }) {
             <Icon name="alert" /><span className="nx-grow">{t('msg.catalogueFailed')}</span>
             <button type="button" className="nx-btn nx-btn--outline nx-btn--compact" onClick={() => cat.reload(false)}>{t('msg.retry')}</button>
           </p>
+        )}
+        {favourites.length > 0 && cat.state === 'ready' && !bill.open && (
+          <section className="nx-quick" aria-labelledby="fav-h">
+            <h2 id="fav-h" className="nx-visually-hidden">{t('sell.favourites')}</h2>
+            {favourites.map((it) => (
+              <button
+                key={it.id} type="button" className="nx-chip" aria-label={t('sell.quickAdd', { name: it.name, price: formatFils(it.priceFils) })} title={it.name}
+                onClick={() => { addItem(it); focusScan(); }}
+              >
+                <Icon name="star" size={18} /><span className="nx-tab-label"><Sent>{it.name}</Sent></span>{' '}
+                <Ltr className="nx-mono nx-latin nx-fs-13">{formatFils(it.priceFils)}</Ltr>
+              </button>
+            ))}
+          </section>
         )}
         {(restaurant || services) && cat.state === 'ready' && !bill.open && (
           <MenuPanel
@@ -749,6 +859,7 @@ export function Sell({ session }) {
         <section className="nx-card nx-lines" aria-labelledby="bill-h">
           <div className="nx-lines-head">
             <h2 id="bill-h" className="nx-label">{t('sell.bill')}</h2>
+            {held.length > 0 && <button type="button" className="nx-text-btn" onClick={() => setDialog('held')}>{t('hold.list', { n: held.length })}</button>}
             <span className="nx-mono nx-fs-13 nx-muted">{t('sell.itemsCount', { n: lives.length })}</span>
           </div>
           {bill.lines.length === 0 && pending.length === 0 ? (
@@ -848,7 +959,16 @@ export function Sell({ session }) {
         </div>
         <div className="nx-stack nx-gap-8 nx-sell-pay">
           <button type="button" className="nx-btn nx-btn--block" disabled={!payable || (!!bill.open && !approved)} onClick={() => { setPayError(null); setDialog('pay'); }}>{t('sell.pay')}</button>
-          {!bill.open && <button type="button" className="nx-btn nx-btn--outline nx-btn--compact nx-btn--block" disabled={bill.lines.length === 0} onClick={() => setDialog('cancel')}>{t('sell.cancelBill')}</button>}
+          {!bill.open && (
+            <div className="nx-row nx-no-wrap nx-gap-8">
+              <button
+                type="button" className="nx-btn nx-btn--outline nx-btn--compact nx-grow" disabled={(bill.lines.length === 0 && !bill.customer) || held.length >= MAX_HELD}
+                aria-describedby={held.length >= MAX_HELD ? 'hold-cap' : undefined} onClick={holdBill}
+              >{t('hold.button')}</button>
+              <button type="button" className="nx-btn nx-btn--outline nx-btn--compact nx-grow" disabled={bill.lines.length === 0} onClick={() => setDialog('cancel')}>{t('sell.cancelBill')}</button>
+            </div>
+          )}
+          {!bill.open && held.length >= MAX_HELD && (bill.lines.length > 0 || bill.customer) && <p id="hold-cap" className="nx-help">{t('hold.cap')}</p>}
         </div>
       </aside>
       </div>
@@ -860,6 +980,9 @@ export function Sell({ session }) {
           rewards={rewards ?? []} customer={bill.customer} lines={bill.lines} grossFils={totals.totalFils} business={business}
           onClose={closeDialog} onSend={requestReward}
         />
+      )}
+      {dialog === 'held' && (
+        <HeldDialog held={held} business={business} canBring={bill.lines.length === 0 && !bill.customer} onBring={bringBack} onClose={closeDialog} />
       )}
       {dialog === 'cancel' && <CancelDialog onKeep={closeDialog} onConfirm={cancelBill} />}
       {dialog?.serialFor && <SerialDialog item={dialog.serialFor} bill={bill} onPick={(s) => addSerial(dialog.serialFor, s)} onClose={closeDialog} />}

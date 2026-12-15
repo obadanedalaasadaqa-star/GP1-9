@@ -3,7 +3,7 @@ import { api, onApi, read, store, TOKEN_KEY } from './api.js';
 import { setLang } from './i18n/index.js';
 import { navigate, usePath } from './nav.jsx';
 import { ErrorCard, LoadingCard, ToastProvider } from './ui.jsx';
-import { SignIn, SignUp, Verify } from './screens/Auth.jsx';
+import { Forgot, SignIn, SignUp, Verify } from './screens/Auth.jsx';
 import { Shell } from './screens/Shell.jsx';
 import { Catalogue } from './screens/Catalogue.jsx';
 import { Item } from './screens/Item.jsx';
@@ -16,7 +16,7 @@ import { Loyalty } from './screens/Loyalty.jsx';
 import { Settings } from './screens/Settings.jsx';
 import { Admin } from './screens/Admin.jsx';
 
-const PUBLIC = new Set(['/pos/login', '/pos/signup']);
+const PUBLIC = new Set(['/pos/login', '/pos/signup', '/pos/forgot']);
 
 export default function App() {
   const path = usePath();
@@ -70,6 +70,7 @@ export default function App() {
   let page;
   if (isAdmin) page = <Admin path={path} onLang={changeLang} />;
   else if (path === '/pos/login') page = <SignIn onSignedIn={signedIn} onLang={changeLang} />;
+  else if (path === '/pos/forgot') page = <Forgot onSignedIn={signedIn} onLang={changeLang} />;
   else if (path === '/pos/signup') page = <SignUp onSignedIn={signedIn} onLang={changeLang} />;
   else if (loadError) page = <main className="nx-main"><ErrorCard error={loadError} onRetry={loadMe} /></main>;
   else if (!session || redirect) page = <main className="nx-main"><LoadingCard /></main>;
