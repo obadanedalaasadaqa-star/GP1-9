@@ -106,8 +106,10 @@ function ExportDialog({ onClose }) {
             {(a) => <input {...a} className="nx-input" name="to" type="date" dir="ltr" required max={localYmd(today)} value={to} onChange={(e) => setTo(e.target.value)} />}
           </Field>
         </div></div>
-        <p className="nx-help">{t('export.notTax')}</p>
-        {none && <p className="nx-help" role="status">{t('export.empty')}</p>}
+        <div>
+          <p className="nx-help">{t('export.notTax')}</p>
+          <p className="nx-help nx-status" role="status">{none ? t('export.empty') : ''}</p>
+        </div>
         <FormError text={error} />
         <div className="nx-dialog-foot">
           <CancelButton disabled={busy} />
@@ -360,18 +362,20 @@ export function BillDetail({ id, session }) {
               </tr>
             </thead>
             <tbody>
-              {bill.lines.filter((l) => l.kind !== 'credit').map((l) => (
+              {bill.lines.map((l) => (
                 <tr key={l.position} className={l.voided ? 'nx-voided' : undefined}>
                   <td>
-                    <span className="nx-w600"><Sent>{l.name}</Sent></span>
+                    {l.kind === 'credit'
+                      ? <span className="nx-w600">{t('reward.creditLine')}</span>
+                      : <span className="nx-w600"><Sent>{l.name}</Sent></span>}
                     {l.voided && <> <span className="nx-badge">{t('sell.voided')}</span></>}
                     {l.serial && <p className="nx-mono nx-latin nx-fs-13"><Ltr>{l.serial}</Ltr></p>}
                     {l.itemDiscountFils > 0 && <p className="nx-mono nx-fs-13 nx-muted">{t('bill.lineDiscount', { amount: `\u2066${formatFils(-l.itemDiscountFils)}\u2069` })}</p>}
                   </td>
                   <td className="nx-end nx-nowrap">
-                    <Ltr className="nx-mono nx-latin">{l.qty}</Ltr>
-                    {owner && l.maxQty > l.qty && <p className="nx-mono nx-fs-13 nx-muted">{t('sell.wasQty', { n: l.maxQty })}</p>}
-                    {l.refundedQty > 0 && <p className="nx-mono nx-latin nx-fs-13 nx-muted"><Ltr>{t('bill.refundedQty', { n: l.refundedQty })}</Ltr></p>}
+                    <Ltr className="nx-mono nx-latin">{l.kind === 'credit' ? 1 : l.qty}</Ltr>
+                    {owner && l.kind !== 'credit' && l.maxQty > l.qty && <p className="nx-mono nx-fs-13 nx-muted">{t('sell.wasQty', { n: l.maxQty })}</p>}
+                    {l.kind !== 'credit' && l.refundedQty > 0 && <p className="nx-mono nx-latin nx-fs-13 nx-muted"><Ltr>{t('bill.refundedQty', { n: l.refundedQty })}</Ltr></p>}
                   </td>
                   <td className="nx-end nx-nowrap"><Ltr className="nx-mono nx-latin">{formatFils(l.unitPriceFils)}</Ltr></td>
                   <td className="nx-end nx-nowrap"><Ltr className="nx-mono nx-latin">{formatFils(l.lineTotalFils)}</Ltr></td>
@@ -401,8 +405,8 @@ export function BillDetail({ id, session }) {
                   <div><dt>{t('bill.netPaid')}</dt><dd><Ltr className="nx-mono nx-latin nx-w700">{formatFils(bill.totalFils - bill.refundedFils)}</Ltr></dd></div>
                 </>}
                 {bill.reward && <div><dt>{t('bill.reward')}</dt><dd><Sent>{rewardLabel(bill.reward)}</Sent></dd></div>}
-                {bill.loyaltySpent > 0 && <div><dt>{t('bill.pointsUsed')}</dt><dd><Ltr className="nx-mono nx-latin">{bill.loyaltySpent}</Ltr></dd></div>}
-                {paid && bill.loyaltyEarned > 0 && <div><dt>{t(bill.customer ? 'bill.pointsEarned' : 'bill.pointsClaim')}</dt><dd><Ltr className="nx-mono nx-latin">{bill.loyaltyEarned}</Ltr></dd></div>}
+                {bill.loyaltySpent > 0 && <div><dt>{t('bill.pointsUsed')}</dt><dd><Ltr className="nx-mono nx-latin">{formatSigned(-bill.loyaltySpent)}</Ltr></dd></div>}
+                {paid && bill.loyaltyEarned > 0 && <div><dt>{t(bill.customer ? 'bill.pointsEarned' : 'bill.pointsClaim')}</dt><dd><Ltr className="nx-mono nx-latin">{formatSigned(bill.loyaltyEarned)}</Ltr></dd></div>}
                 {paid && <div><dt>{t('bill.payment')}</dt><dd>{methodText(bill.paymentMethod)}</dd></div>}
                 {cash && <div><dt>{t('bill.received')}</dt><dd><Ltr className="nx-mono nx-latin">{formatFils(bill.tenderedFils)}</Ltr></dd></div>}
                 {cash && <div><dt>{t('bill.change')}</dt><dd><Ltr className="nx-mono nx-latin">{formatFils(bill.changeFils)}</Ltr></dd></div>}

@@ -136,11 +136,11 @@ a { color: var(--nx-accent); }
 textarea.nx-input { resize: block; min-block-size: 0; }
 .nx-input--code { font-size: var(--nx-fs-24); text-align: center; }
 .nx-affix { position: relative; }
-.nx-affix > .nx-input { padding-inline-end: 56px; }
-.nx-affix > .nx-input:focus { padding-inline-end: 55.5px; }
+.nx-affix > .nx-input { padding-inline-end: 68px; }
+.nx-affix > .nx-input:focus { padding-inline-end: 67.5px; }
 .nx-affix-end {
   position: absolute; inset-block: 0; inset-inline-end: var(--nx-s4); display: flex; align-items: center;
-  justify-content: center; min-inline-size: 44px; color: var(--nx-muted);
+  justify-content: center; min-inline-size: 44px; padding-inline: var(--nx-s8); color: var(--nx-muted); /* a word like "points" keeps 12px from the edge */
 }
 .nx-field { display: flex; flex-direction: column; gap: var(--nx-s6); }
 .nx-field-label { font-weight: 700; font-size: var(--nx-fs-14); }
@@ -450,8 +450,12 @@ dialog.nx-dialog::backdrop { background: var(--nx-backdrop); }
 .nx-reward input { inline-size: 20px; block-size: 20px; margin: 0; accent-color: var(--nx-accent); }
 .nx-wait { display: grid; grid-template-columns: auto 1fr auto; gap: var(--nx-s12); align-items: start; padding: var(--nx-s16); }
 .nx-wait-end { align-items: flex-end; }
-.nx-sell-aside { overflow-y: auto; max-block-size: 100%; gap: var(--nx-s8); padding-block: var(--nx-s12); } /* tighter so a customer plus one message still shows Pay and Cancel bill at 1024x640 */
-.nx-sell-pay { position: sticky; inset-block-end: 0; background: var(--nx-card); padding-block-start: var(--nx-s8); } /* Pay and Cancel bill stay on screen; the customer and total scroll under */
+.nx-sell-aside { overflow-y: auto; max-block-size: 100%; gap: var(--nx-s8); padding-block: var(--nx-s12) 0; } /* tighter so a customer plus one message still shows Pay and Cancel bill at 1024x640 */
+.nx-sell-pay { position: sticky; inset-block-end: 0; background: var(--nx-card); padding-block: var(--nx-s12); border-block-start: 2px dashed var(--nx-line); } /* Pay and Cancel bill stay on screen; the customer and total scroll under */
+@media (max-height: 700px) { .nx-sell-pay .nx-fs-36 { font-size: var(--nx-fs-24); } } /* design T5: the Pay block stays under 45% of the panel at 1024x640 */
+/* An empty bill: the divider and the Pay block's dashed edge would sit one under the other, so show one */
+.nx-sell-aside > .nx-rule:has(+ .nx-dl:empty + .nx-sell-pay) { display: none; }
+.nx-sell-aside > .nx-dl:empty { display: none; }
 
 /* Phase 19: single-line names in tables, and the refund dialog's line list */
 .nx-clip { display: block; max-inline-size: 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -488,3 +492,4 @@ dialog.nx-dialog::backdrop { background: var(--nx-backdrop); }
 /* Extra 2: the Bills search row lines its buttons up with the bottom of the inputs */
 .nx-find { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--nx-s12); }
 .nx-find .nx-field { flex: 1 1 160px; max-inline-size: 240px; }
+.nx-status:not(:empty) { margin-block-start: var(--nx-s6); }

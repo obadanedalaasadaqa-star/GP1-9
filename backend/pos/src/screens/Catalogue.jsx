@@ -91,6 +91,7 @@ function ImportDialog({ onClose, onDone }) {
             <p className="nx-help">{t('import.example')}</p>
             <pre className="nx-slip nx-mono nx-latin" dir="ltr">{CSV_EXAMPLE}</pre>
           </div>
+          <div>
           <Field label={t('import.file')} help={t('import.fileHelp')}>
             {(a) => (
               <input
@@ -100,9 +101,10 @@ function ImportDialog({ onClose, onDone }) {
               />
             )}
           </Field>
-          <p className="nx-row nx-gap-8 nx-fs-15" role="status">
+          <p className="nx-row nx-gap-8 nx-fs-15 nx-status" role="status">
             {parsed && <><Icon name="check" size={18} />{t('import.ready', { n: parsed.items.length })}</>}
           </p>
+          </div>
           <FormError id="import-err" text={error} />
           {nothingSaved && <p className="nx-help">{t('import.nothingSaved')}</p>}
           <div className="nx-dialog-foot">

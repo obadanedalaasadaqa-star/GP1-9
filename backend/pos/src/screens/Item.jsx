@@ -389,6 +389,7 @@ function RecipeDialog({ item, recipe, onClose, onSaved }) {
   const [serverBad, setServerBad] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [fixLines, setFixLines] = useState(false); // the "fix the lines" message: shown only while a line is still wrong
   const [focusId, setFocusId] = useState(null);
   const inputs = useRef({});
   const searchRef = useRef(null);
@@ -444,9 +445,10 @@ function RecipeDialog({ item, recipe, onClose, onSaved }) {
     if (busy) return;
     setTouched(true);
     setError(null);
+    setFixLines(false);
     const first = rows.find((r) => bad(r));
     if (first) {
-      if (rows.some(badLine)) setError(t('recipe.fixLines'));
+      if (rows.some(badLine)) setFixLines(true);
       inputs.current[first.itemId]?.focus();
       return;
     }
@@ -458,7 +460,8 @@ function RecipeDialog({ item, recipe, onClose, onSaved }) {
     } catch (err) {
       const ids = err.body?.code === 'bad_ingredient' ? err.body.itemIds ?? [] : [];
       setServerBad(ids);
-      setError(ids.length ? t('recipe.fixLines') : errorText(err));
+      setFixLines(ids.length > 0);
+      setError(ids.length ? null : errorText(err));
       setBusy(false);
       if (ids.length) setFocusId(ids[0]);
     }
@@ -535,7 +538,7 @@ function RecipeDialog({ item, recipe, onClose, onSaved }) {
             );
           })}
         </div>
-        <FormError text={error} />
+        <FormError text={fixLines ? (rows.some(badLine) ? t('recipe.fixLines') : null) : error} />
         <div className="nx-dialog-foot">
           <CancelButton disabled={busy} />
           <SubmitButton busy={busy}>{t('recipe.save')}</SubmitButton>

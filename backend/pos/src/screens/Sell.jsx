@@ -252,10 +252,10 @@ function HeldDialog({ held, business, canBring, onBring, onClose }) {
                     {rich('hold.meta', { items: t('sell.itemsCount', { n: liveLines(h.bill).length }), time: <Ltr>{time}</Ltr> })}
                   </span>
                 </div>
-                <div className="nx-stack nx-gap-6" style={{ alignItems: 'flex-end' }}>
+                <div className="nx-stack nx-gap-6 nx-wait-end">
                   <Ltr className="nx-mono nx-latin nx-nowrap">{formatFils(computeTotals(h.bill.lines, business, 0, h.bill.discount).totalFils)}</Ltr>
                   <button
-                    type="button" className="nx-btn nx-btn--outline nx-btn--compact" data-autofocus={i === 0 || undefined} disabled={!canBring}
+                    type="button" className="nx-btn nx-btn--outline nx-btn--compact" data-autofocus={(i === 0 && canBring) || undefined} disabled={!canBring}
                     aria-describedby={canBring ? undefined : 'held-hint'} aria-label={t('hold.bringLabel', { time })} onClick={() => onBring(h)}
                   >{t('hold.bring')}</button>
                 </div>
@@ -977,11 +977,11 @@ export function Sell({ session }) {
             : <div><dt>{t('sell.tax')}</dt><dd><Ltr className="nx-mono nx-latin">{formatFils(totals.taxFils)}</Ltr></dd></div>)}
           {creditFils > 0 && <div><dt>{t('reward.creditLine')}</dt><dd><Ltr className="nx-mono nx-latin">{formatFils(-creditFils)}</Ltr></dd></div>}
         </dl>
-        <div className="nx-stack nx-gap-6">
-          <p className="nx-label nx-muted">{t('sell.total')}</p>
-          <Ltr className="nx-display nx-fs-36 nx-latin nx-nowrap">{formatFils(totals.totalFils)}</Ltr>
-        </div>
         <div className="nx-stack nx-gap-8 nx-sell-pay">
+          <div className="nx-stack nx-gap-6">
+            <p className="nx-label nx-muted">{t('sell.total')}</p>
+            <Ltr className="nx-display nx-fs-36 nx-latin nx-nowrap">{formatFils(totals.totalFils)}</Ltr>
+          </div>
           <button type="button" className="nx-btn nx-btn--block" disabled={!payable || (!!bill.open && !approved)} onClick={() => { setPayError(null); setDialog('pay'); }}>{t('sell.pay')}</button>
           {!bill.open && (
             <div className="nx-row nx-no-wrap nx-gap-8">

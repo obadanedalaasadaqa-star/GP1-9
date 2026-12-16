@@ -169,8 +169,14 @@ function BusinessView({ id }) {
   const [reloads, setReloads] = useState(0);
   const [confirm, setConfirm] = useState(null);
   const h1 = useRef(null);
+  const refocus = useRef(false);
   const named = !!business;
   useEffect(() => { h1.current?.focus(); }, [named]);
+  // After Suspend/Unsuspend the pressed button is replaced when the fresh data arrives, so focus the heading then
+  // (a timer would fire before the data and the button's removal would drop focus to the page).
+  useEffect(() => {
+    if (refocus.current && business) { refocus.current = false; h1.current?.focus(); }
+  }, [business]);
   useEffect(() => {
     if (business) document.title = `${business.name} · ${t('admin.team')} · ${t('app.title')}`;
   }, [business?.name]);
@@ -188,8 +194,9 @@ function BusinessView({ id }) {
                 <Sent>{business.name}</Sent> <span className="nx-badge">{t(`admin.${business.status}`)}</span>
               </h1>
               <p className="nx-fs-14 nx-muted nx-row nx-gap-8">
-                {t(`type.${business.type}`)} · <span className={`nx-dot nx-dot--${business.category}`} />{t(`category.${business.category}`)}
-                {business.specialty && <> · <Sent>{business.specialty}</Sent></>}
+                <span>{t(`type.${business.type}`)} ·</span>
+                <span className={`nx-dot nx-dot--${business.category}`} />
+                <span>{t(`category.${business.category}`)}{business.specialty && <> · <Sent>{business.specialty}</Sent></>}</span>
               </p>
               <p className="nx-mono nx-fs-13 nx-muted">
                 <Ltr className="nx-latin nx-select-all">{business.code}</Ltr> · {t('admin.signedUp', { date: formatDate(business.createdAt, false) })}
@@ -207,7 +214,7 @@ function BusinessView({ id }) {
         key={reloads} readOnly onData={(d) => setBusiness(d.business)}
         url={(b) => `/api/admin/businesses/${encodeURIComponent(id)}/dashboard?bounds=${b}`}
       />
-      {confirm && <Confirm {...confirm} onClose={() => setConfirm(null)} onDone={() => { setConfirm(null); setReloads((n) => n + 1); }} />}
+      {confirm && <Confirm {...confirm} onClose={() => setConfirm(null)} onDone={() => { setConfirm(null); refocus.current = true; setReloads((n) => n + 1); }} />}
     </>
   );
 }

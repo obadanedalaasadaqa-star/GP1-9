@@ -22,3 +22,8 @@ test('kind service lists only active services, grouped; the default is menu item
   assert.deepEqual(s.map((x) => [x.name, x.items.map((i) => i.name)]), [['Labour', ['Labour']], [null, ['Wash']]]);
   assert.deepEqual(menuSections(list, 'en').map((x) => x.name), ['Burgers']);
 });
+
+test('numbers inside names sort by value: Item 2 before Item 10', () => {
+  const s = menuSections([it('Item 10', 'A'), it('Item 2', 'A'), it('Item 1', 'A')], 'en');
+  assert.deepEqual(s[0].items.map((x) => x.name), ['Item 1', 'Item 2', 'Item 10']);
+});

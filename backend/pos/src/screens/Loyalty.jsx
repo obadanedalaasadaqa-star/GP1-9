@@ -42,10 +42,20 @@ function EarnRule({ business, onSaved }) {
       <form className="nx-stack nx-gap-16" onSubmit={submit}>
         <div className="nx-pair">
           <Field label={t('loyalty.earnPoints')}>
-            {(a) => <input {...a} className="nx-input nx-mono nx-latin" required inputMode="numeric" dir="ltr" autoComplete="off" value={f.points} onChange={on('points')} />}
+            {(a) => (
+              <div className="nx-affix" dir="ltr">
+                <input {...a} className="nx-input nx-mono nx-latin" required inputMode="numeric" dir="ltr" autoComplete="off" value={f.points} onChange={on('points')} />
+                <span className="nx-affix-end nx-fs-13">{t('loyalty.pointsSuffix')}</span>
+              </div>
+            )}
           </Field>
           <Field label={t('loyalty.earnPer')}>
-            {(a) => <input {...a} className="nx-input nx-mono nx-latin" required inputMode="numeric" dir="ltr" autoComplete="off" value={f.per} onChange={on('per')} />}
+            {(a) => (
+              <div className="nx-affix" dir="ltr">
+                <input {...a} aria-describedby={[a['aria-describedby'], `${a.id}-unit`].filter(Boolean).join(' ')} className="nx-input nx-mono nx-latin" required inputMode="numeric" dir="ltr" autoComplete="off" value={f.per} onChange={on('per')} />
+                <span id={`${a.id}-unit`} className="nx-affix-end nx-fs-13">{t('form.jd')}</span>
+              </div>
+            )}
           </Field>
         </div>
         <p className="nx-help">{t('loyalty.earnHelp')}</p>
@@ -127,7 +137,6 @@ function RewardDialog({ reward, onClose, onSaved }) {
   return (
     <Dialog title={t(editing ? 'reward.editTitle' : 'reward.addTitle')} onClose={onClose} busy={busy}>
       <form className="nx-stack nx-gap-16" onSubmit={submit}>
-        {editing && <p className="nx-help">{t('reward.editHelp')}</p>}
         {!editing && (
           <div className="nx-segment" role="radiogroup" aria-label={t('reward.type')}>
             {['credit', 'item'].map((k) => (
@@ -139,11 +148,21 @@ function RewardDialog({ reward, onClose, onSaved }) {
           </div>
         )}
         <Field label={t('reward.pointsNeeded')}>
-          {(a) => <input {...a} className="nx-input nx-mono nx-latin" inputMode="numeric" dir="ltr" autoComplete="off" data-autofocus value={cost} onChange={(e) => setCost(e.target.value)} />}
+          {(a) => (
+              <div className="nx-affix" dir="ltr">
+                <input {...a} className="nx-input nx-mono nx-latin" inputMode="numeric" dir="ltr" autoComplete="off" data-autofocus value={cost} onChange={(e) => setCost(e.target.value)} />
+                <span className="nx-affix-end nx-fs-13">{t('loyalty.pointsSuffix')}</span>
+              </div>
+            )}
         </Field>
         {kind === 'credit' ? (
           <Field label={t('reward.value')} help={t('reward.valueHelp')}>
-            {(a) => <input {...a} className="nx-input nx-mono nx-latin" inputMode="decimal" dir="ltr" autoComplete="off" value={value} onChange={(e) => setValue(e.target.value)} />}
+            {(a) => (
+              <div className="nx-affix" dir="ltr">
+                <input {...a} aria-describedby={[a['aria-describedby'], `${a.id}-unit`].filter(Boolean).join(' ')} className="nx-input nx-mono nx-latin" inputMode="decimal" dir="ltr" autoComplete="off" value={value} onChange={(e) => setValue(e.target.value)} />
+                <span id={`${a.id}-unit`} className="nx-affix-end nx-fs-13">{t('form.jd')}</span>
+              </div>
+            )}
           </Field>
         ) : (
           <div className="nx-field">
@@ -152,6 +171,7 @@ function RewardDialog({ reward, onClose, onSaved }) {
             {editing ? <span className="nx-w700"><Sent>{item.name}</Sent></span> : <ItemPicker value={item} onPick={setItem} />}
           </div>
         )}
+        {editing && <p className="nx-help">{t('reward.editHelp')}</p>}
         <FormError text={error} />
         <div className="nx-dialog-foot"><CancelButton /><SubmitButton busy={busy}>{t(editing ? 'reward.saveChanges' : 'loyalty.add')}</SubmitButton></div>
       </form>
@@ -184,12 +204,14 @@ export function Loyalty({ session, onSaved }) {
     <>
       <PageHead
         title={t('loyalty.title')} business={business}
-        count={rewards && t('loyalty.activeCount', { n: active })}
         button={<button type="button" className="nx-btn" onClick={() => setDialog({})}><Icon name="plus" />{t('loyalty.add')}</button>}
       />
       <p className="nx-fs-14 nx-muted">{t('loyalty.intro', { business: business.name })}</p>
       <EarnRule business={business} onSaved={onSaved} />
-      <h2 className="nx-display nx-fs-18">{t('loyalty.rewards')}</h2>
+      <div className="nx-row nx-spread nx-gap-8">
+        <h2 className="nx-display nx-fs-18">{t('loyalty.rewards')}</h2>
+        {rewards && <p className="nx-mono nx-fs-13 nx-muted">{t('loyalty.activeCount', { n: active })}</p>}
+      </div>
       {error && <ErrorCard error={error} onRetry={load} />}
       {!error && !rewards && <LoadingCard />}
       {rewards && rewards.length === 0 && (
@@ -201,7 +223,7 @@ export function Loyalty({ session, onSaved }) {
             <thead>
               <tr className="nx-label">
                 <th scope="col">{t('loyalty.colReward')}</th>
-                <th scope="col">{t('loyalty.colPoints')}</th>
+                <th scope="col" className="nx-end">{t('loyalty.colPoints')}</th>
                 <th scope="col">{t('loyalty.colStatus')}</th>
                 <th scope="col"><span className="nx-visually-hidden">{t('staff.colActions')}</span></th>
               </tr>
@@ -213,7 +235,7 @@ export function Loyalty({ session, onSaved }) {
                     <Sent>{rewardLabel(r)}</Sent>
                     {r.item && <p className="nx-fs-13 nx-muted">{r.item.active ? t('loyalty.itemWorth', { price: formatFils(r.item.priceFils) }) : t('loyalty.itemArchived')}</p>}
                   </td>
-                  <td className="nx-nowrap"><Ltr className="nx-mono nx-latin">{r.pointsCost}</Ltr></td>
+                  <td className="nx-end nx-nowrap"><Ltr className="nx-mono nx-latin">{r.pointsCost}</Ltr></td>
                   <td>{r.active
                     ? <span className="nx-row nx-gap-6"><Icon name="check" size={18} />{t('loyalty.active')}</span>
                     : <span className="nx-row nx-gap-6"><Icon name="dot" size={18} />{t('loyalty.archived')}</span>}</td>
