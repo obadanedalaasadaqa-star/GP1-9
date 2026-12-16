@@ -41,6 +41,10 @@ const DEFAULT_LIMITS = {
   passwordCheck:   { windowMs: 15 * MIN, limit: 5, byUser: true, skipSuccessfulRequests: true,
                      requestWasSuccessful: (_req, res) => res.statusCode !== 401,
                      error: 'Too many wrong passwords. Try again in 15 minutes.' },
+  // DELETE /api/user/me (Extra 4, S164): successful deletes only, per IP, so a script can't loop
+  // register, use the AI, delete. Wrong passwords use passwordCheck instead.
+  accountDelete:   { windowMs: 60 * MIN, limit: 10, byUser: false, skipFailedRequests: true,
+                     error: 'Too many accounts deleted from this network. Try again later.' },
   storeAuth:  { windowMs: 15 * MIN, limit: 20, byUser: false, skipSuccessfulRequests: true,
                 requestWasSuccessful: (_req, res) => res.statusCode !== 401 && res.statusCode !== 403,
                 error: 'Too many wrong store keys. Try again in a few minutes.' },
@@ -224,7 +228,7 @@ function buildLimiter(name, {
 
 /**
  * Returns { login, register, sendCode, verifyCode, loginSendCode,
- * loginVerifyCode, security, passwordCheck, storeAuth, storeReceipts, aiInsight, aiChat,
+ * loginVerifyCode, security, passwordCheck, accountDelete, storeAuth, storeReceipts, aiInsight, aiChat,
  * aiReport, aiReportEmail, forgotPasswordIp, forgotPasswordEmail,
  * forgotPasswordEmailDay, resetPasswordIp, resetPasswordEmail, budgets,
  * oauth, receiptsRead, statsRead, ownReceipts, ownReceiptsIp, aiScan,

@@ -27,6 +27,15 @@ module.exports = function loyaltyRoutes(limiters) {
     res.json({ cards: (await q.listCards(req.userId)).map(q.presentCard) });
   }));
 
+  // GET /api/user/loyalty/:businessId/history — this user's points entries at one business (Extra 4, S168).
+  // One 404 for a malformed id, an unknown business and a business with no points account here.
+  router.get('/:businessId/history', ...guard, handle('history', async (req, res) => {
+    if (!UUID_RE.test(req.params.businessId)) return res.status(404).json({ error: NOT_FOUND });
+    const entries = await q.history(req.userId, req.params.businessId.toLowerCase());
+    if (!entries) return res.status(404).json({ error: NOT_FOUND });
+    res.json({ entries });
+  }));
+
   // GET /api/user/loyalty/requests — this user's waiting, unexpired requests.
   router.get('/requests', ...guard, handle('requests', async (req, res) => {
     res.json({ requests: (await q.listRequests(req.userId)).map(q.presentRequest) });

@@ -10,6 +10,7 @@ const { CLAIM_WINDOW_DAYS, normalizeClaimCode, hashClaimCode } = require('../lib
 const { billToReceipt } = require('../lib/posBill');
 const { afterReceipt } = require('../lib/receiptInsert');
 const billQueries = require('../lib/billQueries');
+const { isPlainObject, UUID_RE } = require('../lib/posItems');
 
 // Receipts the user adds himself (Phase 13): never points, never a store.
 // Per-user caps on top of the burst limiters, so free accounts can't fill
@@ -38,6 +39,18 @@ const editable = (p) => ({
   storeName: p.storeName, category: p.category, note: p.note, createdAt: p.createdAt,
   totalAmount: p.totalAmount, items: p.items, lineItems: p.lineItems,
 });
+
+const BAD_DATE = "That date isn't allowed. Pick a day from the purchase date to 10 years after it.";
+const DAY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const DAY_MS = 86400000;
+
+// 'YYYY-MM-DD' of a real calendar day → its UTC midnight (ms); anything else → NaN.
+function dayMs(v) {
+  const m = typeof v === 'string' ? DAY_RE.exec(v) : null;
+  if (!m) return NaN;
+  const t = Date.UTC(+m[1], +m[2] - 1, +m[3]);
+  return new Date(t).toISOString().slice(0, 10) === v ? t : NaN;
+}
 
 // Router factory. No router.use(): GET /api/user/receipts falls through to user.js.
 module.exports = function ownReceiptRoutes(limiters, { caps: capOverrides } = {}) {
@@ -144,6 +157,38 @@ module.exports = function ownReceiptRoutes(limiters, { caps: capOverrides } = {}
 
     res.status(201).json(receipt);
     budgetCheck(req.userId, receipt);
+  });
+
+  // PATCH /api/user/receipts/:id/reminders { returnBy, warrantyUntil } (Extra 4): each a 'YYYY-MM-DD' or null.
+  // Store receipts too, so data is built by hand from the two dates and never from the body (S169).
+  // Allowed: from a day before the receipt's UTC day to 10 years and a day after it (the phone counts from its local day).
+  router.patch('/:id/reminders', ...guard, async (req, res) => {
+    if (!UUID_RE.test(req.params.id)) return res.status(404).json({ error: GONE }); // %00 and other junk ids: no 500
+    const b = req.body;
+    if (!isPlainObject(b) || Object.keys(b).length !== 2 || !('returnBy' in b) || !('warrantyUntil' in b)) {
+      return res.status(400).json({ error: 'Invalid request.' });
+    }
+    const days = [b.returnBy, b.warrantyUntil];
+    if (days.some((d) => d !== null && typeof d !== 'string')) return res.status(400).json({ error: 'Invalid request.' });
+    try {
+      const row = await prisma.receipt.findFirst({ where: { id: req.params.id, userId: req.userId }, select: { createdAt: true } });
+      if (!row) return res.status(404).json({ error: GONE });
+      const day = Date.UTC(row.createdAt.getUTCFullYear(), row.createdAt.getUTCMonth(), row.createdAt.getUTCDate());
+      const last = Date.UTC(row.createdAt.getUTCFullYear() + 10, row.createdAt.getUTCMonth(), row.createdAt.getUTCDate()) + DAY_MS;
+      const ms = days.map((d) => (d === null ? null : dayMs(d)));
+      if (ms.some((t) => t !== null && !(t >= day - DAY_MS && t <= last))) return res.status(400).json({ error: BAD_DATE });
+      const where = { id: req.params.id, userId: req.userId };
+      const { count } = await prisma.receipt.updateMany({
+        where, data: { returnBy: ms[0] === null ? null : new Date(ms[0]), warrantyUntil: ms[1] === null ? null : new Date(ms[1]) },
+      });
+      if (count === 0) return res.status(404).json({ error: GONE });
+      const receipt = await prisma.receipt.findFirst({ where, select: RECEIPT_SELECT });
+      if (!receipt) return res.status(404).json({ error: GONE });
+      res.json({ receipt });
+    } catch (err) {
+      console.error('[own-receipts] reminders failed', err?.code ?? err?.name);
+      res.status(500).json({ error: SAVE_FAILED });
+    }
   });
 
   // PATCH /api/user/receipts/:id — a full replace of the editable fields. No cap.

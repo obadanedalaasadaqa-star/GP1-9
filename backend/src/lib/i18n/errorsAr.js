@@ -59,6 +59,10 @@ const EXACT = {
   'Current password is required to change your email.': 'كلمة المرور الحالية مطلوبة لتغيير البريد.',
   'Current password is incorrect.': 'كلمة المرور الحالية غير صحيحة.',
   'Failed to update profile.': 'تعذّر تحديث الحساب.',
+  'You sign in with Google. Confirm with Google instead.': 'حسابك مرتبط بـ Google. يلزم التأكيد عبر Google بدلًا من كلمة المرور.',
+  "That's a different Google account.": 'هذا حساب Google مختلف.',
+  'Failed to delete the account.': 'تعذّر حذف الحساب.',
+  'Failed to load prices.': 'تعذّر تحميل الأسعار.',
   'Email is already verified.': 'البريد مؤكَّد من قبل.',
   'This code is no longer valid. Tap "Resend code" for a new one.': 'هذا الرمز لم يعد صالحًا. يمكن طلب رمز جديد من «إعادة إرسال الرمز».',
   'This code was sent to a different address. Tap "Resend code" for a new one.': 'أُرسل هذا الرمز إلى بريد آخر. يمكن طلب رمز جديد من «إعادة إرسال الرمز».',
@@ -146,6 +150,7 @@ const EXACT = {
 
   // lib/rateLimit.js (the store-only texts stay English, Q5)
   'Too many login attempts. Try again in a few minutes.': 'محاولات دخول كثيرة. يمكنك المحاولة بعد دقائق.',
+  'Too many accounts deleted from this network. Try again later.': 'حسابات كثيرة محذوفة من هذه الشبكة. يمكنك المحاولة لاحقًا.',
   'Too many accounts created from this network. Try again later.': 'حسابات كثيرة من هذه الشبكة. يمكنك المحاولة لاحقًا.',
   'Too many code requests. Try again later.': 'طلبات رموز كثيرة. يمكنك المحاولة لاحقًا.',
   'Too many attempts. Try again later.': 'محاولات كثيرة. يمكنك المحاولة لاحقًا.',
@@ -186,6 +191,7 @@ const EXACT = {
   "The total doesn't match the items. Check the prices and try again.":
     'المجموع لا يطابق الأصناف. يلزم التحقق من الأسعار ثم المحاولة مرة أخرى.',
   'Too many changes. Try again in a few minutes.': 'تغييرات كثيرة. يمكنك المحاولة بعد دقائق.',
+  "That date isn't allowed. Pick a day from the purchase date to 10 years after it.": 'هذا التاريخ غير مسموح. يلزم اختيار يوم من تاريخ الشراء إلى 10 سنوات بعده.',
   'This receipt is gone. It may have been deleted on another device.': 'هذا الإيصال لم يعد موجودًا. ربما حُذف من جهاز آخر.',
   "Receipts from Nexus stores can't be changed.": 'لا يمكن تعديل إيصالات متاجر Nexus.',
   "Couldn't save the receipt. Try again.": 'تعذّر حفظ الإيصال. يمكنك المحاولة مرة أخرى.',

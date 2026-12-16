@@ -19,6 +19,7 @@ module.exports = async function authMiddleware(req, res, next) {
   }
   if (!s) return res.status(401).json({ error: 'Unauthorized — invalid token' });
   req.userId = s.userId;
+  req.tokenVersion = s.tv;
   req.emailVerified = s.emailVerified;
   next();
 };

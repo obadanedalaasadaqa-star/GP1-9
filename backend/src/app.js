@@ -125,15 +125,15 @@ function createApp({
     express.json({ limit: IMPORT_BODY_LIMIT, type: 'application/json' }));
   app.use(express.json());
 
-  app.use('/api/auth', authRoutes(limiters, {
-    resetFloorMs, idTokenVerifiers: idTokenVerifiers ?? DEFAULT_ID_TOKEN_VERIFIERS,
-  }));
+  // Resolved once for both routers: the raw option is undefined in production (S158).
+  const verifiers = idTokenVerifiers ?? DEFAULT_ID_TOKEN_VERIFIERS;
+  app.use('/api/auth', authRoutes(limiters, { resetFloorMs, idTokenVerifiers: verifiers }));
   // Before userRoutes, so POST/PATCH/DELETE /api/user/receipts land here;
   // GET /api/user/receipts falls through to user.js (no router.use there).
   app.use('/api/user/receipts', ownReceiptRoutes(limiters, { caps: ownReceiptCaps }));
   // Phase 18: points cards and requests, also before userRoutes.
   app.use('/api/user/loyalty', loyaltyRoutes(limiters));
-  app.use('/api/user', userRoutes(limiters));
+  app.use('/api/user', userRoutes(limiters, { idTokenVerifiers: verifiers }));
   if (testRoutes === true) app.use('/api/receipts', receiptRoutes());
   // Test-only: reaches the 500 handler without a token (localize-errors test).
   if (testRoutes === true) app.get('/api/ai/__test-error', (_req, _res, next) => next(new Error('test')));

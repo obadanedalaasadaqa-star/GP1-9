@@ -715,6 +715,17 @@ async function ensurePosSchema() {
   await prisma.$executeRawUnsafe(`
     ALTER TABLE nexus_receipts ADD COLUMN IF NOT EXISTS "refundedAmount" DOUBLE PRECISION NOT NULL DEFAULT 0;
   `);
+  // Extra 4: reminder dates (a plain day, no time zone). NULL = none set.
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE nexus_receipts
+      ADD COLUMN IF NOT EXISTS "returnBy" DATE,
+      ADD COLUMN IF NOT EXISTS "warrantyUntil" DATE;
+  `);
+  // Extra 4: the points history of one user at one shop (the existing indexes don't start with the user).
+  await prisma.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS nexus_loyalty_entries_user_business_created_idx
+      ON nexus_loyalty_entries ("userId", "businessId", "createdAt" DESC);
+  `);
   await prisma.$executeRawUnsafe(`
     ALTER TABLE nexus_catalog_items ADD COLUMN IF NOT EXISTS "lowStockMilli" INTEGER;
   `);

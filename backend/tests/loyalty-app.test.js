@@ -97,6 +97,41 @@ test('the loyalty limiter gives 429', async () => {
   expect((await g()).status).toBe(429);
 });
 
+test('S168: history: newest first, signed as stored, 100 at most, four keys, own rows only, one 404 body, staff token 401', async () => {
+  const a = await L.customer(app);
+  const b = await L.customer(app);
+  const other = await L.shop(app); // a shop where only b has points
+  await L.givePoints(S.bid, a.user.id, 5);
+  await prisma.$executeRaw`INSERT INTO nexus_loyalty_entries ("businessId", "userId", kind, points, "createdAt") VALUES (${S.bid}, ${a.user.id}, 'redeem', -3, NOW() + interval '1 minute')`;
+  await prisma.$executeRaw`INSERT INTO nexus_loyalty_entries ("businessId", "userId", kind, points, "createdAt") VALUES (${S.bid}, ${a.user.id}, 'refund', -1, NOW() + interval '2 minutes')`;
+  await L.givePoints(S.bid, b.user.id, 7);
+  await L.givePoints(other.bid, b.user.id, 9);
+  const h = (id, who = a) => request(app).get(`/api/user/loyalty/${id}/history`).set(L.auth(who.token));
+
+  const mine = await h(S.bid);
+  expect(mine.status).toBe(200);
+  expect(mine.body.entries.map((e) => [e.kind, e.points])).toEqual([['refund', -1], ['redeem', -3], ['earn', 5]]);
+  for (const e of mine.body.entries) expect(Object.keys(e).sort()).toEqual(['createdAt', 'id', 'kind', 'points']);
+  expect((await h(S.bid, b)).body.entries.map((e) => e.points)).toEqual([7]);
+
+  // an account with no entries is 200 and empty; no account, an unknown business and a bad id share one 404
+  await prisma.$executeRaw`INSERT INTO nexus_loyalty_accounts ("businessId", "userId", balance) VALUES (${other.bid}, ${a.user.id}, 0)`;
+  expect((await h(other.bid)).body).toEqual({ entries: [] });
+  const c = await L.customer(app);
+  const bodies = [];
+  for (const id of [S.bid, '00000000-0000-4000-8000-000000000000', 'abc']) {
+    const r = await h(id, c);
+    expect(r.status).toBe(404);
+    bodies.push(r.text);
+  }
+  expect(new Set(bodies).size).toBe(1);
+  expect((await request(app).get(`/api/user/loyalty/${S.bid}/history`).set(L.auth(S.till.token))).status).toBe(401);
+
+  // at most the newest 100
+  await prisma.$executeRaw`INSERT INTO nexus_loyalty_entries ("businessId", "userId", kind, points) SELECT ${S.bid}, ${b.user.id}, 'earn', 1 FROM generate_series(1, 120)`;
+  expect((await h(S.bid, b)).body.entries).toHaveLength(100);
+});
+
 // Extra 1: storePoints on GET /api/user/receipts (S118, S119).
 describe('storePoints on the receipt list', () => {
   const buy = (who, qty = 1, item = S.item) => sell(app, S.till, payBody([line(item, qty)], { customerCode: who.user.serialNumber }));

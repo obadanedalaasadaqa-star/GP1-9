@@ -10,11 +10,15 @@ const { signSession } = require('../lib/token');
 const { disconnectUser } = require('../lib/realtime');
 const { parseBounds, shapeStats } = require('../lib/stats');
 const { pointsForReceipts } = require('../lib/loyaltyQueries');
-const { queryStats } = require('../lib/spendingQueries');
+const { queryStats, queryPrices } = require('../lib/spendingQueries');
 const { parseTz } = require('../lib/aiDates');
 const { latestWeek } = require('../lib/weeklySummary');
 const { normalizeLang } = require('../lib/lang');
 const { SAFE_USER_SELECT: SAFE_SELECT, safeUserOf } = require('../lib/sessionReply');
+const { deleteAccount } = require('../lib/deleteAccount');
+const { audiences } = require('../lib/oauthProviders');
+const { TOKEN_RE, MAX_TOKEN } = require('../lib/idToken');
+const { JwksUnavailable } = require('../lib/jwks');
 
 
 const NOTIFICATION_KEYS = ['budgetAlertEmails', 'weeklySummaryEmails', 'tzOffsetMinutes'];
@@ -23,7 +27,7 @@ const NOTIFICATION_KEYS = ['budgetAlertEmails', 'weeklySummaryEmails', 'tzOffset
 const RECEIPT_SELECT = {
   id: true, storeName: true, category: true, totalAmount: true, refundedAmount: true,
   storeSpecialty: true, items: true, lineItems: true, pointsEarned: true, createdAt: true,
-  source: true, note: true, addedAt: true,
+  source: true, note: true, addedAt: true, returnBy: true, warrantyUntil: true,
 };
 
 // A password change, 2FA on, an email change and "sign out everywhere" end
@@ -33,7 +37,8 @@ const RECEIPT_SELECT = {
 const endOtherSessions = (userId) => disconnectUser(userId);
 
 // Router factory: every createApp() gets its own router and limiters.
-module.exports = function userRoutes(limiters) {
+// idTokenVerifiers: { google(idToken) → claims }, the same resolved object auth.js gets (S158).
+module.exports = function userRoutes(limiters, { idTokenVerifiers = {} } = {}) {
   const router = express.Router();
   router.use(authMiddleware);
 
@@ -427,12 +432,80 @@ module.exports = function userRoutes(limiters) {
     }
   });
 
+  // DELETE /api/user/me { currentPassword } | { idToken } (Extra 4): deletes the account for good.
+  // Order (S157): auth, passwordCheck (shared with change password), accountDelete, body, user row, proof, delete.
+  // passwordSet in the database picks the proof, never the body. 204 only after the transaction commits.
+  const MAX_DELETE_PASSWORD = 1024;
+  const GOOGLE_FAILED = "Google sign-in didn't go through. Try again.";
+  const GOOGLE_UNAVAILABLE = "Google sign-in isn't available right now. Try again soon, or use your email and password.";
+  router.delete('/me', limiters.passwordCheck, limiters.accountDelete, async (req, res) => {
+    const body = req.body;
+    const keys = body !== null && typeof body === 'object' && !Array.isArray(body) ? Object.keys(body) : [];
+    const key = keys.length === 1 ? keys[0] : null;
+    const proof = key ? body[key] : null;
+    const okBody = (key === 'currentPassword' && typeof proof === 'string' && proof.length >= 1 && proof.length <= MAX_DELETE_PASSWORD)
+      || (key === 'idToken' && typeof proof === 'string' && proof.length >= 1 && proof.length <= MAX_TOKEN && TOKEN_RE.test(proof));
+    if (!okBody) return res.status(400).json({ error: 'Invalid request.' });
+
+    try {
+      const user = await prisma.user.findUnique({
+        where: { id: req.userId }, select: { password: true, passwordSet: true },
+      });
+      if (!user) return res.status(401).json({ error: 'Unauthorized — invalid token' });
+      if (key === 'currentPassword') {
+        if (user.passwordSet === false) {
+          return res.status(409).json({ error: 'You sign in with Google. Confirm with Google instead.', code: 'no_password' });
+        }
+        if (!(await bcrypt.compare(proof, user.password))) {
+          return res.status(401).json({ error: 'Current password is incorrect.', code: 'wrong_password' });
+        }
+      } else {
+        if (user.passwordSet !== false) return res.status(400).json({ error: 'Invalid request.' });
+        const verify = idTokenVerifiers.google;
+        if (audiences('google').length === 0 || typeof verify !== 'function') {
+          return res.status(503).json({ error: GOOGLE_UNAVAILABLE });
+        }
+        let claims;
+        try {
+          claims = await verify(proof);
+        } catch (err) {
+          if (err instanceof JwksUnavailable) return res.status(503).json({ error: GOOGLE_UNAVAILABLE });
+          return res.status(401).json({ error: GOOGLE_FAILED, code: 'google_failed' });
+        }
+        // The subject, never the email, and never findOrLinkOrCreate (S158).
+        const linked = await prisma.authIdentity.findFirst({
+          where: { userId: req.userId, provider: 'google', subject: claims.subject }, select: { id: true },
+        });
+        if (!linked) {
+          return res.status(401).json({ error: "That's a different Google account.", code: 'wrong_google' });
+        }
+      }
+
+      if (!(await deleteAccount(req.userId, req.tokenVersion))) {
+        console.log('[user/delete] session ended', req.userId);
+        return res.status(401).json({ error: 'Unauthorized — invalid token' });
+      }
+      console.log('[user/delete] deleted', req.userId);
+      disconnectUser(req.userId);
+      res.status(204).end();
+    } catch (err) {
+      console.error('[user/delete] failed', req.userId, err?.code ?? err?.name);
+      res.status(500).json({ error: 'Failed to delete the account.' });
+    }
+  });
+
   // GET /api/user/receipts
   // Optional ?from=&to= (ISO dates, from inclusive, to exclusive) filters by date.
   // Without a range, returns the latest 50 receipts; with one, the newest 500
   // (a receipt a day is 365 a year). Only the fields the app reads.
+  // ?reminders=1 (Extra 4): instead, the receipts with a return or warranty date from yesterday (UTC, a day of
+  // time-zone slack) on, soonest first, at most 50 (Home only loads the latest 50, so an older warranty would never show).
   router.get('/receipts', limiters.receiptsRead, async (req, res) => {
-    const { from, to } = req.query;
+    const { from, to, reminders } = req.query;
+    const remindersMode = reminders !== undefined;
+    if (remindersMode && (reminders !== '1' || from !== undefined || to !== undefined)) {
+      return res.status(400).json({ error: 'Invalid request.' });
+    }
     const fromDate = from ? new Date(from) : null;
     const toDate   = to   ? new Date(to)   : null;
     if ((fromDate && isNaN(fromDate)) || (toDate && isNaN(toDate))) {
@@ -441,20 +514,35 @@ module.exports = function userRoutes(limiters) {
     const hasRange = fromDate || toDate;
 
     try {
-      const receipts = await prisma.receipt.findMany({
-        where: {
-          userId: req.userId,
-          ...(hasRange && {
-            createdAt: {
-              ...(fromDate && { gte: fromDate }),
-              ...(toDate && { lt: toDate }),
-            },
-          }),
-        },
-        orderBy: { createdAt: 'desc' },
-        take: hasRange ? 500 : 50,
-        select: RECEIPT_SELECT,
-      });
+      let receipts;
+      if (remindersMode) {
+        const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+        // "LEAST" ignores the NULLs, so a date that has passed doesn't hide the other one.
+        const ids = (await prisma.$queryRaw`
+          SELECT id FROM nexus_receipts
+           WHERE "userId" = ${req.userId} AND ("returnBy" >= ${yesterday}::date OR "warrantyUntil" >= ${yesterday}::date)
+           ORDER BY LEAST(CASE WHEN "returnBy" >= ${yesterday}::date THEN "returnBy" END,
+                          CASE WHEN "warrantyUntil" >= ${yesterday}::date THEN "warrantyUntil" END), id
+           LIMIT 50`).map((r) => r.id);
+        const rows = await prisma.receipt.findMany({ where: { id: { in: ids }, userId: req.userId }, select: RECEIPT_SELECT });
+        const byId = new Map(rows.map((r) => [r.id, r]));
+        receipts = ids.map((id) => byId.get(id)).filter(Boolean);
+      } else {
+        receipts = await prisma.receipt.findMany({
+          where: {
+            userId: req.userId,
+            ...(hasRange && {
+              createdAt: {
+                ...(fromDate && { gte: fromDate }),
+                ...(toDate && { lt: toDate }),
+              },
+            }),
+          },
+          orderBy: { createdAt: 'desc' },
+          take: hasRange ? 500 : 50,
+          select: RECEIPT_SELECT,
+        });
+      }
       const storeIds = receipts.filter((r) => r.source === 'store').map((r) => r.id);
       const points = new Map((storeIds.length ? await pointsForReceipts(req.userId, storeIds) : [])
         .map((p) => [p.receiptId, { earned: p.earned, spent: p.spent, refunded: p.refunded, balance: p.balance }]));
@@ -462,6 +550,16 @@ module.exports = function userRoutes(limiters) {
     } catch (err) {
       console.error('[user/receipts]', err);
       res.status(500).json({ error: 'Failed to load receipts.' });
+    }
+  });
+
+  // GET /api/user/prices (Extra 4): the same item at two or more stores, from this user's own receipts only.
+  router.get('/prices', limiters.statsRead, async (req, res) => {
+    try {
+      res.json(await queryPrices(req.userId));
+    } catch (err) {
+      console.error('[user/prices]', err?.code ?? err?.name);
+      res.status(500).json({ error: 'Failed to load prices.' });
     }
   });
 

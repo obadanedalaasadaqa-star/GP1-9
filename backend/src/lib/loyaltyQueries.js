@@ -99,6 +99,23 @@ const presentCard = (r) => ({
   rewards: r.rewards.map((x) => ({ id: x.id, kind: x.kind, pointsCost: x.pointsCost, valueFils: x.valueFils ?? null, itemName: x.itemName ?? null })),
 });
 
+// This user's points history at one business (Extra 4, S168): newest 100, four fields only. null when
+// the user has no points account there (the route answers 404, like an unknown business).
+async function history(userId, businessId) {
+  const rows = await prisma.$queryRaw`
+    SELECT e.id, e.kind, e.points, e."createdAt"
+      FROM nexus_loyalty_accounts a
+      LEFT JOIN LATERAL (
+        SELECT id, kind, points, "createdAt" FROM nexus_loyalty_entries
+         WHERE "userId" = ${userId} AND "businessId" = ${businessId}
+         ORDER BY "createdAt" DESC, id DESC LIMIT 100
+      ) e ON true
+     WHERE a."userId" = ${userId} AND a."businessId" = ${businessId}
+     ORDER BY e."createdAt" DESC, e.id DESC`;
+  if (rows.length === 0) return null;
+  return rows.filter((r) => r.id != null).map((r) => ({ id: r.id, kind: r.kind, points: r.points, createdAt: r.createdAt }));
+}
+
 // This user's waiting requests (S55: the columns are picked one by one).
 const listRequests = (userId) => prisma.$queryRaw`
   SELECT b.id, biz.name AS "businessName", biz.specialty, r.kind, i.name AS "itemName", b."discountFils" AS "valueFils",
@@ -161,5 +178,5 @@ const pointsForReceipts = (userId, ids) => prisma.$queryRaw`
 module.exports = {
   pointsForReceipts,
   lockAccount, accountCtes, listRewards, getReward, insertReward, updateReward, listCards, presentCard,
-  listRequests, presentRequest, decide, declineReason,
+  listRequests, presentRequest, decide, declineReason, history,
 };

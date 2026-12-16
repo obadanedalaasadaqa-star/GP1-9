@@ -105,6 +105,9 @@ model Receipt {
   storeSpecialty String?
   // Phase 19: the refunded part of totalAmount (set from the bill's integer fils)
   refundedAmount Float @default(0)
+  // Extra 4: reminder days (plain dates)
+  returnBy      DateTime? @db.Date
+  warrantyUntil DateTime? @db.Date
 
   user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   store Store? @relation(fields: [storeId], references: [id], onDelete: SetNull)

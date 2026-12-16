@@ -196,6 +196,74 @@ async function queryTopProducts(userId, { fromUtc, toUtc, store, category, sort 
   };
 }
 
+// Compare prices (Extra 4): scanned lines that are not items, matched on the whole spaceless lower-case name.
+// Bound as parameters, like QTY_RE.
+const TAX_NAME_RE = '^((sales)?tax|vat|ضريبة|ضريبةالمبيعات)[0-9.%()]*$';
+const FEE_NAME_RE = '^(service|delivery)(charge|fee)?$|^(خدمة|توصيل)(رسوم)?$';
+const PRICES_MAX_RECEIPTS = 1000;
+const PRICES_MAX_PRODUCTS = 50;
+
+/**
+ * The user's latest unit price per store for each item bought at two or more stores, from this user's own
+ * receipts of the last 12 months (newest [cap] receipts only, S172). Item = same name ignoring case and spaces;
+ * store = same trimmed lower-case name. Receipts with a tax line (prices before tax) and service/delivery
+ * lines are left out. Returns { products: [{ name, stores: [{ storeName, price, date }] }] }, cheapest first,
+ * at most 50 products, most recently bought first. No ids leave the query (S171).
+ */
+async function queryPrices(userId, { cap = PRICES_MAX_RECEIPTS, now = new Date() } = {}) {
+  const since = new Date(now);
+  since.setUTCMonth(since.getUTCMonth() - 12);
+  const rows = await prisma.$queryRaw`
+    WITH scope AS (
+      SELECT id, "createdAt", "storeName", "lineItems"
+        FROM nexus_receipts
+       WHERE "userId" = ${userId} AND "createdAt" >= ${since}
+       ORDER BY "createdAt" DESC, id DESC
+       LIMIT ${cap}
+    ),
+    raw AS (
+      SELECT s.id, s."createdAt", s."storeName", t.pos,
+             t.e->>'kind' AS kind,
+             CASE WHEN jsonb_typeof(t.e->'name') = 'string' THEN btrim(t.e->>'name') END AS name,
+             CASE WHEN jsonb_typeof(t.e->'unitPrice') = 'number' THEN (t.e->>'unitPrice')::numeric END AS price
+        FROM scope s
+        CROSS JOIN LATERAL jsonb_array_elements(
+               CASE WHEN jsonb_typeof(s."lineItems") = 'array' THEN s."lineItems" ELSE '[]'::jsonb END
+             ) WITH ORDINALITY AS t(e, pos)
+    ),
+    keyed AS (
+      SELECT *, lower(regexp_replace(coalesce(name, ''), '[[:space:]]', '', 'g')) AS key FROM raw
+    ),
+    taxed AS (
+      SELECT DISTINCT id FROM keyed WHERE kind = 'tax' OR (kind IS NULL AND key ~ ${TAX_NAME_RE})
+    ),
+    latest AS (
+      SELECT DISTINCT ON (key, lower(btrim("storeName")))
+             key, name, btrim("storeName") AS store, price::float8 AS price, "createdAt", id
+        FROM keyed
+       WHERE kind IS NULL AND price > 0 AND key <> '' AND key !~ ${FEE_NAME_RE}
+         AND id NOT IN (SELECT id FROM taxed)
+       ORDER BY key, lower(btrim("storeName")), "createdAt" DESC, id DESC, pos ASC
+    ),
+    top AS (
+      SELECT key, MAX("createdAt") AS last,
+             (array_agg(name ORDER BY "createdAt" DESC, id DESC))[1] AS name
+        FROM latest GROUP BY key HAVING COUNT(*) >= 2
+       ORDER BY last DESC, key
+       LIMIT ${PRICES_MAX_PRODUCTS}
+    )
+    SELECT t.key, t.name, l.store AS "storeName", l.price, l."createdAt" AS date
+      FROM top t JOIN latest l USING (key)
+     ORDER BY t.last DESC, t.key, l.price ASC, l."createdAt" DESC, l.store
+  `;
+  const byKey = new Map();
+  for (const r of rows) {
+    if (!byKey.has(r.key)) byKey.set(r.key, { name: r.name, stores: [] });
+    byKey.get(r.key).stores.push({ storeName: r.storeName, price: Number(r.price), date: r.date });
+  }
+  return { products: [...byKey.values()] };
+}
+
 module.exports = {
-  queryStats, queryRange, queryReceipts, countReceipts, queryTopProducts,
+  queryStats, queryRange, queryReceipts, countReceipts, queryTopProducts, queryPrices,
 };
