@@ -81,6 +81,11 @@ class Receipt {
   /// Store points of a POS receipt, or null (own, /store simulator, old, offline).
   final StorePoints? storePoints;
 
+  /// Reminder days (Extra 4): the last day to return the goods, and when the warranty ends. Plain dates,
+  /// local midnight with no time-zone conversion; null when not set.
+  final DateTime? returnBy;
+  final DateTime? warrantyUntil;
+
   /// "Added by you", Edit and Delete depend on this only, never on storeId.
   bool get isOwn => source == 'user';
 
@@ -104,7 +109,30 @@ class Receipt {
     this.note,
     this.addedAt,
     this.storePoints,
+    this.returnBy,
+    this.warrantyUntil,
   });
+
+  /// A copy with only the two reminder days replaced (the server's reply doesn't carry [storePoints]).
+  Receipt withReminders({DateTime? returnBy, DateTime? warrantyUntil}) => Receipt(
+    id: id, storeName: storeName, category: category, storeSpecialty: storeSpecialty, totalAmount: totalAmount,
+    refundedAmount: refundedAmount, items: items, date: date, pointsEarned: pointsEarned, lineItems: lineItems,
+    source: source, note: note, addedAt: addedAt, storePoints: storePoints,
+    returnBy: returnBy, warrantyUntil: warrantyUntil,
+  );
+
+  /// 'YYYY-MM-DD' → that day at local midnight; the first 10 characters only, so a time zone can't move it.
+  static DateTime? _day(Object? v) {
+    if (v is! String || v.length < 10) return null;
+    final p = v.substring(0, 10).split('-');
+    if (p.length != 3) return null;
+    final y = int.tryParse(p[0]), m = int.tryParse(p[1]), d = int.tryParse(p[2]);
+    return y == null || m == null || d == null ? null : DateTime(y, m, d);
+  }
+
+  /// 'YYYY-MM-DD' of a plain day, for the server and the offline copy.
+  static String dayText(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
   factory Receipt.fromJson(Map<String, dynamic> json) => Receipt(
     id: json['id'] as String,
@@ -124,6 +152,8 @@ class Receipt {
     note: json['note'] as String?,
     addedAt: json['addedAt'] == null ? null : DateTime.parse(json['addedAt'] as String).toLocal(),
     storePoints: StorePoints.fromJson(json['storePoints']),
+    returnBy: _day(json['returnBy']),
+    warrantyUntil: _day(json['warrantyUntil']),
   );
 
   // storePoints is left out on purpose: toJson is what OfflineCache writes, and a balance is never saved (S59, S122).
@@ -141,6 +171,8 @@ class Receipt {
     'source': source,
     'note': note,
     if (addedAt != null) 'addedAt': addedAt!.toUtc().toIso8601String(),
+    if (returnBy != null) 'returnBy': dayText(returnBy!),
+    if (warrantyUntil != null) 'warrantyUntil': dayText(warrantyUntil!),
   };
 
   // Aggregate totals by category from a list

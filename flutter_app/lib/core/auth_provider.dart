@@ -25,7 +25,7 @@ const _kDeclinedKey = 'nexus_bio_declined';
 const _kGoogleHoldFor = Duration(minutes: 10);
 
 /// The amber notice on the sign-in tab after Face ID couldn't be used.
-enum BiometricNotice { sessionEnded, invalidated, lockout, notAvailable, notEnrolled, error }
+enum BiometricNotice { sessionEnded, invalidated, lockout, notAvailable, notEnrolled, error, accountDeleted }
 
 class AuthProvider extends ChangeNotifier {
   User? _user;
@@ -171,6 +171,30 @@ class AuthProvider extends ChangeNotifier {
       case GoogleIdToken(:final idToken, :final email):
         return _sendGoogle(idToken, email: email);
     }
+  }
+
+  /// Delete my account only (Extra 4, S167): Google's sheet and nothing more. Never [signInWithGoogle], which
+  /// signs in to or creates whichever account was picked. The caller keeps the token in a local variable and
+  /// sends it to `DELETE /user/me` only: it is never saved or logged.
+  Future<GoogleIdResult> googleIdTokenForDelete() async =>
+      googleAvailable ? _google.signIn() : const GoogleFailed(GoogleFailureKind.plugin);
+
+  /// After a refused Google proof: forget the picked account on this phone, so the next try offers the choice.
+  Future<void> signOutGoogleLocally() async {
+    if (_google.available) await _google.signOut().catchError((Object _) {});
+  }
+
+  /// The account is gone on the server (Extra 4, S166). Clears what a normal sign-out keeps on purpose: the
+  /// second Face ID key and "not now" on the Face ID offer both hold the deleted user's id. Then signs out, and
+  /// the sign-in screen says the account was deleted.
+  Future<void> finishAccountDeleted() async {
+    try {
+      await (await SharedPreferences.getInstance()).remove(_kDeclinedKey);
+    } catch (_) {}
+    try {
+      await TokenStore.forgetProtection();
+    } catch (_) {}
+    await logout(accountDeleted: true);
   }
 
   /// The link sheet's "Connect Google": the held token again, with the Nexus
@@ -598,7 +622,7 @@ class AuthProvider extends ChangeNotifier {
 
   /// Deletes both Keychain copies (S12) and leaves any lock: the overlay's
   /// "Sign in with password" lands on a plain sign-in tab.
-  Future<void> logout() async {
+  Future<void> logout({bool accountDeleted = false}) async {
     _session++;
     _pendingGoogle = null;
     // S31: local Google sign out too (never disconnect); errors ignored.
@@ -613,6 +637,7 @@ class AuthProvider extends ChangeNotifier {
     _startupError = null;
     _offerBiometrics = false;
     _resetLockState();
+    if (accountDeleted) _biometricNotice = BiometricNotice.accountDeleted;
     _loading = false;
     _wakingServer = false;
     notifyListeners();

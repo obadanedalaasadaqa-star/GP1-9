@@ -14,6 +14,7 @@ import '../core/formatting.dart';
 import '../core/l10n.dart';
 import '../core/money.dart';
 import '../core/receipt_model.dart';
+import '../core/reminders.dart';
 import '../core/report_pdf_file.dart';
 import '../widgets/own_receipt_tag.dart';
 import 'ai_screen.dart';
@@ -472,6 +473,8 @@ class _ReceiptDetailScreenState extends State<ReceiptDetailScreen> {
                   ),
                 ),
                 if (!own && receipt.storePoints != null) _PointsCard(points: receipt.storePoints!),
+                // Outside the RepaintBoundary: a reminder never appears in a shared picture.
+                _RemindersCard(receipt: receipt, onSaved: (r) => setState(() => receipt = r)),
                   ],
                 ),
               ),
@@ -567,6 +570,262 @@ class _PointsCard extends StatelessWidget {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "Return by" and "Warranty until" (Extra 4, design 1.3). A date saves the moment it is picked or cleared.
+/// Always ink on white, like [_PointsCard]: the page ground is the category colour in both themes.
+class _RemindersCard extends StatefulWidget {
+  final Receipt receipt;
+  final ValueChanged<Receipt> onSaved;
+  const _RemindersCard({required this.receipt, required this.onSaved});
+
+  @override
+  State<_RemindersCard> createState() => _RemindersCardState();
+}
+
+class _RemindersCardState extends State<_RemindersCard> {
+  bool?
+  _busyWarranty; // null = idle; else which row is saving (both ignore taps meanwhile)
+
+  Future<void> _pick({required bool warranty}) async {
+    final r = widget.receipt;
+    final first = DateUtils.dateOnly(r.date);
+    final isDark = Nx.of(context).dark;
+    final l = context.l10n;
+    final picked = await showDatePicker(
+      context: context,
+      firstDate: first,
+      lastDate: reminderLastDate(first),
+      initialDate: reminderInitialDate(
+        first,
+        (warranty ? r.warrantyUntil : r.returnBy) ?? DateTime.now(),
+      ),
+      helpText: warranty ? l.reminderWarrantyUntil : l.reminderReturnBy,
+      confirmText: l.ownDateConfirm,
+      cancelText: l.cancel,
+      builder: (ctx, child) => Theme(
+        data: Theme.of(ctx).copyWith(
+          colorScheme:
+              (isDark ? const ColorScheme.dark() : const ColorScheme.light())
+                  .copyWith(
+                    primary: isDark ? AppColors.lime : AppColors.cobalt,
+                    onPrimary: isDark ? AppColors.ink : Colors.white,
+                    secondary: AppColors.teal,
+                    surface: isDark ? AppColors.surface : Colors.white,
+                  ),
+        ),
+        child: child!,
+      ),
+    );
+    if (picked != null && mounted) await _save(warranty: warranty, value: picked);
+  }
+
+  Future<void> _save({required bool warranty, required DateTime? value}) async {
+    final r = widget.receipt;
+    final realtime = context.read<RealtimeService?>();
+    final messenger = ScaffoldMessenger.of(context);
+    final l = context.l10n;
+    setState(() => _busyWarranty = warranty);
+    try {
+      final saved = await ApiClient.setReminders(
+        r.id,
+        returnBy: warranty ? r.returnBy : value,
+        warrantyUntil: warranty ? value : r.warrantyUntil,
+      );
+      if (!mounted) return;
+      widget.onSaved(
+        r.withReminders(
+          returnBy: saved.returnBy,
+          warrantyUntil: saved.warrantyUntil,
+        ),
+      );
+      realtime
+          ?.bumpRefresh(); // Home, the Archive and the saved copy pick the new dates up
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            e.fromServer
+                ? context.asSent(e.message)
+                : e.isNoConnection
+                ? e.message
+                : l.reminderSaveFailed,
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _busyWarranty = null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    const ink = AppColors.ink;
+    final r = widget.receipt;
+    return Padding(
+      // Physical: the extra 5 on the right is room for the hard shadow.
+      padding: const EdgeInsets.fromLTRB(22, 4, 27, 20),
+      child: NxCard(
+        key: const ValueKey('receipt-reminders-card'),
+        color: Colors.white,
+        borderColor: ink,
+        shadowColor: ink,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              l.remindersTitle.toUpperCase(),
+              style: NxType.label(AppColors.textMutedLight),
+            ),
+            const SizedBox(height: 4),
+            _row(
+              context,
+              key: 'return',
+              title: l.reminderReturnBy,
+              value: r.returnBy,
+              warranty: false,
+              clear: l.reminderClearReturn,
+            ),
+            const SizedBox(height: 6),
+            const DashedRule(color: ink),
+            const SizedBox(height: 6),
+            _row(
+              context,
+              key: 'warranty',
+              title: l.reminderWarrantyUntil,
+              value: r.warrantyUntil,
+              warranty: true,
+              clear: l.reminderClearWarranty,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              l.reminderHelp,
+              style: NxType.body(
+                12.5,
+                color: AppColors.textMutedLight,
+                height: 1.4,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _row(
+    BuildContext context, {
+    required String key,
+    required String title,
+    required DateTime? value,
+    required bool warranty,
+    required String clear,
+  }) {
+    final l = context.l10n;
+    const ink = AppColors.ink;
+    final busy = _busyWarranty == warranty;
+    final idle = _busyWarranty == null;
+    final date = value == null ? null : context.fmt.dayMonthYear(value);
+    return Semantics(
+      container: true,
+      label: date == null ? '$title, ${l.reminderNotSet}' : '$title $date',
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 52),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: NxType.body(
+                      14.5,
+                      weight: FontWeight.w700,
+                      color: ink,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  date == null
+                      ? Text(
+                          l.reminderNotSet,
+                          style: NxType.body(
+                            13,
+                            color: AppColors.textMutedLight,
+                          ),
+                        )
+                      : Text(
+                          date,
+                          style: NxType.mono(
+                            13.5,
+                            weight: FontWeight.w500,
+                            color: ink,
+                          ),
+                        ),
+                ],
+              ),
+            ),
+            if (busy)
+              const Padding(
+                padding: EdgeInsets.all(13),
+                child: SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.5,
+                    color: ink,
+                  ),
+                ),
+              )
+            else ...[
+              Semantics(
+                button: true,
+                label:
+                    '$title${l.listSeparator}${value == null ? l.reminderSet : l.reminderChange}',
+                excludeSemantics: true,
+                onTap: idle ? () => _pick(warranty: warranty) : null,
+                child: Pressable(
+                  key: ValueKey('reminder-$key-pick'),
+                  onTap: idle ? () => _pick(warranty: warranty) : null,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minHeight: 44,
+                      minWidth: 44,
+                    ),
+                    child: Center(
+                      child: NxLinkText(
+                        value == null ? l.reminderSet : l.reminderChange,
+                        style: NxType.body(
+                          13,
+                          weight: FontWeight.w700,
+                          color: AppColors.cobalt,
+                        ),
+                        color: AppColors.cobalt,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (value != null)
+                IconButton(
+                  key: ValueKey('reminder-$key-clear'),
+                  tooltip: clear,
+                  onPressed: idle
+                      ? () => _save(warranty: warranty, value: null)
+                      : null,
+                  icon: const Icon(Icons.close_rounded, size: 20, color: ink),
+                  constraints: const BoxConstraints(
+                    minWidth: 44,
+                    minHeight: 44,
+                  ),
+                ),
+            ],
+          ],
         ),
       ),
     );

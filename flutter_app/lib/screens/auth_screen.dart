@@ -189,6 +189,7 @@ class _AuthScreenState extends State<AuthScreen>
     BiometricNotice.notAvailable => l.bioNoticeNotAvailableGoogle(name),
     BiometricNotice.notEnrolled => l.bioNoticeNotEnrolledGoogle(name),
     BiometricNotice.error => l.bioNoticeErrorGoogle(name),
+    BiometricNotice.accountDeleted => l.accountDeletedNotice,
   };
 
   static String _noticeTextPassword(AppLocalizations l, BiometricNotice notice, String name) =>
@@ -199,6 +200,7 @@ class _AuthScreenState extends State<AuthScreen>
     BiometricNotice.notAvailable => l.bioNoticeNotAvailable(name),
     BiometricNotice.notEnrolled => l.bioNoticeNotEnrolled(name),
     BiometricNotice.error => l.bioNoticeError(name),
+    BiometricNotice.accountDeleted => l.accountDeletedNotice,
   };
 
   /// "Sign in with Face ID": the lime action while the session is Face ID
@@ -273,7 +275,9 @@ class _AuthScreenState extends State<AuthScreen>
     final showPill = auth.showFacePill && !_isRegister;
     final showGoogle = auth.googleAvailable;
     final googleNotice = _error == null ? _googleNotice : null;
-    final notice = isIosPlatform && !_isRegister && _error == null && googleNotice == null
+    // Face ID notices are iOS only; "Your account was deleted" shows on any phone.
+    final notice = (isIosPlatform || auth.biometricNotice == BiometricNotice.accountDeleted)
+        && !_isRegister && _error == null && googleNotice == null
         ? auth.biometricNotice : null;
     final hasBanner = _error != null || googleNotice != null || notice != null;
     final isDark = nx.dark;

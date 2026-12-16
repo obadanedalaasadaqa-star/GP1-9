@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../core/api_client.dart';
 import '../core/constants.dart';
@@ -9,6 +10,7 @@ import '../core/l10n.dart';
 import '../core/loyalty_models.dart';
 import '../core/money.dart';
 import '../core/realtime_service.dart';
+import 'points_history_screen.dart';
 import '../widgets/charts/count_up_text.dart';
 import '../widgets/notice_banner.dart';
 
@@ -81,7 +83,9 @@ class _PointsCardsScreenState extends State<PointsCardsScreen> {
     final nx = Nx.of(context);
     final l = context.l10n;
     final cards = _cards;
-    return Scaffold(
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: nx.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      child: Scaffold(
       backgroundColor: nx.bg,
       body: SafeArea(
         child: RefreshIndicator(
@@ -123,7 +127,7 @@ class _PointsCardsScreenState extends State<PointsCardsScreen> {
                 )
               else if (cards.isEmpty)
                 Padding(
-                  padding: const EdgeInsets.only(top: 24),
+                  padding: const EdgeInsets.only(top: 40),
                   child: Column(children: [
                     Text(l.pointsEmptyTitle, textAlign: TextAlign.center, style: NxType.display(22, color: nx.text)),
                     const SizedBox(height: 8),
@@ -140,6 +144,7 @@ class _PointsCardsScreenState extends State<PointsCardsScreen> {
           ),
         ),
       ),
+    ),
     );
   }
 }
@@ -160,6 +165,7 @@ class _StoreCard extends StatelessWidget {
       container: true,
       child: NxCard(
         padding: const EdgeInsets.all(16),
+        onTap: () => PointsHistoryScreen.open(context, card),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -232,6 +238,26 @@ class _StoreCard extends StatelessWidget {
                 _RewardRow(reward: rewards[i], points: card.points),
               ],
             ],
+            const SizedBox(height: 10),
+            DashedRule(color: nx.line),
+            // The visible, screen-reader button for the card's own tap (design D8).
+            Semantics(
+              button: true,
+              label: l.pointsHistoryFor(context.asSent(card.name)),
+              excludeSemantics: true,
+              child: Pressable(
+                onTap: () => PointsHistoryScreen.open(context, card),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 44),
+                  child: Row(children: [
+                    Expanded(
+                      child: Text(l.pointsHistoryTitle, style: NxType.body(14.5, weight: FontWeight.w700, color: nx.text)),
+                    ),
+                    Icon(Icons.chevron_right_rounded, color: nx.text),
+                  ]),
+                ),
+              ),
+            ),
           ],
         ),
       ),

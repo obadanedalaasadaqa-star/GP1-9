@@ -14,6 +14,7 @@ import '../core/theme_provider.dart';
 import '../widgets/budgets_alerts_card.dart';
 import '../widgets/language_sheet.dart';
 import '../widgets/security_card.dart';
+import 'delete_account_screen.dart';
 import 'forgot_password_screen.dart';
 import 'profile_edit_screens.dart';
 import 'verify_email_screen.dart';
@@ -306,6 +307,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           initialEmail: user.email, setPassword: true))),
                       key: const ValueKey('profile-set-password'),
                       line: l.googleOnlyLine),
+                  const NxRowDivider(),
+                  _linkRow(l.deleteAccount, () => DeleteAccountScreen.open(context),
+                    key: const ValueKey('profile-delete-account'),
+                    line: l.deleteAccountRowLine),
                 ],
               ),
               const SizedBox(height: 14),

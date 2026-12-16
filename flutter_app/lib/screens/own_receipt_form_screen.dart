@@ -168,10 +168,11 @@ class _OwnReceiptFormScreenState extends State<OwnReceiptFormScreen> {
     final errors = _f.validate(l);
     if (!errors.isEmpty) {
       setState(() => _errors = errors);
-      _reveal(errors.store != null
-          ? _storeKey
-          : errors.amount != null || errors.lines.isNotEmpty || errors.total != null
-              ? _moneyKey
+      // The form's own order, top to bottom: money, store, category, note.
+      _reveal(errors.amount != null || errors.lines.isNotEmpty || errors.total != null
+          ? _moneyKey
+          : errors.store != null
+              ? _storeKey
               : errors.category != null
                   ? _categoryKey
                   : _noteKey);
@@ -329,11 +330,11 @@ class _OwnReceiptFormScreenState extends State<OwnReceiptFormScreen> {
                     width: double.infinity,
                     child: ElevatedButton(
                       key: const ValueKey('own-form-save'),
-                      onPressed: _sending ? null : _save,
+                      onPressed: _save,
                       style: NxButtonStyle.solid(nx),
                       child: _sending
-                          ? SizedBox(width: 18, height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2.5, color: nx.onButton))
+                          ? Semantics(label: l.loading, child: SizedBox(width: 18, height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2.5, color: nx.onButton)))
                           : Text(_editing ? l.saveChanges : l.ownSaveReceipt),
                     ),
                   ),
@@ -454,8 +455,12 @@ class _OwnReceiptFormScreenState extends State<OwnReceiptFormScreen> {
               hintText: '0.000',
               hintStyle: NxType.display(40, color: nx.muted.withValues(alpha: 0.5),
                   letterSpacing: -1.5, latin: true),
-              suffixText: l.unitJd,
-              suffixStyle: NxType.display(18, color: nx.text, weight: FontWeight.w700),
+              // suffixText only paints once the field has focus or text; an icon shows "JD" from the start.
+              suffixIcon: Padding(
+                padding: const EdgeInsetsDirectional.only(end: 4),
+                child: Text(l.unitJd, style: NxType.display(18, color: nx.text, weight: FontWeight.w700)),
+              ),
+              suffixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
               errorText: _errors?.amount,
               errorStyle: NxType.body(12, color: nx.danger),
               errorMaxLines: 2,

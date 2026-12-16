@@ -1567,5 +1567,86 @@
   "themeDark": "Dark",
   "themeSystem": "Match phone",
   "shareReceipt": "Share receipt",
-  "shareReceiptFailed": "Couldn't make the picture. Try again."
+  "shareReceiptFailed": "Couldn't make the picture. Try again.",
+  "homeBudgetsAll": "All budgets",
+  "remindersTitle": "Reminders",
+  "reminderReturnBy": "Return by",
+  "reminderWarrantyUntil": "Warranty until",
+  "reminderReturnLine": "Return by {date}",
+  "@reminderReturnLine": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "reminderWarrantyLine": "Warranty until {date}",
+  "@reminderWarrantyLine": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "reminderTomorrow": "Tomorrow",
+  "reminderDays": "{n, plural, one{In {n} day} other{In {n} days}}",
+  "@reminderDays": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "reminderNotSet": "Not set",
+  "reminderSet": "Set date",
+  "reminderChange": "Change",
+  "reminderClearReturn": "Clear return date",
+  "reminderClearWarranty": "Clear warranty date",
+  "reminderHelp": "Reminders show on Home, in this app only. Clear a date when you're done.",
+  "reminderSaveFailed": "Couldn't save the date. Try again.",
+  "pointsHistoryTitle": "Points history",
+  "pointsHistoryFor": "{store}, points history",
+  "@pointsHistoryFor": {
+    "placeholders": {
+      "store": {
+        "type": "String"
+      }
+    }
+  },
+  "pointsKindEarn": "Points earned",
+  "pointsKindRedeem": "Reward used",
+  "pointsKindRefund": "Refund",
+  "pointsHistoryEmptyTitle": "No points activity yet.",
+  "pointsHistoryEmptyBody": "Points you earn, spend or get back at this store show here.",
+  "pointsHistoryLimit": "Showing the latest 100.",
+  "pointsHistoryFail": "Couldn't load the history. Check your connection and try again.",
+  "compareTitle": "Compare prices",
+  "compareRowLine": "The same item at different stores",
+  "compareIntro": "From your own receipts in the last 12 months. Unit prices before discounts, matched by item name.",
+  "compareCheapest": "Cheapest",
+  "compareSame": "Same price at every store.",
+  "compareEmptyTitle": "Nothing to compare yet.",
+  "compareEmptyBody": "Buy the same item at two stores and the prices land here.",
+  "compareLimit": "Showing the 50 most recent items.",
+  "compareFail": "Couldn't load prices. Check your connection and try again.",
+  "deleteAccount": "Delete my account",
+  "deleteAccountRowLine": "Erases your account and points for good.",
+  "deleteAccountLead": "Deleting your account can't be undone.",
+  "deleteAccountGoes": "These are erased:",
+  "deleteAccountItem1": "Your receipts, notes and budgets",
+  "deleteAccountItem2": "Your points at every store",
+  "deleteAccountItem3": "Your saved insights and reports",
+  "deleteAccountItem4": "Your name, email and settings",
+  "deleteAccountShops": "Shops keep their bills and sales, without your name.",
+  "deleteAccountPos": "A Nexus POS account with the same email is not deleted.",
+  "deleteGoogleBody": "You sign in with Google, so confirm it's you with Google.",
+  "deleteGoogleOff": "Google isn't available on this phone. Set a password to confirm instead.",
+  "deleteConfirmTitle": "Delete your account for good?",
+  "deleteConfirmBody": "Your receipts, points and settings are erased now. This can't be undone.",
+  "deleteWrongPassword": "That password isn't right.",
+  "deleteWrongGoogle": "That's a different Google account. Use the one this account was made with.",
+  "deleteGoogleFailed": "Google couldn't confirm it's you. Try again.",
+  "deleteGoogleDown": "Google isn't available right now. Try again in a minute.",
+  "deleteUnsure": "We couldn't confirm it. Check your connection and try again.",
+  "accountDeletedNotice": "Your account was deleted."
 }

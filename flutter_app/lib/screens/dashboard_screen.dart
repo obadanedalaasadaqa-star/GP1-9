@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../core/api_client.dart';
+import '../core/budget_models.dart';
 import '../core/auth_provider.dart';
 import '../core/constants.dart';
 import '../core/design.dart';
@@ -11,14 +12,17 @@ import '../core/l10n.dart';
 import '../core/money.dart';
 import '../core/realtime_service.dart';
 import '../core/receipt_model.dart';
+import '../core/reminders.dart';
 import '../core/stats_model.dart';
 import '../core/trends.dart';
 import '../widgets/add_receipt_sheet.dart';
+import '../widgets/budget_bar.dart';
 import '../widgets/insight_card.dart';
 import '../widgets/offline_banner.dart';
 import '../widgets/own_receipt_tag.dart';
 import '../widgets/refund_tag.dart';
 import 'ai_screen.dart';
+import 'budgets_screen.dart';
 import 'points_cards_screen.dart';
 import 'receipt_detail_screen.dart';
 import 'verify_email_screen.dart';
@@ -41,6 +45,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool _receiptsOffline = false; // showing receipts saved on the phone
   bool _statsOffline = false;
   DateTime? _savedAt;
+  BudgetList? _budgets; // Home shows up to 3 of this month's; null = none or failed (the section is absent)
+  List<Receipt>? _reminders; // receipts with a coming return or warranty date; null = none or failed
   ValueListenable<int>? _refreshTick; // live receipts / reconnect / resume
   int _requestId = 0; // ignores responses older than the latest load
   final _insightKey = GlobalKey<InsightCardState>();
@@ -72,6 +78,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final id = ++_requestId;
     final receipts = ApiClient.loadReceipts().then<ReceiptsResult?>((v) => v, onError: (_) => null);
     final stats = ApiClient.loadStats(monthBounds(DateTime.now())).then<StatsResult?>((v) => v, onError: (_) => null);
+    _loadExtras(id);
     final r = await receipts;
     final st = await stats;
     if (!mounted || id != _requestId) return;
@@ -88,6 +95,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
       }
       _loading = false;
     });
+  }
+
+  /// Budgets and reminders (Extra 4). Started beside the main load but never awaited by it: a slow or failed
+  /// one only leaves its section out, and never turns on Home's error card.
+  Future<void> _loadExtras(int id) async {
+    final budgets = ApiClient.loadBudgets().then<BudgetsResult?>((v) => v, onError: (_) => null);
+    final reminders = ApiClient.getReminderReceipts().then<List<Receipt>?>((v) => v, onError: (_) => null);
+    // One setState each, so a slow request never holds back the other section.
+    await Future.wait([
+      budgets.then((b) {
+        if (mounted && id == _requestId) setState(() => _budgets = b?.list);
+      }),
+      reminders.then((rm) {
+        if (mounted && id == _requestId) setState(() => _reminders = rm);
+      }),
+    ]);
   }
 
   void _retry() {
@@ -169,6 +192,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final change = month != null && last > 0 ? (month.total - last) / last * 100 : null;
     final offline = (_receipts != null && _receiptsOffline) || (_stats != null && _statsOffline);
     final failed = !_loading && (_receipts == null || month == null);
+    // Both sections are absent while loading, when empty and on failure. A saved budget list from an
+    // earlier month is never shown as this month's.
+    final reminders = homeReminders(_reminders ?? const [], now);
+    final budgets = _budgets != null && _budgets!.isMonthOf(now) ? _budgets!.budgets.take(3).toList() : const <BudgetStatus>[];
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
@@ -221,7 +248,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 Text(
                                   fmt.dayLine(now),
                                   style: NxType.mono(
-                                    11,
+                                    12,
                                     color: heroMuted,
                                     letterSpacing: 1,
                                   ),
@@ -426,6 +453,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         const SizedBox(height: 18),
                       ],
 
+                      if (reminders.isNotEmpty) ...[
+                        _SectionHead(title: l.remindersTitle),
+                        const SizedBox(height: 12),
+                        for (final row in reminders) _ReminderTile(row: row),
+                        const SizedBox(height: 14),
+                      ],
+
                       if (_receipts != null || _loading) ...[
                         _SectionHead(
                           title: l.today,
@@ -464,6 +498,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         onOpen: () => AiScreen.open(context),
                       ),
                       const SizedBox(height: 24),
+
+                      if (budgets.isNotEmpty) ...[
+                        _SectionHead(
+                          title: l.budgetsTitle,
+                          action: l.homeBudgetsAll,
+                          onAction: () => BudgetsScreen.open(context),
+                        ),
+                        const SizedBox(height: 12),
+                        NxCard(
+                          color: nx.card,
+                          shadow: 0,
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                          child: Column(children: [
+                            for (var i = 0; i < budgets.length; i++) ...[
+                              if (i > 0) const Padding(padding: EdgeInsets.symmetric(vertical: 6), child: NxRowDivider()),
+                              BudgetBar(status: budgets[i], onTap: () => BudgetsScreen.open(context)),
+                            ],
+                          ]),
+                        ),
+                        const SizedBox(height: 24),
+                      ],
 
                       if (_receipts != null || _loading) ...[
                         _SectionHead(title: l.recentActivity),
@@ -524,6 +579,55 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ),
     ),
   );
+}
+
+// ── Reminder tile ────────────────────────────────────────────────────────────
+
+class _ReminderTile extends StatelessWidget {
+  final ReminderRow row;
+  const _ReminderTile({required this.row});
+
+  @override
+  Widget build(BuildContext context) {
+    final nx = Nx.of(context);
+    final l = context.l10n;
+    final r = row.receipt;
+    final date = context.fmt.dayMonthYear(row.date);
+    final line = row.warranty ? l.reminderWarrantyLine(date) : l.reminderReturnLine(date);
+    final c = CategoryColors.of(r.category);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Semantics(
+        container: true,
+        excludeSemantics: true,
+        button: true,
+        label: '${context.asSent(r.storeName)}, $line, ${(row.days == 0 ? l.today : row.days == 1 ? l.reminderTomorrow : l.reminderDays(row.days))}',
+        child: ReceiptTile(
+          onTap: () => ReceiptDetailScreen.open(context, r),
+          child: Row(children: [
+            NxIconTile(icon: categoryIcon(r.category), color: nx.dark && c == AppColors.tide3 ? AppColors.cobaltLight : c, size: 42),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(context.asSent(r.storeName),
+                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: NxType.body(15, color: nx.text, weight: FontWeight.w700)),
+                const SizedBox(height: 2),
+                Text(line, maxLines: 2, overflow: TextOverflow.ellipsis, style: NxType.mono(12, color: nx.muted)),
+              ]),
+            ),
+            const SizedBox(width: 8),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 110),
+              child: Text((row.days == 0 ? l.today : row.days == 1 ? l.reminderTomorrow : l.reminderDays(row.days)),
+                  maxLines: 2, textAlign: TextAlign.end, overflow: TextOverflow.ellipsis,
+                  style: NxType.mono(13.5, color: nx.text, weight: FontWeight.w500)),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
 }
 
 // ── Load error ───────────────────────────────────────────────────────────────

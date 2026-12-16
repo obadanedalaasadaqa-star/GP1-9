@@ -104,3 +104,21 @@ class RedeemRequest {
         until: DateTime.parse(j['until'] as String),
       );
 }
+
+/// One line of the points history at a store (Extra 4): [kind] 'earn', 'redeem' or 'refund'; [points] signed
+/// as the server stores it. Never saved on the phone.
+class PointsEntry {
+  final String id;
+  final String kind;
+  final int points;
+  final DateTime createdAt;
+
+  const PointsEntry({required this.id, required this.kind, required this.points, required this.createdAt});
+
+  factory PointsEntry.fromJson(Map<String, dynamic> j) => PointsEntry(
+        id: j['id'] as String,
+        kind: j['kind'] as String,
+        points: (j['points'] as num).toInt(),
+        createdAt: DateTime.parse(j['createdAt'] as String).toLocal(),
+      );
+}

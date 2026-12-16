@@ -222,9 +222,9 @@ void main() {
     testShell('a tab that was never opened sends no request', (tester) async {
       await openApp(tester);
       expect(count(isRanged), 0); // Archive
-      expect(count(isBudgets), 0); // Trends
+      final homeBudgets = count(isBudgets); // Home reads budgets for its own section; Trends adds its own
       await tapTab(tester, 'Trends');
-      expect(count(isBudgets), greaterThan(0));
+      expect(count(isBudgets), greaterThan(homeBudgets));
     });
 
     testShell('a live receipt and a refund reload a hidden Archive', (tester) async {

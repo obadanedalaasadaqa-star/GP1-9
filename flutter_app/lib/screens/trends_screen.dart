@@ -19,6 +19,7 @@ import '../widgets/charts/chart_anim.dart';
 import '../widgets/offline_banner.dart';
 import 'ai_screen.dart';
 import 'budgets_screen.dart';
+import 'compare_prices_screen.dart';
 
 /// Trends tab: this month vs last month, the last 6 months, categories,
 /// biggest store and average receipt. Uses the same month periods as the
@@ -524,6 +525,48 @@ class _TrendsScreenState extends State<TrendsScreen> {
               ],
             ),
           ),
+          const SizedBox(height: 16),
+          Semantics(
+            button: true,
+            label: '${l.compareTitle}${l.listSeparator}${l.compareRowLine}',
+            excludeSemantics: true,
+            onTap: () => _openCompare(context),
+            child: Pressable(
+              key: const ValueKey('trends-compare-prices'),
+              onTap: () => _openCompare(context),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 56),
+                child: _card(
+                  nx,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              l.compareTitle,
+                              style: NxType.body(
+                                15,
+                                weight: FontWeight.w700,
+                                color: nx.text,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              l.compareRowLine,
+                              style: NxType.body(12.5, color: nx.muted),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(Icons.chevron_right_rounded, color: nx.text),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -736,3 +779,7 @@ class _MonthChart extends StatelessWidget {
     );
   }
 }
+
+void _openCompare(BuildContext context) => Navigator.of(
+  context,
+).push(MaterialPageRoute<void>(builder: (_) => const ComparePricesScreen()));

@@ -10,6 +10,7 @@ import 'locale_provider.dart';
 import 'google_sign_in_result.dart';
 import 'login_challenge.dart';
 import 'loyalty_models.dart';
+import 'price_models.dart';
 import 'offline_cache.dart';
 import 'receipt_event.dart';
 import 'receipt_model.dart';
@@ -475,6 +476,14 @@ class ApiClient {
     _parse(res);
   }
 
+  /// GET /user/loyalty/:businessId/history: the newest 100 points entries at one store (Extra 4). Never cached.
+  static Future<List<PointsEntry>> getPointsHistory(String businessId) async {
+    final headers = await _headers(auth: true);
+    final res = await _send(() => http.get(
+        Uri.parse('${AppConfig.baseUrl}/user/loyalty/${Uri.encodeComponent(businessId)}/history'), headers: headers));
+    return [for (final e in _parse(res)['entries'] as List) PointsEntry.fromJson(e as Map<String, dynamic>)];
+  }
+
   // ── Budgets ────────────────────────────────────────────────────
   /// This month's budgets (in the phone's time zone) and the picker's categories.
   static Future<BudgetList> getBudgets() async {
@@ -530,6 +539,47 @@ class ApiClient {
     final list = BudgetList.fromJson(_parse(res));
     await _saveBudgetsQuietly(list, generation: gen);
     return list;
+  }
+
+  /// The receipts with a return or warranty date that is still ahead (Extra 4). Not saved on the phone:
+  /// offline, Home simply has no reminders.
+  static Future<List<Receipt>> getReminderReceipts() async {
+    final headers = await _headers(auth: true);
+    final res = await _send(() => http.get(
+        Uri.parse('${AppConfig.baseUrl}/user/receipts').replace(queryParameters: {'reminders': '1'}), headers: headers));
+    if (res.statusCode >= 400) _parse(res);
+    return [for (final e in jsonDecode(res.body) as List) Receipt.fromJson(e as Map<String, dynamic>)];
+  }
+
+  /// Save both reminder days of one receipt (a null clears one). Returns the receipt as the server has it.
+  static Future<Receipt> setReminders(String receiptId, {DateTime? returnBy, DateTime? warrantyUntil}) async {
+    final headers = await _headers(auth: true);
+    final res = await _send(() => http.patch(
+          Uri.parse('${AppConfig.baseUrl}/user/receipts/${Uri.encodeComponent(receiptId)}/reminders'),
+          headers: headers,
+          body: jsonEncode({
+            'returnBy': returnBy == null ? null : Receipt.dayText(returnBy),
+            'warrantyUntil': warrantyUntil == null ? null : Receipt.dayText(warrantyUntil),
+          }),
+        ));
+    return Receipt.fromJson(_parse(res)['receipt'] as Map<String, dynamic>);
+  }
+
+  /// The same items at two or more stores, from the user's own receipts (Extra 4). Never cached.
+  static Future<List<PriceProduct>> getPrices() async {
+    final headers = await _headers(auth: true);
+    final res = await _send(() => http.get(Uri.parse('${AppConfig.baseUrl}/user/prices'), headers: headers));
+    return [for (final p in _parse(res)['products'] as List) PriceProduct.fromJson(p as Map<String, dynamic>)];
+  }
+
+  /// Delete the account for good (Extra 4). Exactly one of [currentPassword] and [idToken] (a Google ID token that
+  /// is used for this call only). 204 means it is gone. A 401 with a `code` (wrong_password, wrong_google,
+  /// google_failed) is a refused proof; a 401 without one is a session that already ended.
+  static Future<void> deleteAccount({String? currentPassword, String? idToken}) async {
+    final headers = await _headers(auth: true);
+    final res = await _send(() => http.delete(Uri.parse('${AppConfig.baseUrl}/user/me'),
+        headers: headers, body: jsonEncode({'currentPassword': ?currentPassword, 'idToken': ?idToken})));
+    if (res.statusCode != 204) _parse(res);
   }
 
   // ── Receipts ───────────────────────────────────────────────────
